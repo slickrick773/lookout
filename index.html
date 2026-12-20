@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lookout flasher</title>
+<style>
+:root{color-scheme:dark;--bg:#000000;--card:#10161A;--line:#3A4750;--text:#E9DDD3;--soft:#9AA3A6;--bright:#FFF7EE;--accent:#00E5F2;--go:#6FE0A8;--warn:#F2C766;--stop:#FF6B6B;--btn:#00E5F2;--btntext:#000000;--off:#8E979B}
+/* Lookout's Night owl theme (src/lookout_themes.h): black, bone and cyan. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:30px;margin:0 0 8px;color:var(--accent)}
+h2{font-size:20px;margin:0 0 8px}
+p,li{color:var(--soft)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin:20px 0}
+button,select,input[type=text]{font:inherit;padding:12px 16px;border-radius:8px;border:1px solid var(--line)}
+button{background:var(--btn);color:var(--btntext);cursor:pointer;margin:8px 8px 0 0}
+button:disabled{background:var(--line);color:var(--off);cursor:not-allowed}
+select{width:100%;background:var(--card);color:var(--text)}
+label{display:block;margin:14px 0;color:var(--text)}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:8px;accent-color:var(--accent)}
+input[type=text]{width:12ch;font-family:ui-monospace,monospace;background:var(--card);color:var(--text)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
+#status{font-weight:600;color:var(--text)}
+#tail{font:700 44px/1.1 ui-monospace,monospace;margin:12px 0 0;color:var(--bright)}
+#who{margin:4px 0 0;font-weight:600;color:var(--accent)}
+#confirmed{color:var(--go);margin-left:8px}
+#packcommit{font:700 32px/1.1 ui-monospace,monospace;margin:16px 0 0;color:var(--bright)}
+#packwhen{margin:4px 0 0;color:var(--text)}
+progress{accent-color:var(--accent)}
+a{color:var(--accent)}
+progress{width:100%;height:12px}
+.warn{color:var(--stop);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Lookout flasher</h1>
+<p>Writes Lookout to a handheld or a radio node from Chrome or Edge, through the chip's own loader. Nothing read from a board leaves your browser.</p>
+
+<section>
+<h2>The pack</h2>
+<select id="kind"><option value="">Which pack?</option></select>
+<pre id="pack" hidden></pre>
+</section>
+
+<section>
+<h2>1. Connect and read the board</h2>
+<p>Reading changes nothing on the board.</p>
+<button id="connect">Connect</button>
+<p id="status" role="status" aria-live="polite">Ready.</p>
+<progress id="progress" value="0" max="100"></progress>
+<p id="tail" hidden></p>
+<p id="who" hidden></p>
+<pre id="report" hidden></pre>
+</section>
+
+<section>
+<h2>2. Confirm and write</h2>
+<p>Type the last three bytes of the address shown above. The page reads the address again just before it writes and stops if it changed.</p>
+<input type="text" id="confirm" placeholder="xx:xx:xx" autocomplete="off" spellcheck="false" disabled>
+<span id="confirmed"></span>
+<p id="against" class="warn"></p>
+<p id="carries" class="warn"></p>
+<label id="thiskindline" hidden><input type="checkbox" id="thiskind"><span id="thiskindtext"></span> The chip is the same on all of them and cannot say which it is on; the wrong pack leaves a board that will not start until the right one is written.</label>
+<label id="newlayoutline" hidden><input type="checkbox" id="newlayout">This board's partition table differs from the pack's. I mean to give it the pack's layout (saved settings stay where they are only if both put them at 0x9000).</label>
+<p class="warn">The first 64 KB is read and sent to your downloads folder first; the page cannot see whether your browser kept it. Then the bootloader, table, a blank start-up choice and the program are written and each is read back by MD5. Saved settings are not written.</p>
+<p class="warn">That saved file is private. It holds this board's saved settings, the addresses marked MINE among them. Keep it off shared folders and do not post it; delete it once the board is working.</p>
+<p id="packcommit" hidden></p>
+<p id="packwhen" hidden></p>
+<p id="packwarn" class="warn" role="alert" hidden></p>
+<button id="write" disabled>Save the first 64 KB, then write</button>
+</section>
+
+<section>
+<h2>Restore a saved first 64 KB</h2>
+<p>This is not an install. It writes 0x2000 to 0x10000 back from a file this page saved: bootloader, table, start-up choice and <b>saved settings</b>. Only to the board the file was saved from. The program itself is restored by writing the pack it came from.</p>
+<p class="warn">Settings changed on the board since that file was saved are replaced by the ones in it. The board as it is now is saved first, to another private file.</p>
+<input type="file" id="saved" accept=".bin" disabled>
+<label><input type="checkbox" id="unchecked" disabled>Only for a file saved before 2026-12-19: it has no check inside it. I know it came from this board and has not been changed; restore it unchecked.</label>
+<button id="restore" disabled>Save the first 64 KB, then restore it with its saved settings</button>
+</section>
+
+<section>
+<h2>If it does not answer</h2>
+<ol>
+<li>Use the powered hub, a cable that carries data, and close anything else using the port.</li>
+<li>Download mode by hand: hold BOOT, tap RST, release BOOT, then Connect.</li>
+</ol>
+<details><summary>Connection log</summary><pre id="log"></pre></details>
+</section>
+<p>Built on the ESP32-C5-BSP web doctor and Espressif's esptool-js 0.7.0 (licences in vendor/).</p>
+<p>The images this page writes hold the Arduino core for ESP32 and its libraries, free software under the <a href="licenses/LGPL-2.1.txt">LGPL 2.1</a>, and other people's code under their own licences. What is inside and whose it is: <a href="CREDITS.md">CREDITS.md</a>; every licence's text is in <code>licenses/</code>. To link an image again with a changed core, take its relink zip from <a href="https://github.com/slickrick773/lookout/releases">the release</a>.</p>
+</main>
+<script type="module" src="app.mjs"></script>
+</body>
+</html>
