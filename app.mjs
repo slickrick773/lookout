@@ -117,7 +117,7 @@ async function readBoard() {
 
 $('connect').onclick = async () => {
   busy = true; board = null; $('confirm').value = ''; $('thiskind').checked = $('newlayout').checked = $('unchecked').checked = false; controls();
-  $('log').textContent = ''; show('report', ''); show('tail', ''); show('who', ''); bar(0, 1);
+  $('log').textContent = ''; show('report', ''); show('tail', ''); show('who', ''); $('thisboard').textContent = 'connect first'; bar(0, 1);
   try {
     await letGo();
     say('Choose the board in the list. It is called "USB JTAG/serial debug unit".');
@@ -130,7 +130,7 @@ $('connect').onclick = async () => {
     const flashId = await loader.readFlashId();
     const tableNow = await loader.readFlashSlow(F.TABLE_AT, F.TABLE_SIZE);
     board = { tail, sameTable: p => F.sameTable(tableNow, p.parts[1].data), family: F.layoutFamily(tableNow) };
-    show('tail', tail || 'address not read');
+    show('tail', tail || 'address not read'); $('thisboard').textContent = tail || 'not read';
     show('who', F.nameOf(tail));
     say('Reading what is on the board…');
     const lines = [`chip:        ${facts.chip}`, `flash:       ${facts.flash} (${F.describeFlashId(flashId)})`, `address:     ends ${tail}`, ...await readBoard()];
