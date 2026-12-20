@@ -169,7 +169,22 @@ public:
     Control keyControl(Size size, std::size_t i) const {
         const KeyboardLayout l = layout(size);
         if (i >= l.count) return {{}, nullptr, 0, Availability::Hidden};
-        return {l.boundsOf(i), l.key[i].label, static_cast<Action>(model_.base + i)};
+        const KeyboardKey& key = l.key[i];
+        static constexpr auto characters = [] {
+            std::array<std::array<char, 2>, 128> labels{};
+            for (int c = 0; c < 128; ++c) labels[c][0] = static_cast<char>(c);
+            return labels;
+        }();
+        const char* label = nullptr;
+        switch (key.func) {
+        case KeyFunc::Char: label = characters[static_cast<unsigned char>(key.ch)].data(); break;
+        case KeyFunc::Space: label = "SPACE"; break;
+        case KeyFunc::Back: label = "DEL"; break;
+        case KeyFunc::Shift: label = "SH"; break;
+        case KeyFunc::Accept: label = "OK"; break;
+        case KeyFunc::Symbols: label = model_.symbols ? "ABC" : "#+"; break;
+        }
+        return {l.boundsOf(i), label, static_cast<Action>(model_.base + i)};
     }
     void paint(Painter& p, Size size, const Theme& t) const override {
         if (!supported(size)) return;

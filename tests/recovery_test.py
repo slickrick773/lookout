@@ -1,5 +1,6 @@
 """Regression tests for the node, the saved records and the handheld report."""
 from pathlib import Path
+import os
 import unittest, subprocess
 node=Path("firmware/xiao_c5_node/src/main.cpp").read_text()
 hand=Path("firmware/ws_c5_35/src/main.cpp").read_text()
@@ -9,7 +10,7 @@ def body(name):
 def run(name,src,cases=None):
     Path("build").mkdir(exist_ok=True)
     exe="build/recovery-"+name
-    subprocess.run(["c++","-std=c++17","-Isrc","-Ikit/include","-x","c++","-","-o",exe],input=src,text=True,check=True)
+    subprocess.run([os.environ.get("CXX", "c++"),"-std=c++17","-Isrc","-Ikit/include","-x","c++","-","-o",exe],input=src,text=True,check=True)
     if cases:
         test,labels=cases
         for label in labels:
