@@ -26,6 +26,7 @@ input[type=text]{width:12ch;font-family:ui-monospace,monospace;background:var(--
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
 #status{font-weight:600;color:var(--text)}
 #tail{font:700 44px/1.1 ui-monospace,monospace;margin:12px 0 0;color:var(--bright)}
+.boardlabel{font-weight:700;letter-spacing:.08em;color:var(--soft);margin:18px 0 0}
 #who{margin:4px 0 0;font-weight:600;color:var(--accent)}
 #confirmed{color:var(--go);margin-left:8px}
 #packcommit{font:700 32px/1.1 ui-monospace,monospace;margin:16px 0 0;color:var(--bright)}
@@ -60,10 +61,11 @@ input[type=text]{font-size:22px}
 <section>
 <h2>1. Connect and read the board</h2>
 <p>Reading changes nothing on the board.</p>
+<p class="boardlabel">ADDRESS END</p>
+<p id="tail">CONNECT FIRST</p>
 <button id="connect">Connect</button>
-<p id="status" role="status" aria-live="polite">Ready.</p>
+<p id="status" role="status" aria-live="polite">Connect to read the board.</p>
 <progress id="progress" value="0" max="100"></progress>
-<p id="tail" hidden></p>
 <p id="who" hidden></p>
 <pre id="report" hidden></pre>
 </section>

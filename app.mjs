@@ -117,7 +117,7 @@ async function readBoard() {
 
 $('connect').onclick = async () => {
   busy = true; board = null; $('confirm').value = ''; $('thiskind').checked = $('newlayout').checked = $('unchecked').checked = false; controls();
-  $('log').textContent = ''; show('report', ''); show('tail', ''); show('who', ''); $('thisboard').textContent = 'connect first'; bar(0, 1);
+  $('log').textContent = ''; show('report', ''); show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first'; bar(0, 1);
   try {
     await letGo();
     say('Choose the board in the list. It is called "USB JTAG/serial debug unit".');
@@ -139,6 +139,7 @@ $('connect').onclick = async () => {
     say('Read. Check the address above is the board in front of you, then type its last three bytes below.');
   } catch (problem) {
     await letGo(); board = null;
+    show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first';
     say(`Stopped: ${problem.message}`);
     log(String(problem?.stack || problem));
   } finally { busy = false; controls(); }
@@ -277,6 +278,7 @@ $('confirm').oninput = $('saved').onchange = $('newlayout').onchange = $('thiski
 if ('serial' in navigator) navigator.serial.addEventListener('disconnect', async gone => {
   if (busy || gone.target !== port) return;
   await letGo(); board = null; $('confirm').value = ''; $('thiskind').checked = false;
+  show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first';
   say('The board was unplugged. Connect again.'); controls();
 });
 $('kind').onchange = choose;
