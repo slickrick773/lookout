@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstddef>
+#include <iterator>
 #include <utility>
 
 namespace lookout {

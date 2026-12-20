@@ -127,8 +127,9 @@ struct Watchlist {
         return best;
     }
     uint8_t tier(uint16_t watch) const {
-        return !watch?watchCorroborate:watch<=count?entries[watch-1].tier:watch-count<=bleCount?ble[watch-count-1].tier:
-               watch-count-bleCount<=nameCount?names[watch-count-bleCount-1].tier:watchCorroborate;
+        const uint8_t none=watchCorroborate;
+        return !watch?none:watch<=count?entries[watch-1].tier:watch-count<=bleCount?ble[watch-count-1].tier:
+               watch-count-bleCount<=nameCount?names[watch-count-bleCount-1].tier:none;
     }
     // Higher evidence may replace an earlier match; equal levels retain their
     // existing precedence (for example the most-specific address prefix).

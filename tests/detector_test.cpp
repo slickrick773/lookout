@@ -1537,11 +1537,12 @@ int main() {
         app.files().list(nullptr,0,0,0,false);assert(app.files().count()==0);                          // No card.
         app.perform(skateboard::exitAction);assert(app.child()==K::None && app.page()==K::Menu);
     }
-    {   // CAPTURE with a real capture: its figures on the page, and START and STOP call it.
+    // CAPTURE with a real capture source, including the largest loss count.
+    for(auto size:{skateboard::Size{320,480},skateboard::Size{480,320}}) {
         using K=lookout::LookoutApp;using R=lookout::ReconApp;
-        skateboard::Input input;K app(input,{320,480},{});
+        skateboard::Input input;K app(input,size,{});
         static R::CaptureStatus now;now={};now.card=true;now.file=-1;
-        static int turned=0;
+        static int turned;turned=0;
         app.captureSource([](void*){return now;},[](void*,bool on){++turned;now.running=on;if(on){now.file=7;now.channel=1;}},nullptr);
         app.perform(K::OpenMenu);
         assert(app.sectionMenuModel().tiles[3].state!=skateboard::Availability::Unavailable);
@@ -1549,18 +1550,29 @@ int main() {
         struct Words final : skateboard::Painter {
             std::vector<std::string> seen;
             void fill(skateboard::Rect,uint16_t) override {}
-            void text(skateboard::Rect,const char* t,uint16_t,int) override{if(t)seen.emplace_back(t);}
+            void text(skateboard::Rect r,const char* t,uint16_t,int scale) override {
+                if(!t)return;
+                seen.emplace_back(t);
+                if(std::strstr(t,"LOST")) {
+                    const int fit=skateboard::fitScale(r,t,scale);
+                    assert(int(std::strlen(t))*6*fit<=r.w && 7*fit<=r.h);
+                }
+            }
             bool has(const char* w) const {for(const auto& s:seen)if(s==w)return true;return false;}
         };
-        {Words w;app.paint(w,{320,480},app.theme());assert(w.has("IDLE") && w.has("NONE") && w.has("START") && !w.has("HOP"));}
+        {Words w;app.paint(w,size,app.theme());assert(w.has("IDLE") && w.has("NONE") && w.has("START") && !w.has("HOP"));}
         app.perform(R::Record);assert(turned==1 && now.running);
         now.frames=1234;now.bytes=3*1048576+524288;now.seconds=75;app.tick(2000);
-        {Words w;app.paint(w,{320,480},app.theme());assert(w.has("CAPTURING") && w.has("1234") && w.has("3.5 MB") && w.has("01:15") && w.has("CAP 007") && w.has("STOP"));}
+        {Words w;app.paint(w,size,app.theme());assert(w.has("CAPTURING") && w.has("1234") && w.has("3.5 MB") && w.has("01:15") && w.has("CAP 007") && w.has("STOP"));}
         now.lost=9;app.tick(4000);
-        {Words w;app.paint(w,{320,480},app.theme());assert(w.has("9 LOST"));}
+        {Words w;app.paint(w,size,app.theme());assert(w.has("9 LOST"));}
+        now.lost=1000000;app.tick(6000);
+        {Words w;app.paint(w,size,app.theme());assert(w.has("1000000 LOST"));}
+        now.lost=UINT32_MAX;app.tick(8000);
+        {Words w;app.paint(w,size,app.theme());assert(w.has("4294967295 LOST") && w.has("STOP"));}
         app.perform(R::Record);assert(turned==2 && !now.running);
-        now.card=false;app.tick(6000);
-        {Words w;app.paint(w,{320,480},app.theme());assert(w.has("NO CARD"));}
+        now.card=false;app.tick(10000);
+        {Words w;app.paint(w,size,app.theme());assert(w.has("NO CARD"));}
     }
     {   // Drive is navigation. Its controls request recording and marking, and wait for writer acknowledgements.
         using K=lookout::LookoutApp;using D=lookout::DriveApp;using Report=lookout::DriveReport;
@@ -2376,7 +2388,9 @@ int main() {
         assert(app->recon().page()==R::Probe);
         const D gone[]={{{0x0A,0x0B,0x0C,0,0,1},"DOCK",false,recon::noCompany,-49}};
         assert(probes.pass(gone,1,8000));app->tick(8000);
-        assert(app->recon().page()==R::Probe && probes.store().acquire()->rows[0].timesSeen==2 && !std::strcmp(probes.store().acquire()->rows[0].name,"DOCK"));
+        const auto snapshot=probes.store().acquire();
+        assert(app->recon().page()==R::Probe && snapshot && snapshot->count);
+        assert(snapshot->rows[0].timesSeen==2 && !std::strcmp(snapshot->rows[0].name,"DOCK"));
         app->perform(R::Navigate);assert(app->recon().page()==R::Probes && app->recon().shown()==4);
     }
     {   // CLIENTS: devices heard exchanging data with a network, from the listener's table and never the fixture's.

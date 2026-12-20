@@ -115,6 +115,8 @@ watch list gets proven on the air and not on paper.
 
 The source is all here, the kit it is built on included (`kit/`). You need [PlatformIO](https://platformio.org) and,
 for the desk tests, Make, a C++17 compiler, Python 3, Node and OpenSSL.
+The desk tests run with GCC on Linux and Apple Clang on macOS. Clang treats warnings as errors.
+GCC reports warnings and keeps building. Use `make test STRICT=1` to treat warnings as errors with either compiler.
 
 ```sh
 make test                                        # desk tests, no board needed

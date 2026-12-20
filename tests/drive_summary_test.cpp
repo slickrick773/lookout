@@ -89,6 +89,9 @@ int main() {
         // More than there is room for: the first ones stand, and it says there were more.
         rows.clear();for(uint8_t i=0;i<40;++i)wifi({2,0,0x5e,0,1,i},"",-60,10);
         reader.clear();feed(rows,5000,false);assert(route.markCount==drives::Route::mostMarks && route.more && !route.any);
+        // A gap needs a point before it. The first point never starts a break.
+        route.clear();route.point(0,0,true);route.point(0,0,true);
+        assert(route.pointCount==2 && !route.points[0].gap && route.points[1].gap);
         // Hours of it: thinned evenly to the room, both ends kept, the one gap still there and only one.
         for(int count:{511,512,513,1025,20000})for(int gapAt:{0,1,300,count-1}) {
             route.clear();

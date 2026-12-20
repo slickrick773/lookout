@@ -14,6 +14,7 @@
 #include "radar.h"
 #include "radar_screen.h"
 #include "skateboard/instruments.h"
+#include <cctype>
 #include <cstring>
 #include "skateboard/last_observation.h"
 namespace lookout {

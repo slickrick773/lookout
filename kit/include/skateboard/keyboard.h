@@ -1,6 +1,7 @@
 #pragma once
 #include "skateboard/core.h"
 #include <array>
+#include <cstdio>
 #include <cstring>
 
 namespace skateboard {

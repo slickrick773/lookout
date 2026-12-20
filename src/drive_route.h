@@ -62,7 +62,10 @@ struct Route {
             }
             gapWaiting|=lost;pointCount=kept;spacing=spacing<5?10:spacing*2;
         }
-        points[pointCount]=p;points[pointCount++].gap=gapWaiting && pointCount>0;gapWaiting=false;
+        points[pointCount]=p;
+        points[pointCount].gap=gapWaiting && pointCount>0;
+        ++pointCount;
+        gapWaiting=false;
     }
     void heard(const Heard& h,uint16_t which,double north,double east,int signal,const char* when) {
         for(std::size_t i=0;i<markCount;++i) {

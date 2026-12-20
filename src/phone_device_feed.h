@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <cstddef>
+#include <iterator>
 
 namespace lookout {
 // Owned by Lookout. The Bluetooth devices waiting to go to the phone; the caller serializes

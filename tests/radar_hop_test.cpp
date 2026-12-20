@@ -3,6 +3,7 @@
 #include "radar_hop.h"
 #include <cassert>
 #include <cstdio>
+#include <string>
 #include <vector>
 using namespace lookout::radarhop;
 

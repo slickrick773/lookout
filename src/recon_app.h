@@ -1231,7 +1231,7 @@ private:
     std::array<std::array<std::array<char,12>,3>,maxRows> rowText_{};
     std::array<std::array<char,20>,24> fieldText_{};
     std::array<char,12> title_{},shownText_{},minimumText_{};
-    std::array<std::array<char,12>,6> captureText_{};
+    std::array<std::array<char,16>,6> captureText_{};  // Ten digits, a space, LOST and the terminator.
     CaptureRead captureRead_=nullptr;CaptureSwitch captureSwitch_=nullptr;void* captureContext_=nullptr;
     std::array<skateboard::ListRow,maxRows> rows_{};
     std::array<skateboard::DetailField,24> fields_{};

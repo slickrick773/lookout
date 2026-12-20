@@ -1,5 +1,10 @@
 CXX ?= c++
-CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra -Werror
+# Keep the Clang warning gate. GCC reports warnings even for tests that deliberately
+# pass short buffers. Use STRICT=1 to make warnings fatal on either compiler.
+ifndef STRICT
+STRICT := $(if $(findstring clang,$(shell $(CXX) --version)),1,0)
+endif
+CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra $(if $(filter 1,$(STRICT)),-Werror)
 # Skateboard: the kit, Core and its fixtures. Copied into kit/ at the commit in skateboard.pin (tools/kit_copy.py).
 SKATEBOARD ?= kit
 KIT = $(addprefix $(SKATEBOARD)/src/,core.cpp presentation.cpp views.cpp catalog_views.cpp canvas.cpp font5x7.cpp skateboard.cpp)

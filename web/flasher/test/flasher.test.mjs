@@ -2,9 +2,12 @@
 // Host tests for the flasher's decisions. Run: node --test web/flasher/test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 import * as F from '../flasher.mjs';
 import { md5 } from '../md5.mjs';
+
+// Node 18 provides Web Crypto through node:crypto without a browser global.
+globalThis.crypto ??= webcrypto;
 
 function entry(label, type, subtype, offset, size) {
   const raw = new Uint8Array(32), view = new DataView(raw.buffer);
