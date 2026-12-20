@@ -34,12 +34,22 @@ progress{accent-color:var(--accent)}
 a{color:var(--accent)}
 progress{width:100%;height:12px}
 .warn{color:var(--stop);font-weight:600}
+#thisboard{font:700 22px/1.2 ui-monospace,monospace;color:var(--bright)}
+input[type=text]{font-size:22px}
+.notice{border-color:var(--stop)}
+.notice p{color:var(--text)}
 </style>
 </head>
 <body>
 <main>
 <h1>Lookout flasher</h1>
 <p>Writes Lookout to a handheld or a radio node from Chrome or Edge, through the chip's own loader. Nothing read from a board leaves your browser.</p>
+
+<section class="notice">
+<h2>Read this first</h2>
+<p>Lookout is for learning, for your own defense, and for security testing you are authorized to do. It is a hobby project, not a safety device: no alert does not mean nothing is there, and an alert is a match, not proof. Follow the law where you are, and leave people alone. It comes with no warranty.</p>
+<p><a href="DISCLAIMER.md">The whole disclaimer</a>. Writing the firmware means you have read it.</p>
+</section>
 
 <section>
 <h2>The pack</h2>
@@ -60,7 +70,7 @@ progress{width:100%;height:12px}
 
 <section>
 <h2>2. Confirm and write</h2>
-<p>Type the last three bytes of the address shown above. The page reads the address again just before it writes and stops if it changed.</p>
+<p>To confirm the board, type the end of its address: <span id="thisboard">connect first</span>. The page reads the address again just before it writes and stops if it changed.</p>
 <input type="text" id="confirm" placeholder="xx:xx:xx" autocomplete="off" spellcheck="false" disabled>
 <span id="confirmed"></span>
 <p id="against" class="warn"></p>

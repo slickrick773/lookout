@@ -158,6 +158,7 @@ def assemble(out, kind, build_dir, commit, home=None, now=None):
     # go with each copy of the page, as the page itself says.
     shutil.copyfile(os.path.join(ROOT, "CREDITS.md"), os.path.join(out, "CREDITS.md"))
     shutil.copyfile(os.path.join(ROOT, "LICENSE"), os.path.join(out, "LICENSE"))
+    shutil.copyfile(os.path.join(ROOT, "DISCLAIMER.md"), os.path.join(out, "DISCLAIMER.md"))
     shutil.copytree(os.path.join(ROOT, "licenses"), os.path.join(out, "licenses"), dirs_exist_ok=True)
     folder = os.path.join(out, "packs", kind)
     os.makedirs(folder, exist_ok=True)
