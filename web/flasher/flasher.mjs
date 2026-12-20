@@ -261,13 +261,16 @@ export function checkPieces(plan) {
   return plan;
 }
 
-// Why this pack must not go on a board with this much flash, or ''. A node is a small board with 8 MB; a board
-// with more is not one, whatever was ticked (the handheld has 32). The chip cannot say more than this.
+// Why this pack must not go on a board with this much flash, or ''. XIAO nodes have 8 MB.
+// A T-Dongle node can report 16 MB while using the same 8 MB partition layout.
+// The chip cannot identify the board, so the owner still confirms its type.
 export function flashProblem(plan, flashBytes) {
   if (!flashBytes) return 'The size of this board\'s flash could not be read. Nothing will be written.';
   if (flashBytes < plan.flashBytes) return `This board's flash (${flashBytes >> 20} MB) is smaller than the pack needs (${plan.flashBytes >> 20} MB).`;
-  if (plan.kind !== 'handheld' && flashBytes !== plan.flashBytes)
-    return `This board's flash is ${flashBytes >> 20} MB. A node has ${plan.flashBytes >> 20} MB: this is not a node.`;
+  if (plan.kind === 'xiao' && flashBytes !== plan.flashBytes)
+    return `This board's flash is ${flashBytes >> 20} MB. A XIAO node has ${plan.flashBytes >> 20} MB: this is not a node.`;
+  if (plan.kind === 'tdongle' && flashBytes !== plan.flashBytes && flashBytes !== (16 << 20))
+    return `This board's flash is ${flashBytes >> 20} MB. A T-Dongle node uses 8 or 16 MB: this is not a node.`;
   return '';
 }
 

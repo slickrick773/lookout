@@ -309,11 +309,16 @@ test('a fetched pack is checked against its own table, not its plan\'s word', ()
   assert.deepEqual(F.checkPieces(silent).nvs, { offset: 0x9000, size: 0x5000 });
 });
 
-test('a board with more flash than a node has is not taken for a node', () => {
+test('node packs require the flash sizes observed for their board type', () => {
   const node = { ...goodPlan(), kind: 'xiao', flashBytes: 8 << 20 };
+  const dongle = { ...node, kind: 'tdongle', nodeBoard: 2 };
   assert.equal(F.flashProblem(node, 8 << 20), '');
+  assert.match(F.flashProblem(node, 16 << 20), /not a node/);
   assert.match(F.flashProblem(node, 32 << 20), /not a node/);
   assert.match(F.flashProblem(node, 4 << 20), /smaller/);
+  assert.equal(F.flashProblem(dongle, 8 << 20), '');
+  assert.equal(F.flashProblem(dongle, 16 << 20), '');
+  assert.match(F.flashProblem(dongle, 32 << 20), /not a node/);
   assert.equal(F.flashProblem(goodPlan(), 32 << 20), '');
   assert.equal(F.flashProblem(goodPlan(), 16 << 20), '');
   assert.match(F.flashProblem(goodPlan(), 8 << 20), /smaller/);
