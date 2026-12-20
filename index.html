@@ -88,6 +88,11 @@ input[type=text]{font-size:22px}
 </section>
 
 <section>
+<h2>Optional SD card step: vendor names</h2>
+<p>Put <code>vendors.bin</code> at the SD card root for Wireshark vendor names. This flasher does not write the card. Without the file, VENDOR shows UNKNOWN; scans and alerts still work. See <a href="https://github.com/slickrick773/lookout/blob/main/docs/VENDOR_NAMES.md">how to make it</a>.</p>
+</section>
+
+<section>
 <h2>Restore a saved first 64 KB</h2>
 <p>This is not an install. It writes 0x2000 to 0x10000 back from a file this page saved: bootloader, table, start-up choice and <b>saved settings</b>. Only to the board the file was saved from. The program itself is restored by writing the pack it came from.</p>
 <p class="warn">Settings changed on the board since that file was saved are replaced by the ones in it. The board as it is now is saved first, to another private file.</p>
