@@ -1,0 +1,25 @@
+name: Desk tests
+
+# Builds and runs the desk tests on every push and pull request: no board needed.
+# It runs in the public repository; anywhere else only when started by hand.
+# On a Mac, as the tests are written on one: the kit does not yet compile with GCC on Linux.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.private }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the runner has
+        run: c++ --version | head -1 && python3 --version && node --version && openssl version
+      - name: Run the desk tests
+        run: make test
