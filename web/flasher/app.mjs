@@ -66,16 +66,21 @@ async function letGo() {
 }
 
 const ESPRESSIF = 0x303A;
+const GONE = 'The board went away and the browser cannot tell which one came back. Connect again and choose it.';
 const granted = async () => (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId === ESPRESSIF);
 
 // Reach the chip, trying again for a while: a board that restarts over and over
 // is only on USB for a moment at a time. Only the board that was chosen is tried.
 async function catchChip(first, seconds = 30) {
   const until = Date.now() + seconds * 1000;
-  const others = (await granted()).filter(p => p !== first);
-  let candidate = first, problem = Error('no board appeared');
+  let candidate = first, problem = Error('no board appeared'), goneSince = 0;
   while (Date.now() < until) {
-    if (!candidate) { candidate = F.nextPort(first, others, await granted()); if (!candidate) { await pause(50); continue; } }
+    if (!candidate) {
+      candidate = F.nextPort(first, await granted());
+      // Gone for five seconds: it is not coming back as the port that was chosen.
+      if (!candidate) { goneSince ||= Date.now(); if (Date.now() - goneSince > 5000) throw Error(GONE); await pause(50); continue; }
+      goneSince = 0;
+    }
     try {
       port = candidate;
       transport = new Transport(port);
