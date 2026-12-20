@@ -83,6 +83,8 @@ through the chip's own loader.
 
 When it says done, press RST on the board once. If the board does not answer, put it in download mode by hand: hold BOOT, tap RST, release BOOT, then connect.
 
+Optional vendor names are a separate SD card step. Put `vendors.bin` at the card root; the flasher does not write the card. Without it, VENDOR shows UNKNOWN and scans and alerts still work. See [Vendor names from the card](docs/VENDOR_NAMES.md) to make the file.
+
 Offline, the same page is in `lookout-0.1.0-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
