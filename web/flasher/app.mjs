@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: MIT
+// The page: connect, say which board it is, save, write, read back. Everything
+// happens between this browser and the board; nothing read from the board is
+// sent anywhere. The connect and catch steps are the ESP32-C5-BSP web doctor's.
+import { Transport } from './vendor/esptool-js-0.7.0.js';
+import { C5Rom, reach, writeAndVerify } from './rom.mjs';
+import * as F from './flasher.mjs';
+import { md5 } from './md5.mjs';
+
+const $ = id => document.getElementById(id);
+const pause = ms => new Promise(done => setTimeout(done, ms));
+let port = null, transport = null, loader = null, facts = null, board = null, plan = null, busy = false;
+const plans = {};   // kind -> checked plan, fetched once
+let moved = '';        // Said when the folder serves another pack than the one loaded.
+let asked = 0;         // Counts the packs asked for: an answer to an earlier choice is dropped.
+let bench = false;     // A folder still being worked on says so in its index; a release does not.
+
+function say(text) { $('status').textContent = text; }
+function show(id, text) { $(id).textContent = text; $(id).hidden = !text; }
+function log(text) { $('log').textContent = ($('log').textContent + text + '\n').slice(-20000); }
+function bar(done, total) { $('progress').value = total ? Math.round(100 * done / total) : 0; }
+const hex = n => '0x' + n.toString(16);
+
+function controls() {
+  const able = 'serial' in navigator && window.isSecureContext, confirmed = board && F.tailMatches($('confirm').value, board.tail);
+  $('connect').disabled = !able || busy;
+  $('confirm').disabled = busy || !board;
+  const sized = board && plan ? F.flashProblem(plan, facts.flashBytes) : '', fits = board && plan && !sized, against = board && plan ? F.kindProblem(plan.kind, board.tail) : '';
+  const layoutOk = board && plan && (board.sameTable(plan) || $('newlayout').checked);
+  // The chip cannot say which board it is soldered to: the owner says, for this pack and this connection.
+  $('thiskindline').hidden = !(board && plan);
+  $('thiskindtext').textContent = plan ? `The board in front of me is a ${F.KIND_NAMES[plan.kind]}.` : '';
+  $('thiskind').disabled = busy;
+  const kindOk = board && plan && $('thiskind').checked;
+  const carries = board && plan ? board.family : '';
+  $('carries').textContent = carries && carries !== (plan.kind === 'handheld' ? 'handheld' : 'node')
+    ? `What is on this board now is laid out as a ${carries}'s. The pack is for a ${F.KIND_NAMES[plan.kind]}. Look at the board before going on.` : '';
+  $('kind').disabled = busy;
+  $('newlayoutline').hidden = !(board && plan && !board.sameTable(plan));
+  $('against').textContent = !board || !plan ? '' : against || sized;
+  $('write').disabled = busy || !loader || !plan || !confirmed || !fits || !!against || !layoutOk || !kindOk || !!moved;
+  $('restore').disabled = busy || !loader || !confirmed || !$('saved').files.length;
+  $('saved').disabled = $('unchecked').disabled = busy || !loader;
+  $('confirmed').textContent = !board ? '' : confirmed ? 'Matches this board.' : 'Type the last three bytes shown above.';
+  // Which pack Write would put on the board, large, and a warning for an old one. Neither changes what Write does.
+  const said = F.packFacts(plan, Date.now(), bench);
+  show('packcommit', plan ? `pack ${said.commit || 'with no commit'}${plan.nodeBuild ? `, node build ${plan.nodeBuild}` : ''}` : '');
+  show('packwhen', said.when);
+  show('packwarn', [moved, said.warning].filter(Boolean).join(' '));
+}
+
+// The pack ages while the page is open, and the folder may be assembled again under it.
+async function lookAgain() {
+  if (busy || !plan) return;
+  const loaded = plan;
+  try {
+    const answer = await fetch(new URL(`packs/${loaded.kind}/plan.json`, location.href), { cache: 'no-store' });
+    if (answer.ok && plan === loaded && !busy) moved = F.packChanged(loaded, await answer.json());
+  } catch { /* the server is not answering: nothing new to say */ }
+  if (!busy) controls();
+}
+
+async function letGo() {
+  if (transport) { try { await transport.disconnect(); } catch { /* already gone */ } }
+  transport = loader = null;
+}
+
+const ESPRESSIF = 0x303A;
+const granted = async () => (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId === ESPRESSIF);
+
+// Reach the chip, trying again for a while: a board that restarts over and over
+// is only on USB for a moment at a time.
+async function catchChip(first, seconds = 30) {
+  const until = Date.now() + seconds * 1000;
+  let candidate = first, problem = Error('no board appeared');
+  while (Date.now() < until) {
+    if (!candidate) { candidate = (await granted())[0]; if (!candidate) { await pause(50); continue; } }
+    try {
+      port = candidate;
+      transport = new Transport(port);
+      loader = new C5Rom({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, write: log, writeLine: log } });
+      facts = await reach(loader, 2);
+      return;
+    } catch (why) {
+      problem = why;
+      log(String(why?.message || why));
+      await letGo();
+      if (/not an ESP32-C5|locked/.test(why?.message || '')) throw why;
+      candidate = null;
+      await pause(100);
+      say('The board comes and goes. Still trying to catch it…');
+    }
+  }
+  throw problem;
+}
+
+// What is on the board now: its table, each program slot's head, the start-up choice.
+async function readBoard() {
+  const tableRaw = await loader.readFlashSlow(F.TABLE_AT, F.TABLE_SIZE, bar);
+  const table = F.parseTable(tableRaw), lines = [];
+  lines.push('partitions:  ' + (table ? table.map(p => `${p.label} ${hex(p.offset)}`).join(', ') : 'MISSING or damaged'));
+  const ota = F.findPart(table, 'otadata');
+  const slot = ota ? F.chosenSlot(await loader.readFlashSlow(ota.offset, 0x1020)) : null;
+  for (const [i, part] of F.appsIn(table).entries()) {
+    const said = F.describeApp(await loader.readFlashSlow(part.offset, 0x100));
+    const runs = (slot === null ? i === 0 : slot === i) ? '  <- starts' : '';
+    lines.push(`${part.label.padEnd(12)} ${hex(part.offset)}: ${said ? 'a program' + (said.built ? ', built ' + said.built : '') : 'none'}${runs}`);
+  }
+  return lines;
+}
+
+$('connect').onclick = async () => {
+  busy = true; board = null; $('confirm').value = ''; $('thiskind').checked = $('newlayout').checked = $('unchecked').checked = false; controls();
+  $('log').textContent = ''; show('report', ''); show('tail', ''); show('who', ''); bar(0, 1);
+  try {
+    await letGo();
+    say('Choose the board in the list. It is called "USB JTAG/serial debug unit".');
+    let picked;
+    try { picked = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }] }); }
+    catch (problem) { if (problem?.name === 'NotFoundError') { say('No board was chosen.'); return; } throw problem; }
+    say('Asking the chip…');
+    await catchChip(picked);
+    const tail = F.tailOf(facts.address);
+    const flashId = await loader.readFlashId();
+    const tableNow = await loader.readFlashSlow(F.TABLE_AT, F.TABLE_SIZE);
+    board = { tail, sameTable: p => F.sameTable(tableNow, p.parts[1].data), family: F.layoutFamily(tableNow) };
+    show('tail', tail || 'address not read');
+    show('who', F.nameOf(tail));
+    say('Reading what is on the board…');
+    const lines = [`chip:        ${facts.chip}`, `flash:       ${facts.flash} (${F.describeFlashId(flashId)})`, `address:     ends ${tail}`, ...await readBoard()];
+    show('report', lines.join('\n'));
+    log(`flash id 0x${(flashId >>> 0).toString(16)}`);
+    say('Read. Check the address above is the board in front of you, then type its last three bytes below.');
+  } catch (problem) {
+    await letGo(); board = null;
+    say(`Stopped: ${problem.message}`);
+    log(String(problem?.stack || problem));
+  } finally { busy = false; controls(); }
+};
+
+async function sha256(data) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(digest, b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function fetchPlan(kind) {
+  const base = new URL(`packs/${kind}/`, location.href);
+  const answer = await fetch(new URL('plan.json', base), { cache: 'no-store' });
+  if (!answer.ok) throw Error(`No ${kind} pack is in this folder.`);
+  const got = F.validatePlan(await answer.json());
+  if (got.kind !== kind) throw Error('The pack in that folder is for another board.');
+  for (const p of got.parts) {
+    const piece = await fetch(new URL(p.file, base), { cache: 'no-store' });
+    if (!piece.ok) throw Error(`${p.file} could not be fetched.`);
+    p.data = new Uint8Array(await piece.arrayBuffer());
+    if (p.data.length !== p.bytes || await sha256(p.data) !== p.sha256) throw Error(`${p.file} does not match its plan. Nothing was written.`);
+  }
+  return F.checkPieces(got);
+}
+
+function saveFile(name, bytes) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+// The board on the port must still be the one confirmed: boards get swapped on the same port.
+async function sameBoard() {
+  const current = F.wholeAddress(await loader.chip.readMac(loader));
+  if (!current || current !== F.wholeAddress(facts.address)) throw Error('Board changed. Nothing was written. Connect again.');
+  const now = F.tailOf(current);
+  if (now !== board.tail || !F.tailMatches($('confirm').value, now))
+    throw Error(`The board now answers as ${now || 'nothing'}, not ${board.tail}. Nothing was written. Connect again.`);
+}
+
+async function saveFirst64k() {
+  say('Saving the board\'s first 64 KB as it is now (bootloader, table, saved settings, start-up choice)…');
+  const before = await loader.readFlashSlow(0, F.SAVE_SIZE, bar);
+  if (!before) throw Error('The first 64 KB could not be read to save it. Nothing was written.');
+  saveFile(F.backupName(plan?.kind || 'board', new Date()), await F.markSaved(before, board.tail, facts.address));
+  log(`saved first 64 KB, md5 ${md5(before)}`);
+}
+
+async function writeThese(pieces) {
+  say('Writing. Keep the board connected.');
+  await writeAndVerify(loader, pieces, (index, written, total) => {
+    bar(index + written / total, pieces.length);
+    say(`Writing ${pieces[index].file} (${index + 1} of ${pieces.length}): ${Math.floor(100 * written / total)} %`);
+  });
+  bar(1, 1);
+  for (const p of pieces) log(`${p.file} at ${hex(p.offset)}: ${p.bytes} bytes, read back md5 ${p.md5}`);
+}
+
+// The pack about to be written must still be the one the folder serves.
+async function samePack() {
+  let served = null;
+  try {
+    const answer = await fetch(new URL(`packs/${plan.kind}/plan.json`, location.href), { cache: 'no-store' });
+    if (answer.ok) served = await answer.json();
+  } catch { /* the server is gone: packChanged says so, and nothing is written */ }
+  moved = F.packChanged(plan, served);
+  if (moved) throw Error(moved + ' Nothing was written.');
+}
+
+$('write').onclick = async () => {
+  busy = true; controls();
+  try {
+    if (!$('thiskind').checked) throw Error('Say which board this is first. Nothing was written.');
+    await samePack();
+    await sameBoard();
+    await saveFirst64k();
+    // Saving took a while and put a file dialog in the way: the folder and the board are asked again, last thing.
+    await samePack();
+    await sameBoard();
+    await writeThese(plan.parts);
+    say('Written and read back correctly. Reading the board again…');
+    show('report', [`chip:        ${facts.chip}`, `flash:       ${facts.flash}`, `address:     ends ${board.tail}`, ...await readBoard()].join('\n'));
+    await letGo();
+    say(`Done: ${F.KIND_NAMES[plan.kind]} ${plan.commit.slice(0, 7)}${plan.nodeBuild ? ', node build ' + plan.nodeBuild : ''} written to ${board.tail}, every piece read back by MD5. Press RST on the board once to start it.`);
+  } catch (problem) {
+    say(`Stopped: ${problem.message}`);
+    log(String(problem?.stack || problem));
+  } finally { busy = false; controls(); }
+};
+
+$('restore').onclick = async () => {
+  busy = true; controls();
+  try {
+    const file = $('saved').files[0];
+    const saved = new Uint8Array(await file.arrayBuffer());
+    const from = F.tailInSaved(saved) || F.tailInBackupName(file.name);
+    if (from !== board.tail) throw Error(`That file was saved from ${from || 'a board it does not name'}, not ${board.tail}. Nothing was written.`);
+    const check = await F.savedCheck(saved, facts.address);
+    if (check === 'bad') throw Error('That file is not as this page saved it from this board: it was changed since, or it came from another board whose address ends the same. Nothing was written.');
+    if (check === 'none' && !$('unchecked').checked) throw Error('That file has no check inside it (it was saved before 2026-12-19), so the page cannot tell that it is whole or that it came from this board. Tick the box under the file to restore it unchecked. Nothing was written.');
+    log(check === 'good' ? 'the saved file carries this board\'s check and passes it' : 'the saved file carries no check; restored unchecked on the owner\'s word');
+    const piece = F.restorePiece(saved);
+    piece.md5 = md5(piece.data);
+    await sameBoard();
+    await saveFirst64k();
+    await sameBoard();
+    await writeThese([piece]);
+    await letGo();
+    say(`Restored ${hex(piece.offset)} to ${hex(F.SAVE_SIZE)} on ${board.tail} from ${file.name}, saved settings included, read back by MD5. Press RST on the board once.`);
+  } catch (problem) {
+    say(`Stopped: ${problem.message}`);
+    log(String(problem?.stack || problem));
+  } finally { busy = false; controls(); }
+};
+
+async function choose() {
+  const kind = $('kind').value, mine = ++asked;
+  plan = null; moved = ''; $('newlayout').checked = $('thiskind').checked = false;
+  if (!kind) { show('pack', ''); controls(); return; }
+  show('pack', 'Fetching and checking…'); controls();
+  try {
+    const got = plans[kind] ||= await fetchPlan(kind);
+    if (mine !== asked) return;                        // Another pack was chosen while this one was on its way.
+    plan = got;
+    show('pack', [`commit:      ${plan.commit.slice(0, 7)}${plan.nodeBuild ? `   node build ${plan.nodeBuild}` : ''}`,
+      ...plan.parts.map(p => `${p.file.padEnd(15)} ${hex(p.offset).padEnd(9)} ${p.bytes} bytes`),
+      plan.nvs ? `not written: saved settings at ${hex(plan.nvs.offset)}, ${plan.nvs.size} bytes` : ''].filter(Boolean).join('\n'));
+  } catch (problem) { if (mine !== asked) return; show('pack', `Not usable: ${problem.message}`); plan = null; }
+  controls();
+}
+
+$('confirm').oninput = $('saved').onchange = $('newlayout').onchange = $('thiskind').onchange = controls;
+// A board unplugged between Connect and Write is no longer the board that was read.
+if ('serial' in navigator) navigator.serial.addEventListener('disconnect', async gone => {
+  if (busy || gone.target !== port) return;
+  await letGo(); board = null; $('confirm').value = ''; $('thiskind').checked = false;
+  say('The board was unplugged. Connect again.'); controls();
+});
+$('kind').onchange = choose;
+setInterval(lookAgain, 30000);
+window.addEventListener('focus', lookAgain);
+
+(async () => {
+  if (!('serial' in navigator) || !window.isSecureContext) { say('This page needs desktop Chrome or Edge, over https or from 127.0.0.1.'); controls(); return; }
+  try {
+    const index = await (await fetch('packs/index.json', { cache: 'no-store' })).json();
+    for (const kind of index.packs.filter(k => F.KINDS.includes(k)))
+      $('kind').add(new Option(F.KIND_NAMES[kind], kind));
+    bench = index.bench === true;
+    // Such a folder may carry a list of its own boards; nothing else asks for one.
+    if (bench) await fetch('bench_boards.json').then(got => got.ok ? got.json() : null).then(table => F.know(table)).catch(() => {});
+  } catch { show('pack', 'No packs in this folder.'); }
+  controls();
+})();

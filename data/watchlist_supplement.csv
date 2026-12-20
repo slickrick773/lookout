@@ -1,0 +1,151 @@
+# Product coverage additions. A medium row is corroborating unless the generator command raises its
+# maker (--alert); a high row is an alert entry.
+# Assignment verified 2026-11-17 against https://standards-oui.ieee.org/oui28/mam.csv
+oui,vendor,category,confidence,notes
+C0:D3:91:E0/28,Samsara,dashcam,medium,IEEE MA-M C0D391E registered to SAMSARA NETWORKS INC
+# Assignment verified 2026-11-17 against https://standards-oui.ieee.org/oui/oui.csv
+50:DF:95,Lytx,dashcam,medium,IEEE MA-L 50DF95 registered to Lytx
+# DJI manufacturer blocks cross-checked against the local IEEE-derived registry snapshot.
+48:1C:B9,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+8C:58:23,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+0C:9A:E6,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+E4:7A:2C,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+88:29:85,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+58:B8:58,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+34:D2:62,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+04:A8:5A,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+# Cameras added 2026-12-05. Every block below is in the IEEE registry under the name in its note, read
+# from the local IEEE-derived registry snapshot of 2026-11-02. A block says who the maker is, not what
+# the product is. None has been matched by Lookout on a real device.
+# Dash cameras. Alert entries (high) by the owner's ruling of 2026-12-05: a dash camera is told at once.
+00:25:42,BlackVue,dashcam,high,IEEE MA-L 002542 registered to Pittasoft
+00:1F:4F,Thinkware,dashcam,high,IEEE MA-L 001F4F registered to Thinkware Co. Ltd.
+CC:C2:61:30/28,Netradyne,dashcam,high,IEEE MA-M CCC2613 registered to NETRADYNE INC.
+44:27:F3,70mai,dashcam,high,IEEE MA-L 4427F3 registered to 70mai Co. Ltd.
+B8:59:C8,70mai,dashcam,high,IEEE MA-L B859C8 registered to 70mai Co. Ltd.
+54:91:AF:40/28,DDPAI,dashcam,high,IEEE MA-M 5491AF4 registered to DDPAI Technology Co. Ltd
+C4:A5:59:10/28,Motive,dashcam,high,IEEE MA-M C4A5591 registered to Motive Technologies Inc.
+# Action cameras. Alert entries (high) by the same ruling.
+04:57:47,GoPro,action-cam,high,IEEE MA-L 045747 registered to GoPro
+24:74:F7,GoPro,action-cam,high,IEEE MA-L 2474F7 registered to GoPro
+D4:32:60,GoPro,action-cam,high,IEEE MA-L D43260 registered to GoPro
+F4:DD:9E,GoPro,action-cam,high,IEEE MA-L F4DD9E registered to GoPro
+D4:D9:19,GoPro,action-cam,high,IEEE MA-L D4D919 registered to GoPro
+D8:96:85,GoPro,action-cam,high,IEEE MA-L D89685 registered to GoPro
+04:41:69,GoPro,action-cam,high,IEEE MA-L 044169 registered to GoPro
+AC:04:AA,GoPro,action-cam,high,IEEE MA-L AC04AA registered to GoPro
+F0:55:82,Insta360,action-cam,high,IEEE MA-L F05582 registered to Arashi Vision Inc.
+# Fixed cameras: home, doorbell and CCTV makers. Corroborating (medium) by the same ruling: the row is
+# marked and written to the match log, and no one is told. Makers that make little but cameras; the
+# broad ones (TP-Link, Amazon, Google, Anker, Ubiquiti, Garmin) are left out.
+54:E0:19,Ring,ip-camera,medium,IEEE MA-L 54E019 registered to Ring LLC
+AC:9F:C3,Ring,ip-camera,medium,IEEE MA-L AC9FC3 registered to Ring LLC
+CC:3B:FB,Ring,ip-camera,medium,IEEE MA-L CC3BFB registered to Ring LLC
+5C:47:5E,Ring,ip-camera,medium,IEEE MA-L 5C475E registered to Ring LLC
+9C:76:13,Ring,ip-camera,medium,IEEE MA-L 9C7613 registered to Ring LLC
+34:3E:A4,Ring,ip-camera,medium,IEEE MA-L 343EA4 registered to Ring LLC
+18:7F:88,Ring,ip-camera,medium,IEEE MA-L 187F88 registered to Ring LLC
+C4:DB:AD,Ring,ip-camera,medium,IEEE MA-L C4DBAD registered to Ring LLC
+00:B4:63,Ring,ip-camera,medium,IEEE MA-L 00B463 registered to Ring LLC
+64:9A:63,Ring,ip-camera,medium,IEEE MA-L 649A63 registered to Ring LLC
+90:48:6C,Ring,ip-camera,medium,IEEE MA-L 90486C registered to Ring LLC
+24:2B:D6,Ring,ip-camera,medium,IEEE MA-L 242BD6 registered to Ring LLC
+50:E4:67,Ring,ip-camera,medium,IEEE MA-L 50E467 registered to Ring LLC
+FC:9C:98,Arlo,ip-camera,medium,IEEE MA-L FC9C98 registered to Arlo Technology
+48:62:64,Arlo,ip-camera,medium,IEEE MA-L 486264 registered to Arlo Technology
+A4:11:62,Arlo,ip-camera,medium,IEEE MA-L A41162 registered to Arlo Technology
+D0:3F:27,Wyze,ip-camera,medium,IEEE MA-L D03F27 registered to Wyze Labs Inc
+F0:C8:8B,Wyze,ip-camera,medium,IEEE MA-L F0C88B registered to Wyze Labs Inc
+80:48:2C,Wyze,ip-camera,medium,IEEE MA-L 80482C registered to Wyze Labs Inc
+7C:78:B2,Wyze,ip-camera,medium,IEEE MA-L 7C78B2 registered to Wyze Labs Inc
+2C:AA:8E,Wyze,ip-camera,medium,IEEE MA-L 2CAA8E registered to Wyze Labs Inc
+A4:DA:22:20/28,Wyze,ip-camera,medium,IEEE MA-M A4DA222 registered to Wyze Labs Inc
+70:AD:43,Blink,ip-camera,medium,IEEE MA-L 70AD43 registered to Blink by Amazon
+74:13:48,Blink,ip-camera,medium,IEEE MA-L 741348 registered to Blink by Amazon
+F0:74:C1,Blink,ip-camera,medium,IEEE MA-L F074C1 registered to Blink by Amazon
+C8:19:D8,Blink,ip-camera,medium,IEEE MA-L C819D8 registered to Blink by Amazon
+74:AB:93,Blink,ip-camera,medium,IEEE MA-L 74AB93 registered to Blink by Amazon
+3C:A0:70,Blink,ip-camera,medium,IEEE MA-L 3CA070 registered to Blink by Amazon
+00:1F:54,Lorex,ip-camera,medium,IEEE MA-L 001F54 registered to Lorex Technology Inc.
+00:65:1E,Amcrest,ip-camera,medium,IEEE MA-L 00651E registered to Amcrest Technologies
+9C:8E:CD,Amcrest,ip-camera,medium,IEEE MA-L 9C8ECD registered to Amcrest Technologies
+A0:60:32,Amcrest,ip-camera,medium,IEEE MA-L A06032 registered to Amcrest Technologies
+34:46:63:20/28,Amcrest,ip-camera,medium,IEEE MA-M 3446632 registered to Amcrest Technologies
+EC:71:DB,Reolink,ip-camera,medium,IEEE MA-L EC71DB registered to Reolink Innovation Limited
+BC:51:FE,Swann,ip-camera,medium,IEEE MA-L BC51FE registered to Swann communications Pty Ltd
+0C:0E:C1:40/28,Swann,ip-camera,medium,IEEE MA-M 0C0EC14 registered to SWANN COMMUNICATIONS PTY LTD
+68:F0:D0,SkyBell,ip-camera,medium,IEEE MA-L 68F0D0 registered to SkyBell Technologies Inc.
+9C:54:DA,SkyBell,ip-camera,medium,IEEE MA-L 9C54DA registered to SkyBell Technologies Inc.
+D0:C1:93,SkyBell,ip-camera,medium,IEEE MA-L D0C193 registered to SKYBELL INC
+04:5C:06,Zmodo,ip-camera,medium,IEEE MA-L 045C06 registered to Zmodo Technology Corporation
+B8:A4:4F,Axis,ip-camera,medium,IEEE MA-L B8A44F registered to Axis Communications AB
+00:40:8C,Axis,ip-camera,medium,IEEE MA-L 00408C registered to Axis Communications AB
+E8:27:25,Axis,ip-camera,medium,IEEE MA-L E82725 registered to Axis Communications AB
+AC:CC:8E,Axis,ip-camera,medium,IEEE MA-L ACCC8E registered to Axis Communications AB
+00:09:18,Hanwha,ip-camera,medium,IEEE MA-L 000918 registered to SAMSUNG TECHWIN CO. LTD
+44:B4:23,Hanwha,ip-camera,medium,IEEE MA-L 44B423 registered to HANWHA VISION VIETNAM COMPANY LIMITED
+E4:30:22,Hanwha,ip-camera,medium,IEEE MA-L E43022 registered to Hanwha Vision VietNam
+88:26:3F,Uniview,ip-camera,medium,IEEE MA-L 88263F registered to Zhejiang Uniview Technologies Co. Ltd.
+14:BA:88,Uniview,ip-camera,medium,IEEE MA-L 14BA88 registered to Zhejiang Uniview Technologies Co. Ltd.
+6C:F1:7E,Uniview,ip-camera,medium,IEEE MA-L 6CF17E registered to Zhejiang Uniview Technologies Co. Ltd.
+48:EA:63,Uniview,ip-camera,medium,IEEE MA-L 48EA63 registered to Zhejiang Uniview Technologies Co. Ltd.
+C4:79:05,Uniview,ip-camera,medium,IEEE MA-L C47905 registered to Zhejiang Uniview Technologies Co. Ltd.
+3C:DA:6D,Tiandy,ip-camera,medium,IEEE MA-L 3CDA6D registered to Tiandy Technologies Co. LTD
+E4:E6:6C,Tiandy,ip-camera,medium,IEEE MA-L E4E66C registered to Tiandy Technologies Co. LTD
+BC:51:6C,Tiandy,ip-camera,medium,IEEE MA-L BC516C registered to Tiandy Technologies Co. LTD
+00:02:D1,Vivotek,ip-camera,medium,IEEE MA-L 0002D1 registered to Vivotek Inc.
+00:03:C5,Mobotix,ip-camera,medium,IEEE MA-L 0003C5 registered to Mobotix AG
+00:13:E2,GeoVision,ip-camera,medium,IEEE MA-L 0013E2 registered to GeoVision Inc.
+00:0F:7C,ACTi,ip-camera,medium,IEEE MA-L 000F7C registered to ACTi Corporation
+00:10:BE,March Networks,ip-camera,medium,IEEE MA-L 0010BE registered to MARCH NETWORKS CORPORATION
+00:12:81,March Networks,ip-camera,medium,IEEE MA-L 001281 registered to March Networks S.p.A.
+00:03:22,IDIS,ip-camera,medium,IEEE MA-L 000322 registered to IDIS Co. Ltd.
+A8:DC:5A,Digital Wdog,ip-camera,medium,IEEE MA-L A8DC5A registered to Digital Watchdog
+5C:F2:07,Speco,ip-camera,medium,IEEE MA-L 5CF207 registered to Speco Technologies
+D4:2D:C5,i-PRO,ip-camera,medium,IEEE MA-L D42DC5 registered to i-PRO Co. Ltd.
+00:0F:FC,LILIN,ip-camera,medium,IEEE MA-L 000FFC registered to Merit Li-Lin Ent.
+CC:47:BD,Rhombus,ip-camera,medium,IEEE MA-L CC47BD registered to Rhombus Systems
+64:33:B5:40/28,Eagle Eye,ip-camera,medium,IEEE MA-M 6433B54 registered to Eagle Eye Networks Inc
+# Hikvision: one block of the 86 registered to it, the one heard on drives. The other 85,
+# Dahua's 33 and EZVIZ's 15 are not listed: the list has room for 199 prefixes.
+A0:FF:0C,Hikvision,ip-camera,medium,IEEE MA-L A0FF0C registered to Hangzhou Hikvision Digital Technology Co. Ltd.
+# Added 2026-12-08, each read in the IEEE registry files (oui.csv, mam.csv, iab.csv) as fetched
+# 2026-12-07. Makers the list already had, with blocks it lacked; then makers it lacked.
+# The vetted file's A4:14:F2 is in no registry file: nothing to check it against, so it goes.
+A4:14:F2,Genetec,alpr,drop,in no IEEE registry file 2026-12-07
+00:50:C2:6D:C0/36,L3 MobileVis,bodycam,high,IEEE IAB 0050C26DC registered to L-3 Communications Mobile-Vision
+00:50:C2:A4:B0/36,L3 MobileVis,bodycam,high,IEEE IAB 0050C2A4B registered to L-3 Communications Mobile-Vision
+4C:43:F6,DJI,drone,medium,SZ DJI TECHNOLOGY CO LTD manufacturer identity only
+34:91:F0,DJI,drone,medium,DJI BAIWANG TECHNOLOGY CO LTD manufacturer identity only
+9C:5A:8A,DJI,drone,medium,DJI BAIWANG TECHNOLOGY CO LTD manufacturer identity only
+C8:A1:62,DJI,drone,medium,DJI BAIWANG TECHNOLOGY CO LTD manufacturer identity only
+EC:72:F7,DJI,drone,medium,DJI BAIWANG TECHNOLOGY CO LTD manufacturer identity only
+# DJI's action cameras and pocket cameras; its gimbals and microphones are registered here too.
+20:1F:55,DJI Osmo,action-cam,high,IEEE MA-L 201F55 registered to DJI Osmo Technology
+# Its second block, read in oui.csv as fetched 2026-12-15.
+AC:61:1E,DJI Osmo,action-cam,high,IEEE MA-L AC611E registered to DJI Osmo Technology
+EC:5B:CD:E0/28,Autel,drone,medium,IEEE MA-M EC5BCDE registered to Autel Robotics USA
+00:12:1C,Parrot,drone,medium,IEEE MA-L registered to PARROT SA; its car kits are here too
+00:26:7E,Parrot,drone,medium,IEEE MA-L registered to PARROT SA; its car kits are here too
+90:03:B7,Parrot,drone,medium,IEEE MA-L registered to PARROT SA
+90:3A:E6,Parrot,drone,medium,IEEE MA-L registered to PARROT SA
+A0:14:3D,Parrot,drone,medium,IEEE MA-L registered to PARROT SA
+# Routers of the kind Cradlepoint makes. They mark the row, as Cradlepoint and AirLink do, by the
+# owner's ruling of 2026-12-13; Inseego also makes the pocket hotspots carriers sell.
+00:11:6E,Peplink,vehicle,medium,IEEE MA-L registered to Peplink International
+10:56:CA,Peplink,vehicle,medium,IEEE MA-L registered to Peplink International
+6C:A3:D3,Peplink,vehicle,medium,IEEE MA-L registered to Peplink International
+D4:13:F8,Peplink,vehicle,medium,IEEE MA-L registered to Peplink International
+00:1A:DD,Peplink,vehicle,medium,IEEE MA-L registered to PePWave
+A8:C0:EA,Peplink,vehicle,medium,IEEE MA-L registered to Pepwave
+00:15:FF,Inseego,vehicle,medium,IEEE MA-L registered to Inseego Wireless
+18:EE:86,Inseego,vehicle,medium,IEEE MA-L registered to Inseego Wireless
+28:80:A2,Inseego,vehicle,medium,IEEE MA-L registered to Inseego Wireless
+78:0C:71,Inseego,vehicle,medium,IEEE MA-L registered to Inseego Wireless
+E0:86:14,Inseego,vehicle,medium,IEEE MA-L registered to Inseego Wireless
+C4:F1:22,Nexar,dashcam,high,IEEE MA-L C4F122 registered to Nexar
+# Looked up 2026-12-17 in the local IEEE-derived registry snapshot. Firetide made the radio mesh that
+# linked Chicago's police cameras at first; whether any still runs is not known.
+0C:FA:22,Flipper,radio,high,IEEE MA-L 0CFA22 registered to Flipper Devices Inc
+B0:30:C8,Teal Drones,drone,medium,IEEE MA-L B030C8 registered to Teal Drones Inc
+00:18:C2,Firetide,ip-camera,medium,IEEE MA-L 0018C2 registered to Firetide Inc

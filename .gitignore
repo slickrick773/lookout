@@ -1,0 +1,6 @@
+.DS_Store
+/build/
+/firmware/*/.pio/
+*.ppm
+/firmware/ws_c5_35/lib/SD/
+/web/flasher/bench_boards.json

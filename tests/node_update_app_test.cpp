@@ -1,0 +1,78 @@
+// SETTINGS > NODE UPDATE at the desk: made-up counts and builds only.
+#include "node_update_app.h"
+#include "skateboard/slick.h"
+#include "skateboard/navbar.h"
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+using namespace skateboard;
+using namespace lookout;
+using A=NodeUpdateApp;
+namespace {
+struct Labels final : Painter {
+    int cut=0,count=0;char seen[128][40]{};
+    void fill(Rect,uint16_t) override {}
+    void text(Rect r,const char* label,uint16_t,int scale=1) override {
+        if(!label || !label[0])return;
+        if(count<128)std::snprintf(seen[count],sizeof seen[count],"%s",label);
+        ++count;const int used=fitScale(r,label,scale);
+        if(static_cast<int>(std::strlen(label))*6*used>r.w || r.h<7*used)++cut;
+    }
+    bool has(const char* l) const {for(int i=0;i<count && i<128;++i)if(!std::strcmp(seen[i],l))return true;return false;}
+};
+}
+int main() {
+    for(Size whole:{Size{480,320},Size{320,480}}) {
+        const Size size=navBarContent(whole);
+        Input input;A app(input,size);app.hosted(true);
+        assert(app.valid() && app.check());
+        auto value=[&](const char* label){
+            const auto& m=app.listModel();
+            for(std::size_t i=0;i<m.count;++i)if(!std::strcmp(m.rows[i].label,label))return std::string(m.rows[i].value);
+            return std::string("(no such row)");
+        };
+        // What is happening has the whole width of its row, NOW under it, and is never drawn small.
+        auto nowRow=[&]{const auto& m=app.listModel();for(std::size_t i=0;i<m.count;++i)if(m.rows[i].subtitle && !std::strcmp(m.rows[i].subtitle,"NOW"))return std::string(m.rows[i].label);return std::string();};
+        auto painted=[&]{Labels l;app.paint(l,size,app.theme());assert(l.cut==0);return l;};
+
+        // From SETTINGS: what it is about, and START. Nothing has started until START is tapped.
+        app.open();
+        assert(value("NODES")=="BUILD 11 AND UP" && value("IMAGES")=="ON THE CARD" && value("RECORDING")=="(no such row)");
+        assert(painted().has("START") && app.wantsStart()==0 && app.wantsStop()==0);
+        app.perform(SectionApp::RowBase);assert(app.wantsStart()==0);                      // A row is not a button.
+        app.perform(SectionApp::Primary);assert(app.wantsStart()==1 && app.wantsStop()==0);
+        // While a recording is on, START does nothing and the page says why.
+        A::View view;view.recording=true;app.view(view);
+        assert(value("RECORDING")=="STOP IT FIRST");painted();
+        app.perform(SectionApp::Primary);assert(app.wantsStart()==1);
+        assert(app.tick(2000) && !app.tick(4000));                                         // Drawn again once for a change, and not after.
+
+        // Started to update: the images as found, the counts, what is happening, and STOP.
+        view=A::View{};view.running=true;app.view(view);
+        assert(value("XIAO IMAGE")=="CHECKING" && value("DONGLE IMAGE")=="CHECKING" && nowRow()=="STARTING" && value("NODES HEARD")=="0");
+        assert(value("NEED USB")=="(no such row)" && value("FAILED")=="(no such row)" && value("LAST FAILURE")=="(no such row)");
+        assert(painted().has("STOP"));
+        view.image[0]=A::Image::Good;view.build[0]=11;view.image[1]=A::Image::None;
+        view.counts.heard=19;view.counts.kept=7;view.counts.current=1;view.counts.toDo=8;view.counts.tooOld=2;view.counts.noImage=1;view.counts.failed=1;
+        view.now=A::Now::Fetching;view.percent=62;view.lastFailure=nodeupdate::link::NotJoined;
+        app.view(view);
+        assert(value("XIAO IMAGE")=="BUILD 11" && value("DONGLE IMAGE")=="NONE" && nowRow()=="FETCHING 62 %");
+        assert(value("NODES HEARD")=="19" && value("UPDATED")=="7" && value("UP TO DATE")=="1" && value("TO DO")=="8");
+        assert(value("NEED USB")=="2" && value("NO IMAGE")=="1" && value("FAILED")=="1" && value("LAST FAILURE")=="NOT JOINED");
+        painted();
+        // Every word the page can say fits, at the largest numbers it can show.
+        view.counts.heard=view.counts.kept=view.counts.current=view.counts.toDo=view.counts.tooOld=view.counts.noImage=view.counts.failed=255;view.build[0]=view.build[1]=65535;view.percent=100;
+        for(const A::Image image:{A::Image::Checking,A::Image::None,A::Image::BadFile,A::Image::NotTheSame,A::Image::NotSigned,A::Image::Good})
+            for(const A::Now now:{A::Now::Starting,A::Now::NoCard,A::Now::NoImages,A::Now::NoRadio,A::Now::Waiting,A::Now::Offering,A::Now::Fetching,A::Now::Restarting,A::Now::OnTrial,A::Now::AllDone})
+                for(const uint8_t why:{uint8_t(nodeupdate::link::WentBack),uint8_t(nodeupdate::link::BadSignature),uint8_t(nodeupdate::link::TooLarge),uint8_t(nodeupdate::link::NotJoined),
+                                       uint8_t(nodeupdate::link::NotFetched),uint8_t(nodeupdate::link::NotTheSame),uint8_t(nodeupdate::link::NotWritten),uint8_t(nodeupdate::Run::NoAnswer),uint8_t(nodeupdate::Run::NoWord)}) {
+                    view.image[0]=view.image[1]=image;view.now=now;view.lastFailure=why;app.view(view);
+                    assert(app.check() && A::failureText(why)[0] && !nowRow().empty() && nowRow().size()<=22);
+                    for(int scroll=0;scroll<3;++scroll){painted();app.perform(SectionApp::DragTo);}
+                }
+        assert(!A::failureText(0)[0]);
+        app.perform(SectionApp::Primary);assert(app.wantsStop()==1 && app.wantsStart()==1);
+        std::printf("node update page at %dx%d: the page from settings, START held while recording, counts and every word shown; no label cut off\n",whole.width,whole.height);
+    }
+}
