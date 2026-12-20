@@ -349,3 +349,12 @@ test('same suffix after swapping boards must stop the write', async () => {
   await connected(pair[0]);
   await assert.rejects(connected(pair[1]));
 });
+
+test('only the chosen board is tried again', () => {
+  const chosen = {}, other = {}, back = {};
+  assert.equal(F.nextPort(chosen, [other], [other, chosen]), chosen);
+  assert.equal(F.nextPort(chosen, [other], [other]), null);          // Gone: the other board is never taken.
+  assert.equal(F.nextPort(chosen, [other], []), null);
+  assert.equal(F.nextPort(chosen, [other], [other, back]), back);    // Back from a restart as a new port.
+  assert.equal(F.nextPort(chosen, [], [back]), back);
+});

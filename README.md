@@ -28,7 +28,7 @@ Switch any family off.
 
 ![RADAR, SPECTRUM and DRIVE](docs/releases/v0.1.0/sheet-2.png)
 
-Desk drawings, made-up devices. The film: [lookout-0.1.0-portrait.mp4](docs/releases/v0.1.0/lookout-0.1.0-portrait.mp4) (51 s, no
+Desk drawings, made-up devices. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.1.0-portrait.mp4) (51 s, no
 sound, upright for a phone).
 
 - **Alerts.** Alerts first, the rest under them. Each says what it is, why it matched and which radio heard it. ACK
