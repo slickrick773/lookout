@@ -69,12 +69,13 @@ const ESPRESSIF = 0x303A;
 const granted = async () => (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId === ESPRESSIF);
 
 // Reach the chip, trying again for a while: a board that restarts over and over
-// is only on USB for a moment at a time.
+// is only on USB for a moment at a time. Only the board that was chosen is tried.
 async function catchChip(first, seconds = 30) {
   const until = Date.now() + seconds * 1000;
+  const others = (await granted()).filter(p => p !== first);
   let candidate = first, problem = Error('no board appeared');
   while (Date.now() < until) {
-    if (!candidate) { candidate = (await granted())[0]; if (!candidate) { await pause(50); continue; } }
+    if (!candidate) { candidate = F.nextPort(first, others, await granted()); if (!candidate) { await pause(50); continue; } }
     try {
       port = candidate;
       transport = new Transport(port);
