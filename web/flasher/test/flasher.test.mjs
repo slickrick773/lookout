@@ -3,11 +3,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, webcrypto } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import * as F from '../flasher.mjs';
 import { md5 } from '../md5.mjs';
 
 // Node 18 provides Web Crypto through node:crypto without a browser global.
 globalThis.crypto ??= webcrypto;
+
+test('the address end has a visible place before connecting', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<p[^>]*>ADDRESS END<\/p>\s*<p id="tail">CONNECT FIRST<\/p>/);
+});
 
 function entry(label, type, subtype, offset, size) {
   const raw = new Uint8Array(32), view = new DataView(raw.buffer);
