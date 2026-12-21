@@ -59,6 +59,7 @@ sound, upright for a phone).
 - A microSD card to record.
 - A Quectel LC76G GPS on the board's I2C header, for places and the clock.
 - Optional: radio nodes, a battery.
+- Optional: a printed case with room for a battery and GPS: [GitHub](https://github.com/slickrick773/waveshare-c5-35-battery-case), [MakerWorld](https://makerworld.com/en/models/3871491-battery-case-for-waveshare-esp32-c5-touch-lcd-3-5).
 
 ## The flasher
 
