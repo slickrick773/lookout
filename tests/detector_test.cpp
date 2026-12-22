@@ -277,6 +277,9 @@ int main() {
             const recon::Watchlist names{nullptr,0,nullptr,0,lookout::nameWatchShippedEntries,lookout::nameWatchShipped};
             const auto like=names.matchName(lookout::flockAsks),maybe=names.matchName(lookout::flockMaybe);
             assert(names.tier(like)==recon::watchWarn && names.tier(maybe)==recon::watchCorroborate && !std::strcmp(names.label(like),"FLOCK WI-FI") && !std::strcmp(names.label(maybe),"FLOCK WI-FI"));
+            // The air events are not names: a real network or probe merely named one does not alert here (src/air_alerts.h).
+            for(const char* name:{"PWNAGOTCHI","PWNAGOTCHI_5G","EVIL TWIN","DEAUTH FLOOD","DEAUTH FLOODER"})
+                assert(names.matchName(name)==0);
         }
         assert(!*label(0x004C,0) && !*label(recon::noCompany,0x180F));                                        // An ordinary phone; a battery service.
         {   // Find Hub trackers: data for service 0xFEAA beginning 0x40 or 0x41. A beacon under the same service is nothing.
@@ -356,7 +359,15 @@ int main() {
             assert(serial.pass(&module,1,1000) && serial.matched()==1 && serial.alerted()==0);
             assert(serial.pass(&module,1,30*60000) && serial.alerted()==0);           // Still only marked half an hour on.
         }
-        assert(bleWatchShipped==83); // 84 until Launch came off, 2026-12-18. Flock's battery pack, three lines, is in tests/watchlist_test.py.
+        {   // Both of Samsung's tag services are on the list, as trackers that alert only if they stay.
+            unsigned tags=0;
+            for(std::size_t i=0;i<bleWatchShipped;++i) {
+                const auto& e=bleWatchShippedEntries[i];
+                if((e.service==0xFD5A || e.service==0xFD59) && !std::strcmp(e.label,"SMARTTAG") && e.tier==recon::watchCorroborate && e.alertAfterMinutes==LOOKOUT_TRACKER_MINUTES)++tags;
+            }
+            assert(tags==2);
+        }
+        assert(bleWatchShipped==84); // 84 until Launch came off, 2026-12-18; 84 again with the second SmartTag service, 2026-12-21. Flock's battery pack, three lines, is in tests/watchlist_test.py.
     }
     std::printf("tracker: %u passes published, %u lost, %u reads, 0 torn, %u replaced\n",tracker.published(),tracker.dropped(),reads.load(),tracker.replaced());
     }
@@ -391,6 +402,33 @@ int main() {
         const S three[]={plain[0],match,other};
         assert(tracker.pass(three,3,15000));app->tick(16000);
         assert(tracker.matched()==2 && app->notices().size()==1 && tracker.store().acquire()->rows[2].hit==2);
+    }
+    {   // Air events reach the alert list as the detector's own alerts, at their own tiers (src/air_alerts.h),
+        // not through the name matcher: an actual row and tier, not a rising count.
+        using K=lookout::LookoutApp;
+        static lookout::airalert::Findings air;
+        skateboard::Input input;
+        static const lookout::recon::Watchlist wl{nullptr,0,nullptr,0,lookout::nameWatchShippedEntries,lookout::nameWatchShipped};
+        lookout::LookoutFeeds feeds{};feeds.watchlist=&wl;feeds.air=&air;
+        static K* app=new K(input,{480,320},feeds);
+        assert(app->valid());
+        app->tick(500);assert(!app->alerts().findMatch(0xA1000001u));           // Nothing from the air yet.
+        uint8_t pwn[36]={0};pwn[0]=0x80;
+        for(int i=0;i<6;++i){pwn[4+i]=0xFF;pwn[10+i]=lookout::airalert::pwnagotchiSender[i];pwn[16+i]=uint8_t(0x02+i);}
+        air.frame(pwn,sizeof pwn,-55,6,1000);app->tick(1000);
+        const auto* p=app->alerts().findMatch(0xA1000001u);                     // PWNAGOTCHI: a medium.
+        assert(p && p->evidence==1 && !std::strcmp(p->name,"PWNAGOTCHI") && p->channel==6);
+        const uint8_t net[6]={0x0A,0,0,0,0,1};uint8_t de[36]={0};de[0]=0xC0;
+        for(int i=0;i<6;++i){de[4+i]=0xFF;de[10+i]=0x02;de[16+i]=net[i];}
+        for(int i=0;i<30;++i)air.frame(de,sizeof de,-44,36,2000+i*20);app->tick(3000);
+        const auto* fl=app->alerts().findMatch(0xA1000003u);                    // DEAUTH FLOOD: a high, at the flooded network.
+        assert(fl && fl->evidence==2 && !std::strcmp(fl->name,"DEAUTH FLOOD") && !std::memcmp(fl->address,net,6) && fl->channel==36);
+        const uint8_t open[6]={2,0,0,0,0,1},lock[6]={2,0,0,0,0,3};
+        const lookout::airalert::Net pair[]={{"HOME",open,false},{"HOME",lock,true}};const int8_t sg[]={-40,-55};const uint8_t ch[]={1,6};
+        air.networks(pair,2,sg,ch,3100);app->tick(3100);
+        const auto* tw=app->alerts().findMatch(0xA1000002u);                    // EVIL TWIN: a medium, under the open twin's address.
+        assert(tw && tw->evidence==1 && !std::strcmp(tw->name,"EVIL TWIN") && !std::memcmp(tw->address,lock,6));
+        assert(app->alerts().findMatch(0xA1000001u) && app->alerts().findMatch(0xA1000003u));  // The other two are still listed.
     }
     {   // The BLE list: unnamed Apple rows under random addresses make one row per kind; a tap opens its addresses, Back closes them.
         using D=lookout::DeviceTracker::Sighting;using K=lookout::LookoutApp;using R=lookout::ReconApp;namespace h=lookout::handheld;
@@ -1323,7 +1361,7 @@ int main() {
             (lookout::family::ofLabel(list.label(w))==lookout::family::Cameras?cameras:other)++;
         }
         assert(cameras==4 && other==1);                                      // The attack tool is in no family: always told.
-        assert(lookout::nameWatchShipped==21 && !std::strcmp(lookout::nameWatchShippedEntries[20].label,"DRONE ID"));
+        assert(lookout::nameWatchShipped==21 && !std::strcmp(lookout::nameWatchShippedEntries[20].label,"DRONE ID"));   // air events are not names, 2026-12-21.
         {   // Dash and action cameras by the name of their own network: an alert, in the cameras family; one letter off, or a name that only looks alike, is nothing.
             static NetworkTracker cams;cams.watch(&list);
             const S road[]={{{0x02,0,0,0,9,1},"BlackVue750X-TEST01",6,20,1,-50},{{0x02,0,0,0,9,2},"viofo_a129_test",36,20,1,-50},{{0x02,0,0,0,9,3},"70mai_TEST_0001",1,20,1,-50},

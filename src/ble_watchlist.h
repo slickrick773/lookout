@@ -76,6 +76,7 @@ inline constexpr recon::BleWatchEntry bleWatchShippedEntries[]={
     {recon::noCompany,"","TILE",recon::watchCorroborate,0xFEEC,0xFFFF,LOOKOUT_TRACKER_MINUTES},
     {recon::noCompany,"","TILE",recon::watchCorroborate,0xFD84,0xFFFF,LOOKOUT_TRACKER_MINUTES},
     {recon::noCompany,"","SMARTTAG",recon::watchCorroborate,0xFD5A,0xFFFF,LOOKOUT_TRACKER_MINUTES},
+    {recon::noCompany,"","SMARTTAG",recon::watchCorroborate,0xFD59,0xFFFF,LOOKOUT_TRACKER_MINUTES},
     {recon::noCompany,"","TRACKER",recon::watchCorroborate,0xFCB2,0xFFFF,LOOKOUT_TRACKER_MINUTES},
     // Chipolo: SIG-assigned services and company ID, same staying policy as other trackers.
     {recon::noCompany,"","TRACKER",recon::watchCorroborate,0xFE33,0xFFFF,LOOKOUT_TRACKER_MINUTES},

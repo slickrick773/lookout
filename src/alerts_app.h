@@ -41,10 +41,23 @@ class AlertsApp final : public SectionApp {
 public:
     enum Page : uint32_t {Alerts=1,Alert,Watch,WatchAdd,WatchRemove,Hunt,Pick,More,Around};
     static constexpr std::size_t watchCap=8,liveCap=skateboard::core::networkCapacity+2*skateboard::core::deviceCapacity,ackCap=256;
-    enum Matched : uint8_t {ByUnknown=0,ByMaker,ByBluetooth,ByNetworkName,ByBroadcast,ByBleName};
+    enum Matched : uint8_t {ByUnknown=0,ByMaker,ByBluetooth,ByNetworkName,ByBroadcast,ByBleName,ByAir};
     // Short enough to be drawn at the page's full text size in either orientation.
     static const char* matchedWord(uint8_t matched) {
-        return matched==ByMaker?"MAKER ADDRESS":matched==ByBluetooth?"BLE SIGNATURE":matched==ByBleName?"BLE NAME":matched==ByNetworkName?"NETWORK NAME":"ITS BROADCAST";
+        return matched==ByMaker?"MAKER ADDRESS":matched==ByBluetooth?"BLE SIGNATURE":matched==ByBleName?"BLE NAME":matched==ByNetworkName?"NETWORK NAME":matched==ByAir?"FROM THE AIR":"ITS BROADCAST";
+    }
+    // What an air alert (src/air_alerts.h) was, in plain words for DETAILS: the thing seen, not a claim about it.
+    static const char* airReads(const char* kind) {
+        if(kind && !std::strcmp(kind,"PWNAGOTCHI"))return "A PWNAGOTCHI BEACON";
+        if(kind && !std::strcmp(kind,"DEAUTH FLOOD"))return "A RUN OF KICKS AT ONE NETWORK";
+        if(kind && !std::strcmp(kind,"EVIL TWIN"))return "AN OPEN COPY OF A LOCKED NAME";
+        return "SEEN IN THE AIR";
+    }
+    // The radio word of a row's small line. An air alert's kind is its own word, which the title already says.
+    static const char* rowRadio(const char* kind) {
+        if(!std::strcmp(kind,"WIFI CLIENT"))return "CLIENT";
+        for(const char* air:{"PWNAGOTCHI","DEAUTH FLOOD","EVIL TWIN"})if(!std::strcmp(kind,air))return "WIFI";
+        return kind;
     }
     // A thing that matters only if it stays is raised when it is heard again so many minutes after it was
     // first heard, or sooner once it has been heard in enough places. Neither says it was heard all the while.
@@ -419,7 +432,7 @@ protected:
                 // heard lately says that first, then what it is, with the level when both fit, or the radio.
                 constexpr int room=29;
                 const bool old=live_ && a.lastSeconds>=recentMs/1000;
-                const char* level=evidenceWord(a.evidence);const char* radio=!std::strcmp(a.kind,"WIFI CLIENT")?"CLIENT":a.kind;
+                const char* level=evidenceWord(a.evidence);const char* radio=rowRadio(a.kind);
                 if(old) {
                     const int used=std::snprintf(line.data(),line.size(),"NOT RECENT %s %s %s",age,level,*a.what?a.what:radio);
                     if(used>room)std::snprintf(line.data(),line.size(),"NOT RECENT %s %s",age,*a.what?a.what:radio);
@@ -470,7 +483,7 @@ protected:
             else if(seen)card_.level=text("%s SEEN",evidenceWord(a.evidence));
             if(old){card_.extra="NOT RECENT";card_.extraRole=R::Warning;}
             else if(*a.what)card_.extra=a.name;
-            if(!*a.what)for(const auto& t:thingWords)if(!std::strcmp(t.word,a.kind))card_.what=a.kind;       // A mock alert's kind is what it is.
+            if(!*a.what)for(const auto& t:thingWords)if(!std::strcmp(t.word,a.kind) && std::strcmp(a.name,a.kind))card_.what=a.kind;       // A mock alert's kind is what it is; not said twice when the title is it.
             if(a.device)field("NAME",a.device);
             field("KIND",a.kind);if(*a.what)field("WHAT",a.what);
             if(live_) {
@@ -488,11 +501,13 @@ protected:
             if(live_) {
                 // In plain words: what about it was on the list, and why that makes this level.
                 const auto& l=liveAlerts_[index];
-                if(l.matched)field("MATCHED",matchedWord(l.matched));
+                if(l.matched==ByAir)field("FROM AIR",airReads(l.kind));     // Air evidence, not a watch-list match.
+                else if(l.matched)field("MATCHED",matchedWord(l.matched));
                 const unsigned heardIn=l.stayMinutes && tagPlaces_?tagPlaces_->count(l.address):0;
                 char reason[24];reasonWord(reason,sizeof reason,l.evidence,l.persistence,l.stayMinutes,heardIn>=TagPlaces::enough);
                 field("REASON",text("%s",reason));
                 card_.why=l.persistence?text("HERE AGAIN AFTER %u MIN",unsigned(l.stayMinutes)):!l.evidence && l.stayMinutes?text("HIGH IF HERE AT %u MIN",unsigned(l.stayMinutes)):
+                          l.matched==ByAir?airReads(l.kind):
                           l.matched==ByMaker?"BY ITS MAKER'S ADDRESS":l.matched==ByNetworkName?"BY ITS NETWORK NAME":l.matched==ByBleName?"BY ITS BLUETOOTH NAME":
                           l.matched?"BY WHAT IT BROADCASTS":"ON THE WATCH LIST";
                 if(l.stayMinutes && tagPlaces_)if(const unsigned places=tagPlaces_->count(l.address)) {

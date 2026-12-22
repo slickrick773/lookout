@@ -30,6 +30,8 @@ inline constexpr recon::NameWatchEntry nameWatchShippedEntries[]={
     {"MAYBE FLOCK","FLOCK WI-FI",recon::watchCorroborate},
     // A tool for attacking Wi-Fi networks, by the name it has when its owner has not changed it.
     {"Pineapple_","PINEAPPLE",recon::watchAlert},
+    // The three air events (PWNAGOTCHI, DEAUTH FLOOD, EVIL TWIN) are NOT names: src/air_alerts.h hands them to
+    // the alert list itself, with their own levels, so a real network merely named one of them does not alert.
     // Dash cameras and action cameras, by how the camera names its own network when its owner has
     // not renamed it (December 5, 2026). Most dash cameras use a general Wi-Fi chip, so their
     // address names no camera maker and the name is all there is. These are the makers' default

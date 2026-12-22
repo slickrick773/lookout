@@ -8,17 +8,19 @@ A handheld detector on the Waveshare ESP32-C5-Touch-LCD-3.5. It listens to Wi-Fi
 Bluetooth, checks what it picks up against a watch list, and tells you what is near: HIGH, MED or LOW. Scanning is
 passive by default.
 
-**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.1.0](../../releases/latest) · [Release notes](docs/releases/v0.1.0.md)
+**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.2.0](../../releases/latest) · [Release notes](docs/releases/v0.2.0.md)
 
 ## What it looks for
 
-314 entries on the watch list: 210 makers' address blocks, 83 Bluetooth signs, 20 network names, one frame rule.
+315 entries on the watch list: 210 makers' address blocks, 84 Bluetooth signs, 20 network names, one frame rule.
 
 - Plate readers and their battery packs.
 - Dash, body and action cameras.
 - Trackers that stay near you.
 - Drones, and the place they give up: the pilot, the take-off spot or a fixed point.
 - Camera glasses, hacker tools, vehicle routers, adult toys.
+- Three things told from the air itself, not from the list: a Pwnagotchi's beacon, a run of disconnect frames
+  aimed at one network, an open network wearing a locked one's name.
 
 Switch any family off.
 
@@ -86,7 +88,7 @@ When it says done, press RST on the board once. If the board does not answer, pu
 
 Optional vendor names are a separate SD card step. Put `vendors.bin` at the card root; the flasher does not write the card. Without it, VENDOR shows UNKNOWN and scans and alerts still work. See [Vendor names from the card](docs/VENDOR_NAMES.md) to make the file.
 
-Offline, the same page is in `lookout-0.1.0-installer.zip` from [the release](../../releases/latest): unzip it, run
+Offline, the same page is in `lookout-0.2.0-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
 
@@ -96,14 +98,15 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 | File | What |
 | --- | --- |
-| `lookout-0.1.0-installer.zip` | The flasher and its images, to run offline |
-| `lookout-0.1.0-papers.zip` | The disclaimer, the credits and the licences' texts |
-| `lookout-0.1.0-handheld-relink.zip` `lookout-0.1.0-node-xiao-relink.zip` `lookout-0.1.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
+| `lookout-0.2.0-installer.zip` | The flasher and its images, to run offline |
+| `lookout-0.2.0-papers.zip` | The disclaimer, the credits and the licences' texts |
+| `lookout-0.2.0-handheld-relink.zip` `lookout-0.2.0-node-xiao-relink.zip` `lookout-0.2.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
 ## How it was checked
 
-- Against Skinwalker: 307 of the 314 rules sent over the air from its handheld and matched here.
+- Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
+  matched here. What came since is in the [release notes](docs/releases/v0.2.0.md).
 - On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
   minutes, no card error.
 

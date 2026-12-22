@@ -9,7 +9,7 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra $(if $(filter 1,$(STRICT)),-Werror)
 SKATEBOARD ?= kit
 KIT = $(addprefix $(SKATEBOARD)/src/,core.cpp presentation.cpp views.cpp catalog_views.cpp canvas.cpp font5x7.cpp skateboard.cpp)
 INCLUDES = -I$(SKATEBOARD)/include -Isrc
-TESTS = recon sections settings upload_settings node_update_app charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto
+TESTS = recon sections settings upload_settings node_update_app charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup
 # The crew pad's test holds the codes as they are typed, and is not in the public copy.
 ifeq ($(wildcard tests/crew_test.cpp),)
 TESTS := $(filter-out crew,$(TESTS))
@@ -19,8 +19,12 @@ PREVIEWS = recon settings shell release
 .PHONY: test free-number-test board-clock-test pin-check logging-check journal-read previews $(addsuffix -test,$(TESTS)) $(addsuffix -preview,$(PREVIEWS))
 
 # Built files go in build/, which git ignores.
-test: passive-start-test wifi-memory-test crew-scan-test flasher-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test $(addsuffix -test,$(TESTS))
+test: passive-start-test wifi-memory-test crew-scan-test flasher-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test air-wiring-test $(addsuffix -test,$(TESTS))
 	@echo "lookout: all desk tests passed"
+
+.PHONY: air-wiring-test
+air-wiring-test:
+	python3 tests/air_wiring_test.py
 
 .PHONY: passive-start-test
 passive-start-test:

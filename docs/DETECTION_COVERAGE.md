@@ -15,8 +15,12 @@ Some lines said more than their sign proves. Changed that day, and desk-checked 
 | Gunshot sensor services 3100 to 3500 | GUNSHOT SENSOR, MED (for one day) | GUNSHOT SENSOR, marks the row |
 | Company 08AA (DJI) | DRONE, MED | DJI GEAR, MED: the number is on its cameras and controllers too |
 
-The list is 314 entries since: 210 prefixes, 83 Bluetooth lines, 21 names. Rows below that say otherwise for
+The list is 315 entries since: 210 prefixes, 84 Bluetooth lines, 21 names. Rows below that say otherwise for
 these lines describe the list before this date.
+
+## Read from the air, 2026-12-21
+
+Three signals Lookout tells from the frame itself, not the list above (`src/air_alerts.h`): a Pwnagotchi's beacon, known by its fixed sender (PWNAGOTCHI, MED); a run of disconnect frames aimed at one network (DEAUTH FLOOD, HIGH); and an open network wearing a locked one's name (EVIL TWIN, MED). None proves an attack on its own — the Pwnagotchi sender can be copied (this project's own test pad copies it), and a same-name open network is also what a guest network makes — so only the sustained per-network deauth run is a high. The flood counts one network's run, not a sum across unrelated networks, and the address shown is that network, not the sender.
 
 ## Coverage added 2026-12-13: Google Find Hub trackers
 

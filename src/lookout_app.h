@@ -16,6 +16,7 @@
 #include "handheld_sections.h"
 #include "lookout_marks.h"
 #include "recon_app.h"
+#include "air_alerts.h"
 #include "settings_app.h"
 #include "status_app.h"
 #include "skateboard/frame.h"
@@ -59,6 +60,7 @@ struct LookoutFeeds {
     // many as familyCount. None: an alert's row does not say.
     const uint8_t* kinds=nullptr;
     const DroneFacts* drones=nullptr;const TagPlaces* tagPlaces=nullptr;      // For an alert's page (alerts_app.h).
+    const airalert::Findings* air=nullptr;   // The handheld's own air events (air_alerts.h), told apart from the tables.
 };
 class LookoutApp final : public skateboard::Application {
 public:
@@ -566,6 +568,7 @@ public:
         if(feeds_.networks)noticeWatched(*feeds_.networks,networkWatch_,0);
         if(feeds_.devices)noticeWatched(*feeds_.devices,deviceWatch_,0x80000000u);
         if(feeds_.probes)noticeWatched(*feeds_.probes,probeWatch_,0x40000000u);
+        tellAir();
         // AUTO REC: one recording started by itself, once there is a fix and a card to write to.
         // Stopped by hand it stays stopped; the setting switched off and on arms it again.
         if(!settings_.autoRec())autoStarted_=false;
@@ -844,7 +847,8 @@ private:
                 std::snprintf(state_.data(),state_.size(),"%s",worst.why);
                 age(ago,sizeof ago,uint32_t(nowMs_-worst.heardAtMs)/1000);
                 if(worst.persistence)std::snprintf(detail_.data(),detail_.size(),"HIGH PERSISTENCE %s",ago);
-                else std::snprintf(detail_.data(),detail_.size(),"%s %s %d dBm %s",alert?"HIGH":warn?"MEDIUM":"LOW",worst.kind,worst.signal,ago);
+                // An air alert's kind is its own word, which the large letters above already say: the small line names the radio.
+                else std::snprintf(detail_.data(),detail_.size(),"%s %s %d dBm %s",alert?"HIGH":warn?"MEDIUM":"LOW",worst.matched==AlertsApp::ByAir?"WIFI":worst.kind,worst.signal,ago);
                 m.state=state_.data();m.detail=detail_.data();m.role=alert?R::Danger:warn?R::Warning:R::Muted;m.filled=alert || warn;m.glyph=alert?G::Warn:G::Bell;
                 m.act="OPEN";m.action=HomeMatch;
             } else {
@@ -1018,6 +1022,23 @@ private:
         else {++alertsTold_;notices_.post(feeds_.watchlist->label(which),feeds_.watchlist->alertAfterMinutes(which)?"NEAR AGAIN":"HIGH ALERT",
                                           skateboard::Role::Danger,OpenNoticeMatch,sourceKey);}
     }
+    // The air events (src/air_alerts.h) tell the same way a table match does: one notice per occurrence, at the
+    // event's own level, with the key that opens it. A later frame of the same episode is not told again.
+    void tellAir() {
+        if(!feeds_.air || !settings_.values().gear)return;
+        const uint8_t minimum=settings_.alertMinimum();
+        airalert::Findings::Event ev[airalert::Findings::maxEvents];
+        const std::size_t m=feeds_.air->events(ev,airalert::Findings::maxEvents,nowMs_);
+        for(std::size_t i=0;i<m;++i) {
+            const auto& e=ev[i];
+            if(alerts_.mine().has(e.address))continue;
+            const bool warn=e.evidence<2;                  // A medium (Pwnagotchi, twin) warns; a high (flood) alerts.
+            if(minimum>=2 || (warn && minimum>=1))continue; // TELL ME: alerts only, or nothing.
+            if(!airTold_.fresh(e.key,e.raised))continue;     // Told once per episode, not every frame.
+            if(warn){++warnsTold_;notices_.post(e.label,"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,e.key);}
+            else {++alertsTold_;notices_.post(e.label,"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,e.key);}
+        }
+    }
     // The ALERTS section's list: every marked row of every table, alerts before corroborating
     // matches, then strongest first. Redone when a table is new.
     // Whether the settings page has this entry's family switched on. An entry in no family always is.
@@ -1153,7 +1174,8 @@ private:
         const bool networksNew=feeds_.networks && feeds_.networks->lastGeneration()!=alertNetworks_;
         const bool devicesNew=feeds_.devices && feeds_.devices->lastGeneration()!=alertDevices_;
         const bool probesNew=feeds_.probes && feeds_.probes->lastGeneration()!=alertProbes_;
-        if(alertsListed_ && !networksNew && !devicesNew && !probesNew &&
+        const bool airNew=feeds_.air && feeds_.air->generation()!=alertAir_;
+        if(alertsListed_ && !networksNew && !devicesNew && !probesNew && !airNew &&
            (!alertExpiryPending_ || int32_t(nowMs_-alertExpiryAt_)<0))return false;
         uint32_t networks=alertNetworks_,devices=alertDevices_,probes=alertProbes_;
         uint32_t networkAt=alertNetworkAt_,deviceAt=alertDeviceAt_,probeAt=alertProbeAt_;
@@ -1161,6 +1183,18 @@ private:
         if(feeds_.networks && !take(*feeds_.networks,networks,networkAt,0,"WIFI","HIDDEN",false))return false;   // A table was being published: next tick.
         if(feeds_.devices && !take(*feeds_.devices,devices,deviceAt,0x80000000u,"BLE","UNNAMED",true))return false;
         if(feeds_.probes && !take(*feeds_.probes,probes,probeAt,0x40000000u,"WIFI CLIENT","ASKS FOR ANY",false))return false;
+        if(feeds_.air && settings_.values().gear) {    // The handheld's own air events, each with its own level and word, not a table match.
+            airalert::Findings::Event ev[airalert::Findings::maxEvents];
+            const std::size_t m=feeds_.air->events(ev,airalert::Findings::maxEvents,nowMs_);
+            for(std::size_t i=0;i<m;++i) {
+                A a{};a.key=ev[i].key;a.kind=ev[i].label;a.raised=static_cast<uint16_t>(ev[i].raised);a.evidence=ev[i].evidence;
+                std::snprintf(a.name,sizeof a.name,"%s",ev[i].label);
+                std::snprintf(a.why,sizeof a.why,"%s",ev[i].label);   // The row's title: the thing's own word, as a table match's label is.
+                a.signal=ev[i].signal;a.channel=ev[i].channel;a.heardAtMs=ev[i].heardAtMs;
+                std::copy(ev[i].address,ev[i].address+6,a.address);a.matched=AlertsApp::ByAir;
+                add(a);
+            }
+        }
         // What a live table has let go of since it matched stays listed, as last heard.
         for(std::size_t i=0;i<heldCount_;++i) {
             if(heardNow[i] || !familyOn(held_[i].watch))continue;
@@ -1171,6 +1205,7 @@ private:
         }
         alertNetworkAt_=networkAt;alertDeviceAt_=deviceAt;alertProbeAt_=probeAt;
         alertNetworks_=networks;alertDevices_=devices;alertProbes_=probes;alertsListed_=true;
+        if(feeds_.air)alertAir_=feeds_.air->generation();
         std::sort(list.begin(),list.begin()+count,worse);
         alertExpiryPending_=expiryPending;alertExpiryAt_=nextExpiry;oldHighs_=oldHighs;moreHighs_=recentHighs>2?recentHighs-2:0;
         alerts_.live(list.data(),count);
@@ -1237,8 +1272,10 @@ private:
     Power power_{};
     bool noNodesTimed_=false,noNodesTold_=false;uint32_t noNodesSince_=0;uint8_t wifiChannel_=0;char noNodesText_[20]{};
     Watched networkWatch_{},deviceWatch_{},probeWatch_{};
+    // So an air notice is posted once per episode, not once per frame (src/air_alerts.h).
+    airalert::AirEpisodes airTold_{};
     uint32_t alertNetworkAt_=0,alertDeviceAt_=0,alertProbeAt_=0;
-    uint32_t alertNetworks_=0,alertDevices_=0,alertProbes_=0,beat_=0;
+    uint32_t alertNetworks_=0,alertDevices_=0,alertProbes_=0,alertAir_=0,beat_=0;
     uint32_t figuresShown_[5]={};                // The figures as last asked to be drawn.
     std::array<std::array<char,14>,5> text_{};
     std::array<skateboard::MenuTile,10> sectionTiles_{};bool plotsOnly_=false,radarOnly_=false,radarHeader_=false;uint8_t radarWhy_=0;

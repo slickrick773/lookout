@@ -246,7 +246,7 @@ The board build's entries, ten minutes each for the trackers
 | APPLE DEVICE | the same, where the two bits say a phone, tablet or laptop: the row is only marked | The same |
 | FIND MY TAG | the same, from a node built before December 17, 2026, which does not pass the bits on | The same |
 | TILE | service 0xFEED, 0xFEEC or 0xFD84 | Registered to Tile |
-| SMARTTAG | service 0xFD5A | Registered to Samsung; that it is the tag is from published research |
+| SMARTTAG | service 0xFD5A or 0xFD59 | Registered to Samsung; that it is the tag is from published research |
 | TRACKER | service 0xFCB2 | Registered to Apple; that it is the tracker-alert service is from the published specification |
 | FIND HUB TAG | data for service 0xFEAA beginning 0x40 or 0x41, and no maker number (since December 13, 2026) | Google's Find Hub Network accessory specification; beacons use the same service with other first bytes |
 | DRONE ID | service 0xFFFA, an alert at once | Registered as ASTM Remote ID |

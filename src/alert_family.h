@@ -14,7 +14,7 @@ inline uint8_t ofLabel(const char* label) {
     if(is("DRONE ID") || is("DRONE") || is("DJI GEAR"))return Drones;
     if(is("ADULT TOY"))return Toys;
     // Radios and tools: what an officer carries that is not a camera, and what a hobbyist does.
-    if(is("FLIPPER") || is("PINEAPPLE") || is("MESHTASTIC") || is("WARDRIVE RIG") || is("GUNSHOT SENSOR") || is("BLE SERIAL") || is("RADIO") || is("RECORDER"))return Gear;
+    if(is("FLIPPER") || is("PINEAPPLE") || is("PWNAGOTCHI") || is("DEAUTH FLOOD") || is("EVIL TWIN") || is("MESHTASTIC") || is("WARDRIVE RIG") || is("GUNSHOT SENSOR") || is("BLE SERIAL") || is("RADIO") || is("RECORDER"))return Gear;
     return Other;
 }
 // What the maker behind an address entry makes, from the category its source file gives it.

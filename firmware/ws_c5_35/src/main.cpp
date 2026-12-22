@@ -7,6 +7,7 @@
 // the first reveal live in skateboard::Runtime.
 #include <Arduino.h>
 #include <algorithm>
+#include <cmath>
 #include <TFT_eSPI.h>
 // Named here so the build system links the framework's libraries: Skateboard's
 // platform headers use them, and it does not look inside those for what to link.
@@ -22,6 +23,7 @@
 // Where the handheld's two large objects live. Either can be put in external
 // memory (PSRAM) to leave internal memory for the radios; see docs/MEMORY.md.
 #define LOOKOUT_LATE_OBJECTS (LOOKOUT_EXAMPLE_KIT && (LOOKOUT_STRIP_PSRAM || LOOKOUT_APP_PSRAM))
+#include "air_alerts.h"
 #include "ble_watchlist.h"
 #include "name_watchlist.h"
 #include "lookout_app.h"
@@ -388,7 +390,31 @@ extern "C" esp_err_t __wrap_esp_wifi_scan_get_ap_records(uint16_t* count,wifi_ap
     return result;
 }
 #endif
+// What the air itself shows (src/air_alerts.h): a Pwnagotchi, a flood of frames throwing clients off, an open
+// twin. Fed by the listener's frames and each pass's networks; what it found joins the pass's Wi-Fi clients.
+static lookout::airalert::Location airLocation();
+static lookout::airalert::Findings airFound{airLocation};
+static size_t takeDevicesAndAir(void* context,skateboard::core::HeardDevice* room,size_t space) {
+    const size_t n=busy::takeDevices(context,room,space);
+    static uint32_t told=0;
+    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.logDropped();
+    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,thrown_off=%lu,log_dropped=%lu\n",static_cast<unsigned long>(airFound.pwnBeacons()),
+        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.logDropped()));}
+    return n;
+}
+static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t kept) {
+    static constexpr size_t most=256;
+    // In the board's large memory, taken once: the small memory has little to spare.
+    static auto* nets=static_cast<lookout::airalert::Net*>(heap_caps_calloc(most,sizeof(lookout::airalert::Net),MALLOC_CAP_SPIRAM));
+    static auto* signals=static_cast<int8_t*>(heap_caps_calloc(most,1,MALLOC_CAP_SPIRAM));
+    static auto* channels=static_cast<uint8_t*>(heap_caps_calloc(most,1,MALLOC_CAP_SPIRAM));
+    if(!nets || !signals || !channels)return;
+    const size_t count=kept<most?kept:most;
+    for(size_t i=0;i<count;++i){nets[i]={heard[i].name,heard[i].bssid,heard[i].security==0};signals[i]=heard[i].signal;channels[i]=heard[i].channel;}
+    airFound.networks(nets,count,signals,channels,millis());
+}
 static void wifiBeforePublish(void*,lookout::NetworkTracker::Sighting* heard,size_t kept,uint32_t passes) {
+    airNetworks(heard,kept);
 #ifdef LOOKOUT_ALERT_TIMING_BENCH
     static bool returned=false;
     if(!returned)for(size_t i=0;i<kept;++i)if(timingFixture(heard[i].bssid,heard[i].name)) {
@@ -441,7 +467,7 @@ static constexpr uint32_t scanStartTimeoutMs=60000;
 // The scan task publishes both fields together; the display consumes this mailbox.
 static portMUX_TYPE wifiPassGuard=portMUX_INITIALIZER_UNLOCKED;
 static uint32_t wifiCompletedPass=0,wifiCompletedAt=0;
-namespace matchlog {static void coveragePass(const c5::WifiPassReport& r);static void journalPass(const char* source,const skateboard::core::PassCounts& counts);static void clientRows(bool probes);}
+namespace matchlog {static void coveragePass(const c5::WifiPassReport& r);static void journalPass(const char* source,const skateboard::core::PassCounts& counts);static void clientRows(bool probes);static void recordAir();}
 // SCAN PACE as last given to the scan (wifi_dwell.h); 255 until one is, when the scan runs as built.
 static std::atomic<uint8_t> dwellApplied{255};
 // The pace in force, for the DRIVE page: the setting, or DRIVING while a recorded drive is on the move (src/scan_pace_auto.h).
@@ -919,6 +945,14 @@ static void columns(char* out,size_t room) {
     if(p.fix){std::snprintf(out,room,"%.6f,%.6f",p.latitude,p.longitude);stamped.fetch_add(1,std::memory_order_relaxed);}else std::snprintf(out,room,",");
 }
 }
+// An air episode captures the GPS task's last fix when it begins. The match-log writer may not run until
+// another Wi-Fi pass, so reading a position there would put a moving board's earlier event in the wrong place.
+static lookout::airalert::Location airLocation() {
+    const auto p=place::now();
+    if(!p.fix || !std::isfinite(p.latitude) || !std::isfinite(p.longitude) ||
+       p.latitude < -90 || p.latitude > 90 || p.longitude < -180 || p.longitude > 180)return {};
+    return {static_cast<int32_t>(std::lround(p.latitude*1000000.0)),static_cast<int32_t>(std::lround(p.longitude*1000000.0)),true};
+}
 namespace matchlog {
 #ifndef LOOKOUT_CARD_HZ
 #define LOOKOUT_CARD_HZ 16000000
@@ -1352,6 +1386,8 @@ static void everyFrame(const wifi_promiscuous_pkt_t* packet,wifi_promiscuous_pkt
     lowmark::listenerFrame();
 #endif
     matchlog::capture::tap(packet,type);finder::tap(packet,type);::radarlive::wifiFrame(packet,type);
+    if(type==WIFI_PKT_MGMT && packet->rx_ctrl.sig_len>=28)
+        airFound.frame(packet->payload,packet->rx_ctrl.sig_len-4u,static_cast<int8_t>(packet->rx_ctrl.rssi),static_cast<uint8_t>(packet->rx_ctrl.channel),millis());
 }
 static lookout::StorageOwner* recOwner=nullptr;static SemaphoreHandle_t recLock=nullptr;
 static std::atomic<bool> recording{false},recClosing{false};
@@ -1363,7 +1399,7 @@ static uint32_t recordedRows() {return recWifiRows.load()+recBleRows.load();}
 // as an alert or a warning, used under `lock`. In external memory, made at the first recording
 // and kept. Without the memory there is no such file, and FILES reads the drive through instead.
 static lookout::drives::Distinct* recThings=nullptr;static lookout::drives::Distinct* recTold=nullptr;
-static uint32_t recNetworks=0,recDevices=0,recErrorsBefore=0,recRestartsBefore=0;
+static uint32_t recNetworks=0,recDevices=0,recErrorsBefore=0,recRestartsBefore=0,recAirDroppedBefore=0;
 static char recStarted[17]="";
 static lookout::drives::Distinct* distinctSet(size_t slots) {
     static_assert(alignof(lookout::drives::Distinct)<=8 && sizeof(lookout::drives::Distinct)%alignof(uint32_t)==0);
@@ -1489,6 +1525,7 @@ static void setRecording(bool on) {
         recStarted[0]=0;
         recErrorsBefore=recOwner->errors()+(trackOwner?trackOwner->errors():0);
         recRestartsBefore=recOwner->restarts()+(trackOwner?trackOwner->restarts():0);
+        recAirDroppedBefore=airFound.logDropped();
         xSemaphoreTake(recLock,portMAX_DELAY);
         if(recThings)recThings->clear();
         recNetworks=recDevices=0;
@@ -1536,6 +1573,7 @@ static void driveStep(lookout::LookoutApp& screen,bool canPaint) {
     const bool bench=LOOKOUT_BENCH_CARD_LOAD && place::now().fix && millis()>30000;
     const bool before=recording;
     setRecording(screen.recording() || bench);
+    recordAir();                    // One reader in this loop; drain before a finished drive's alert count is saved.
     const uint32_t now=millis();
     if(screen.poiMarks()!=marked) {
         marked=screen.poiMarks();
@@ -1584,7 +1622,8 @@ static void driveStep(lookout::LookoutApp& screen,bool canPaint) {
             lookout::drives::Summary sum;
             std::memcpy(sum.started,recStarted,sizeof sum.started);
             sum.seconds=report.elapsed;sum.metres=report.metres;
-            sum.networks=recNetworks;sum.devices=recDevices;sum.atLeast=recThings->full();
+            sum.networks=recNetworks;sum.devices=recDevices;
+            sum.atLeast=recThings->full() || airFound.logDropped()!=recAirDroppedBefore;
             sum.alerts=static_cast<uint32_t>(recTold->count());
             sum.cardErrors=recOwner->errors()+(trackOwner?trackOwner->errors():0)-recErrorsBefore;
             sum.cardRestarts=recOwner->restarts()+(trackOwner?trackOwner->restarts():0)-recRestartsBefore;
@@ -1627,6 +1666,26 @@ static void line(const char* radio,uint16_t which,bool alert,const uint8_t* a,co
     if(owner->append(text,static_cast<size_t>(length)))lines=lines+1;
     if(alert && recording && recTold)recTold->add(a,radio[0]=='B');
     xSemaphoreGive(lock);
+}
+// The air events go to the same match-log CSV as the table matches, through the same card writer, but carry
+// their own level and word (src/air_alerts.h): no watch-list index, since they are not on any list. The
+// pending episode log is drained by the UI loop: each episode is written once, from the instant it began, so
+// one that expired before this ran is still recorded; a failed append stays queued for a later loop.
+// This is the log's one reader, before a finished drive's summary is saved.
+static void recordAir() {
+    if(!owner)return;
+    airFound.drainLog([&](const lookout::airalert::Findings::Event& e)->bool{
+        char text[144];const std::size_t length=lookout::airalert::matchRow(text,sizeof text,e);
+        if(!length)return true;                             // Unformattable: drop it rather than wedge the log.
+        xSemaphoreTake(lock,portMAX_DELAY);
+        // The drive count describes alerts heard, including one whose card append is refused. A retry sees
+        // the same address, and Distinct keeps it to one for this drive.
+        if(recTold && lookout::airalert::duringDrive(e.heardAtMs,recBegan,recEnded,recording))recTold->add(e.address,false);
+        const bool ok=owner->append(text,length);
+        if(ok)lines=lines+1;
+        xSemaphoreGive(lock);
+        return ok;                                          // On failure keep the episode for the next loop.
+    });
 }
 #ifdef LOOKOUT_ALERT_TIMING_BENCH
 static std::atomic<uint32_t> timingKey{0};
@@ -2345,12 +2404,13 @@ static bool createLateObjects() {
     deviceTrackerAt=new(deviceRoom) lookout::DeviceTracker;deviceTrackerAt->watch(&watchlist);deviceTrackerAt->alertAgainAfter(LOOKOUT_ALERT_AGAIN_MINUTES);
     feeds.devices=&deviceTrackerAt->store();feeds.devicePins=&deviceTrackerAt->pins();
     seen::begin();feeds.drones=seen::drones;feeds.tagPlaces=seen::places;
+    feeds.air=&airFound;
     deviceTrackerAt->onStaying(seen::cameAlong,nullptr);
     skateboard::core::probeKnown()=lookout::flockProbe;              // Both before any radio starts.
     screenAt=new(room) lookout::LookoutApp(input,board.initialScreen,feeds);
     busy::begin();busy::beginDevices();
     if(busy::at)screenAt->channelSource(busy::of,nullptr);
-    c5::WifiScan::moreDevices(busy::takeDevices);
+    c5::WifiScan::moreDevices(takeDevicesAndAir);
     alignas(skateboard::Runtime) static uint8_t runtimeRoom[sizeof(skateboard::Runtime)];
     runtimeAt=new(runtimeRoom) skateboard::Runtime(*screenAt,board.initialScreen,stripAt,pixels,LOOKOUT_STRIP_ROWS);
     return true;
@@ -2427,7 +2487,7 @@ static void reportPower() {
             {"NETWORKS",trackerAt->saved(),trackerAt->lostToRoom(),trackerAt->unbalanced()},
             {"PROBES",probeTrackerAt?probeTrackerAt->saved():0,probeTrackerAt?probeTrackerAt->lostToRoom():0,probeTrackerAt?probeTrackerAt->unbalanced():0},
             {"BLE",deviceTrackerAt->saved(),deviceTrackerAt->lostToRoom(),deviceTrackerAt->unbalanced()},
-            {"CARD LOG",matchlog::lines,matchlog::owner?matchlog::owner->droppedRecords():0,0},
+            {"CARD LOG",matchlog::lines,(matchlog::owner?matchlog::owner->droppedRecords():0)+airFound.logDropped(),0},
         };
         power.worstSource="";uint32_t worst=0;
         for(const auto& f:from){power.saved+=f.saved;power.dropped+=f.dropped;power.unbalanced+=f.unbalanced;if(f.dropped>worst){worst=f.dropped;power.worstSource=f.name;}}
