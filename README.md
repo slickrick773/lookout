@@ -26,11 +26,13 @@ Switch any family off.
 
 ## What it does
 
-![HOME, one alert and FIND](docs/releases/v0.1.0/sheet-1.png)
+![HOME, one alert and FIND](docs/releases/v0.2.0/sheet-1.png)
 
-![RADAR, SPECTRUM and DRIVE](docs/releases/v0.1.0/sheet-2.png)
+![RADAR, SPECTRUM and DRIVE](docs/releases/v0.2.0/sheet-2.png)
 
-Desk drawings, made-up devices. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.1.0-portrait.mp4) (51 s, no
+![ALERTS, and two told from the air: an evil twin and a Pwnagotchi](docs/releases/v0.2.0/sheet-3.png)
+
+Desk drawings, made-up devices. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.2.0-portrait.mp4) (51 s, no
 sound, upright for a phone).
 
 - **Alerts.** Alerts first, the rest under them. Each says what it is, why it matched and which radio heard it. ACK

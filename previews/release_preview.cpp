@@ -118,7 +118,7 @@ public:
         wifi_->watch(&shipped);ble_->watch(&shipped);probes_->watch(&shipped);
         wifi_->alertAgainAfter(2);ble_->alertAgainAfter(2);probes_->alertAgainAfter(2);
         feeds.networks=&wifi_->store();feeds.networkPins=&wifi_->pins();feeds.devices=&ble_->store();feeds.devicePins=&ble_->pins();
-        feeds.probes=&probes_->store();feeds.clients=&clients_->store();
+        feeds.probes=&probes_->store();feeds.clients=&clients_->store();feeds.air=air_.get();
         app_=std::make_unique<K>(input_,size,feeds);
         radar_=std::make_unique<lookout::Radar>();app_->radarRoom(radar_.get());
         app_->spectrumRoom(room_.get());
@@ -134,6 +134,7 @@ public:
         while(ms_<until) {
             ms_+=50;
             if(ms_%2000==0 && !wifiPass())return false;
+            if(ms_%2000==0)airPass();
             if(ms_%2000==900 && !blePass())return false;
             each(ms_);
             if(ms_%500==0)app_->tick(ms_);
@@ -249,6 +250,22 @@ public:
         app_->power(p,ms_);
     }
 private:
+    // Told from the air itself, in the walk's last minute: a Pwnagotchi's beacon, and then an open network
+    // wearing a locked one's name. Both made up here, as everything else on the walk is.
+    void airPass() {
+        const int second=int(ms_/1000);
+        if(second>=walk-44) {
+            uint8_t beacon[36]={0x80};
+            for(int i=0;i<6;++i){beacon[4+i]=0xFF;beacon[10+i]=lookout::airalert::pwnagotchiSender[i];beacon[16+i]=uint8_t(0x02+i);}
+            air_->frame(beacon,sizeof beacon,int8_t(-58-int(ms_/2000%3)),6,ms_);
+        }
+        if(second>=walk-20) {
+            static const uint8_t open[6]={0x02,0x00,0x5E,0x20,0x00,0x01},locked[6]={0x02,0x00,0x5E,0x20,0x00,0x02};
+            const lookout::airalert::Net pair[]={{"HARBOR CAFE",open,true},{"HARBOR CAFE",locked,false}};
+            const int8_t signals[]={int8_t(-49-int(ms_/2000%2)),-67};const uint8_t channels[]={11,11};
+            air_->networks(pair,2,signals,channels,ms_);
+        }
+    }
     bool wifiPass() {
         const int second=int(ms_/1000);
         std::vector<lookout::NetworkTracker::Sighting> heard;
@@ -292,6 +309,7 @@ private:
     std::unique_ptr<lookout::ProbeTracker> probes_=std::make_unique<lookout::ProbeTracker>();
     std::unique_ptr<skateboard::core::ClientTracker> clients_=std::make_unique<skateboard::core::ClientTracker>();
     std::unique_ptr<lookout::SpectrumRoom> room_=std::make_unique<lookout::SpectrumRoom>();
+    std::unique_ptr<lookout::airalert::Findings> air_=std::make_unique<lookout::airalert::Findings>();
     bool moving_=false;std::unique_ptr<lookout::Radar> radar_;
     std::unique_ptr<lookout::spectrum::Sweep> taking_;std::unique_ptr<lookout::spectrum::Transform> transform_;std::unique_ptr<K> app_;
     uint32_t ms_=0;unsigned bursts_=0;
@@ -399,6 +417,20 @@ int main(int count,char** words) {
         drive.elapsed=754;drive.metres=7400;drive.wifiRows=1312;drive.bleRows=487;
         app.driveReport(drive);if(!w.run(w.now()+2000))return 1;
         w.quiet();if(!w.shot("drive-live") || !w.hold(3))return 1;
+
+        // Two told from the air, each on its own page. Not in the film.
+        if(!reel.on) {
+            app.perform(K::BarAlerts);if(!w.run(w.now()+500))return 1;
+            const auto twin=rowOf(app.alerts().listModel(),lookout::airalert::twinWord);
+            if(!twin)return 1;
+            app.perform(twin);if(!w.run(w.now()+1000))return 1;
+            w.quiet();if(!w.shot("air-alert"))return 1;
+            app.perform(skateboard::exitAction);app.perform(K::BarAlerts);if(!w.run(w.now()+500))return 1;
+            const auto gotchi=rowOf(app.alerts().listModel(),lookout::airalert::pwnagotchiWord);
+            if(!gotchi)return 1;
+            app.perform(gotchi);if(!w.run(w.now()+1000))return 1;
+            w.quiet();if(!w.shot("air-alert-2"))return 1;
+        }
 
         if(!savedDrive(size))return 1;
     }
