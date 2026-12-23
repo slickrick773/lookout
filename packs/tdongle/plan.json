@@ -1,8 +1,8 @@
 {
   "chip": "esp32c5",
   "kind": "tdongle",
-  "commit": "576c28db1a862216c384da7994c762f262b8c149",
-  "assembledAt": 1797919894,
+  "commit": "02b441dafcd3f91a0a4bda858c6b5672c91e1d9c",
+  "assembledAt": 1797996366,
   "flashBytes": 8388608,
   "parts": [
     {
@@ -30,15 +30,15 @@
       "file": "firmware.bin",
       "offset": 65536,
       "bytes": 1478928,
-      "sha256": "62e43c71301fe9b5f123596c0ac90a033e91ea8acc0420c5e9a3e3e5c78a3ad6",
-      "md5": "e4b2aeec1b60f024676b88e540ee770c"
+      "sha256": "ac00130506e90dd4ab277a5271ab9e1c6f39176c24f3c2973766308ac5d73173",
+      "md5": "555cc6820ca2d4c4964e050751614b59"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 20480
   },
-  "build": "0.2.0-576C28D",
+  "build": "0.3.0-02B441D",
   "nodeBuild": 20,
   "nodeBoard": 2
 }

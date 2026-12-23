@@ -1,8 +1,8 @@
 {
   "chip": "esp32c5",
   "kind": "handheld",
-  "commit": "576c28db1a862216c384da7994c762f262b8c149",
-  "assembledAt": 1797919894,
+  "commit": "02b441dafcd3f91a0a4bda858c6b5672c91e1d9c",
+  "assembledAt": 1797996366,
   "flashBytes": 16777216,
   "parts": [
     {
@@ -29,14 +29,14 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 3398048,
-      "sha256": "c5bb70cfea763ff560f529b1be1796df152122edb951eeeb1d19f00409ecbc08",
-      "md5": "178e5ddc160a8abc8e330ca1d8afd606"
+      "bytes": 3404272,
+      "sha256": "3cd4b2db389a5b79ae5a9c654510f1ec55dc1edf2d24b364ef50d48891a6dd94",
+      "md5": "8b4302c93a765568a7b27c3152eb6b69"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 20480
   },
-  "build": "0.2.0-576C28D"
+  "build": "0.3.0-02B441D"
 }
