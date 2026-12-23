@@ -73,6 +73,7 @@ struct AlertCardModel {
     int bars=0;                     // 0 to 4 quarters of the ring round the emblem.
     const int8_t* trace=nullptr;std::size_t traceCount=0;const char* traceSpan="";   // dBm, oldest first; 0 unheard.
     std::array<skateboard::ControlModel,3> footer{};
+    const char* named="";           // A name of its own that the header and the kind do not say: the network an evil twin wears.
 };
 
 class AlertCard final : public skateboard::Screen {
@@ -105,11 +106,13 @@ public:
             p.label({sx,b.y+104,sw,line},m_.extra,color(t,m_.extraRole),Align::Left,s);
             y=b.y+badgeSide+6;
             if(*m_.what){p.label({x,y,w,line+2},m_.what,t.bright,Align::Left,s);y+=line+6;}       // Else the header says it.
+            if(*m_.named)y=words(p,m_.named,x,y,w,t.bright,s)+4;
         } else {
             const int wide=int(std::strlen(m_.level))*6*s+12;chip(x+w-wide,y);
             p.label({x,y,w-wide-6,line+4},*m_.what?m_.what:m_.name,t.bright,Align::Left,s);y+=line+10;
             p.label({b.x,b.y+badgeSide+2,badgeSide,line},m_.signal,t.bright,Align::Center,s);
             p.label({b.x,b.y+badgeSide+2+line+2,badgeSide,line},m_.heard,color(t,m_.extraRole),Align::Center,s);
+            if(*m_.named)y=words(p,m_.named,x,y,w,t.bright,s)+4;
         }
         y=words(p,thing.says,x,y,w,t.text,s);y+=4;
         p.label({x,y,w,line},m_.why,ink,Align::Left,s);

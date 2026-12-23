@@ -96,10 +96,14 @@ int main() {
     {   // A twin's level is steady while it keeps being seen, fresh after a long quiet.
         Findings f;const uint8_t open[6]={2,0,0,0,0,1},lock[6]={2,0,0,0,0,3};
         const Net pair[]={{"HOME",open,false},{"HOME",lock,true}};
-        f.networks(pair,2,nullptr,nullptr,1000);const uint32_t r1=raisedOf(f,1000,twinWord);assert(r1);
-        f.networks(pair,2,nullptr,nullptr,2000);assert(raisedOf(f,2000,twinWord)==r1);
-        f.networks(pair,2,nullptr,nullptr,2000+Findings::listMs+1);
-        assert(raisedOf(f,2000+Findings::listMs+1,twinWord)!=r1);
+        const uint32_t t=1000+Findings::holdMs;                              // A twin is held holdMs before it is told.
+        f.networks(pair,2,nullptr,nullptr,1000);assert(!raisedOf(f,1000,twinWord));
+        f.networks(pair,2,nullptr,nullptr,t);const uint32_t r1=raisedOf(f,t,twinWord);assert(r1);
+        f.networks(pair,2,nullptr,nullptr,t+1000);assert(raisedOf(f,t+1000,twinWord)==r1);
+        const uint32_t late=t+1000+Findings::listMs+1;
+        f.networks(pair,2,nullptr,nullptr,late);assert(!raisedOf(f,late,twinWord));   // After the quiet it is held afresh,
+        f.networks(pair,2,nullptr,nullptr,late+Findings::holdMs);
+        const uint32_t r2=raisedOf(f,late+Findings::holdMs,twinWord);assert(r2 && r2!=r1);   // and is a new time.
     }
     {   // A flood's level is steady while frames keep coming, fresh after the quiet.
         Findings f;uint8_t de[36];const uint8_t a[6]={0x0A,0,0,0,0,9};deauth(de,a);uint32_t ms=1000;
@@ -175,24 +179,31 @@ int main() {
         const uint8_t lockA[6]={2,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={2,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
         const Net passA[]={{"ALPHA",lockA,false},{"ALPHA",openA,true}};
         const Net passB[]={{"BETA",lockB,false},{"BETA",openB,true}};
-        f.networks(passA,2,nullptr,nullptr,1000);const uint32_t rA=raisedOf(f,1000,twinWord);assert(rA);
-        f.networks(passB,2,nullptr,nullptr,2000);const uint32_t rB=raisedOf(f,2000,twinWord);
+        const uint32_t tA=1000+Findings::holdMs,tB=tA+1000+Findings::holdMs;   // Each held holdMs before it is told.
+        f.networks(passA,2,nullptr,nullptr,1000);f.networks(passA,2,nullptr,nullptr,tA);const uint32_t rA=raisedOf(f,tA,twinWord);assert(rA);
+        f.networks(passB,2,nullptr,nullptr,tA+1000);assert(raisedOf(f,tA+1000,twinWord)==rA);   // B held: A is still the one told.
+        f.networks(passB,2,nullptr,nullptr,tB);const uint32_t rB=raisedOf(f,tB,twinWord);
         assert(rB && rB!=rA);
-        Findings::Event ev[8];const std::size_t n=f.events(ev,8,2000);const uint8_t* a=nullptr;
+        Findings::Event ev[8];const std::size_t n=f.events(ev,8,tB);const uint8_t* a=nullptr;
         for(std::size_t i=0;i<n;++i)if(!std::strcmp(ev[i].label,twinWord))a=ev[i].address;
         assert(a && !std::memcmp(a,openB,6));                              // The live twin is now B's open network.
-        f.networks(passB,2,nullptr,nullptr,3000);assert(raisedOf(f,3000,twinWord)==rB);   // Same twin again: one episode.
+        f.networks(passB,2,nullptr,nullptr,tB+1000);assert(raisedOf(f,tB+1000,twinWord)==rB);   // Same twin again: one episode.
     }
     {   // Through LookoutApp: the second, different twin is told afresh and does not inherit the first's ACK.
         skateboard::Input input;Findings air;auto* app=airApp(input,air);
         const uint8_t lockA[6]={2,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={2,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
         const Net passA[]={{"ALPHA",lockA,false},{"ALPHA",openA,true}};
         const Net passB[]={{"BETA",lockB,false},{"BETA",openB,true}};
+        const uint32_t tA=1000+Findings::holdMs,tB=tA+1000+Findings::holdMs;
         air.networks(passA,2,nullptr,nullptr,1000);app->tick(1000);
+        assert(noticeCount(*app,twinWord)==0);                             // Held: nothing told yet.
+        air.networks(passA,2,nullptr,nullptr,tA);app->tick(tA);
         assert(noticeCount(*app,twinWord)==1);
         app->alerts().ackAll();
-        air.networks(passB,2,nullptr,nullptr,2000);app->tick(2000);
-        assert(noticeCount(*app,twinWord)==2);                             // A second occurrence, told.
+        air.networks(passB,2,nullptr,nullptr,tA+1000);app->tick(tB-1);
+        const int before=noticeCount(*app,twinWord);                       // The first's notice may have run its time by now.
+        air.networks(passB,2,nullptr,nullptr,tB);app->tick(tB);
+        assert(noticeCount(*app,twinWord)==before+1);                      // A second occurrence, told.
         const auto* row=app->alerts().findMatch(0xA1000002u);
         assert(row && !row->seen && !std::memcmp(row->address,openB,6));   // Not carrying the first twin's acknowledgement.
     }
@@ -296,5 +307,91 @@ int main() {
         f.drainLog(append);assert(attempts==1 && told.count()==1);
         f.drainLog(append);assert(attempts==2 && told.count()==1);
     }
-    std::puts("air follow-up: flood window+bound, steady+per-address episodes, notice+row+DETAILS+match-log, pending queue");
+    {   // An evil twin says which network it wears: live, whole, and the next twin's in its place.
+        Findings f;const uint8_t lock[6]={2,0,0,0,0,1},open[6]={2,0,0,0,0,2},lock2[6]={2,0,0,0,0,3},open2[6]={2,0,0,0,0,4};
+        const char* whole="ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";                       // Thirty-two letters, a name's most.
+        const Net first[]={{whole,lock,false},{whole,open,true}},second[]={{"CAFE",lock2,false},{"CAFE",open2,true}};
+        Findings::Event ev[8];
+        const uint32_t t1=1000+Findings::holdMs,t2=t1+1000+Findings::holdMs;
+        f.networks(first,2,nullptr,nullptr,1000);f.networks(first,2,nullptr,nullptr,t1);
+        assert(f.events(ev,8,t1)==1 && !std::strcmp(ev[0].name,whole));
+        f.networks(second,2,nullptr,nullptr,t1+1000);
+        assert(f.events(ev,8,t1+1000)==1 && !std::strcmp(ev[0].name,whole));          // The second is held: the first's name stands.
+        f.networks(second,2,nullptr,nullptr,t2);
+        assert(f.events(ev,8,t2)==1 && !std::strcmp(ev[0].name,"CAFE") && !std::memcmp(ev[0].address,open2,6));
+        uint8_t pb[36];beacon(pb,pwnagotchiSender);f.frame(pb,36,-60,6,t2+500);
+        const std::size_t n=f.events(ev,8,t2+500);assert(n==2);
+        for(std::size_t i=0;i<n;++i)assert((ev[i].name[0]!=0)==!std::strcmp(ev[i].label,twinWord));   // Only the twin has one.
+    }
+    {   // The card's line has the name in its column: plain as it is, in quotes when a comma or a quote is in it,
+        // and nothing in it that would break the line. Its place is still the last two fields.
+        Findings::Event twin{twinWord,"OPEN COPY",twinLevel,{2,0,0,0,0,2},-50,11,0xA1000002u,1,7000};
+        twin.location={100000,200000,true};
+        char row[208];
+        std::snprintf(twin.name,sizeof twin.name,"%s","HARBOR CAFE");
+        assert(matchRow(row,sizeof row,twin) && std::string(row).find(",WIFI,EVIL TWIN,WARN,02:00:00:00:00:02,HARBOR CAFE,11,-50,")!=std::string::npos && rowHasPlace(row,twin.location));
+        std::snprintf(twin.name,sizeof twin.name,"%s","A, \"B\"\nC");
+        assert(matchRow(row,sizeof row,twin) && std::string(row).find(",\"A, \"\"B\"\" C\",11,-50,")!=std::string::npos && rowHasPlace(row,twin.location));
+        assert(std::count(row,row+std::strlen(row),'\n')==1);
+        std::memset(twin.name,'"',sizeof twin.name-1);twin.name[sizeof twin.name-1]=0;       // The longest a name's field can be.
+        assert(matchRow(row,sizeof row,twin) && rowHasPlace(row,twin.location));
+    }
+    {   // The name waits for the card with its episode, in room the caller gives; without that room the line has none.
+        static char room[Findings::logCapacity*Findings::nameCap];
+        const uint8_t lock[6]={2,0,0,0,0,1},open[6]={2,0,0,0,0,2};const Net pair[]={{"HARBOR CAFE",lock,false},{"HARBOR CAFE",open,true}};
+        Findings kept;kept.logNames(room);
+        uint8_t pb[36];beacon(pb,pwnagotchiSender);kept.frame(pb,36,-60,6,900);
+        kept.networks(pair,2,nullptr,nullptr,1000);kept.networks(pair,2,nullptr,nullptr,1000+Findings::holdMs);
+        std::vector<Findings::Event> queued;kept.drainLog([&](const Findings::Event& e){queued.push_back(e);return true;});
+        assert(queued.size()==2 && !queued[0].name[0] && !std::strcmp(queued[1].name,"HARBOR CAFE"));
+        Findings bare;bare.networks(pair,2,nullptr,nullptr,1000);bare.networks(pair,2,nullptr,nullptr,1000+Findings::holdMs);
+        queued.clear();bare.drainLog([&](const Findings::Event& e){queued.push_back(e);return true;});
+        assert(queued.size()==1 && !queued[0].name[0]);
+        Findings::Event live[8];assert(bare.events(live,8,1000+Findings::holdMs)==1 && !std::strcmp(live[0].name,"HARBOR CAFE"));   // The page still has it.
+    }
+    {   // On the page: the twin's network on the card and in DETAILS, whole; its reason said once; a Pwnagotchi has none.
+        skateboard::Input input;Findings air;auto* app=airApp(input,air);
+        const uint8_t lock[6]={2,0,0,0,0,1},open[6]={2,0,0,0,0,2};
+        const char* name="HARBOR CAFE GUEST WIFI";                                    // Longer than a row's own name has room for.
+        const Net pair[]={{name,lock,false},{name,open,true}};
+        const uint32_t told=1000+Findings::holdMs;
+        air.networks(pair,2,nullptr,nullptr,1000);air.networks(pair,2,nullptr,nullptr,told);
+        uint8_t pb[36];beacon(pb,pwnagotchiSender);air.frame(pb,36,-60,6,told);app->tick(told);
+        const auto opened=[&](uint32_t key){
+            const auto& list=app->alerts().listModel();
+            const auto* row=app->alerts().findMatch(key);assert(row);
+            for(std::size_t i=0;i<list.count;++i)if(list.rows[i].label && !std::strcmp(list.rows[i].label,row->why)){app->perform(lookout::SectionApp::RowBase+static_cast<skateboard::Action>(i));return;}
+            assert(false);
+        };
+        app->perform(lookout::LookoutApp::BarAlerts);opened(0xA1000002u);
+        const auto& card=app->alerts().cardModel();
+        assert(!std::strcmp(card.named,name) && !std::strcmp(card.why,"SAME NAME SEEN LOCKED"));
+        assert(std::strcmp(card.why,lookout::thingFor(card.what,card.name).says));   // Not the card's own words a second time.
+        app->perform(card.footer[0].action);                                          // DETAILS.
+        std::string network;bool nameIsKind=false;const auto& d=app->alerts().detailModel();
+        for(std::size_t i=0;i<d.count;++i) {
+            if(!std::strcmp(d.fields[i].label,"NETWORK") || (!network.empty() && !*d.fields[i].label && network.size()%12==0 && network.size()<std::strlen(name)))network+=d.fields[i].value;
+            if(!std::strcmp(d.fields[i].label,"NAME") && !std::strcmp(d.fields[i].value,twinWord))nameIsKind=true;
+            assert(std::strlen(d.fields[i].value)<=13 || std::strcmp(d.fields[i].label,"NETWORK"));
+        }
+        assert(network==name && !nameIsKind);
+        // What it was, at the page's full size: rows of fourteen letters at most, the label on the first, the words whole.
+        for(const char* word:{pwnagotchiWord,floodWord,twinWord}) {
+            A::LiveAlert one{};one.key=7;one.kind=word;one.matched=A::ByAir;one.evidence=1;one.signal=-50;
+            std::snprintf(one.name,sizeof one.name,"%s",word);std::snprintf(one.why,sizeof one.why,"%s",word);
+            A page(input,skateboard::navBarContent({320,480}));page.live(&one,1);page.perform(lookout::SectionApp::RowBase);
+            page.perform(page.cardModel().footer[0].action);
+            std::string said;bool in=false;const auto& m=page.detailModel();
+            for(std::size_t i=0;i<m.count;++i) {
+                if(!std::strcmp(m.fields[i].label,"FROM AIR"))in=true;else if(*m.fields[i].label)in=false;
+                if(in){assert(std::strlen(m.fields[i].value)<=14);said+=(said.empty()?"":" ")+std::string(m.fields[i].value);}
+            }
+            assert(said==A::airReads(word));
+        }
+        app->perform(skateboard::exitAction);app->perform(lookout::LookoutApp::BarAlerts);opened(0xA1000001u);
+        assert(!*app->alerts().cardModel().named);
+        app->perform(app->alerts().cardModel().footer[0].action);
+        for(std::size_t i=0;i<app->alerts().detailModel().count;++i)assert(std::strcmp(app->alerts().detailModel().fields[i].label,"NETWORK"));
+    }
+    std::puts("air follow-up: flood window+bound, steady+per-address episodes, notice+row+DETAILS+match-log, pending queue, a twin's network name");
 }

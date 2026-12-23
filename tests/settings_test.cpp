@@ -88,18 +88,18 @@ int main() {
         assert(!storage::decode(&record,sizeof record,decoded));
         record.layout=storage::layout;
         assert(storage::decode(&record,sizeof record,decoded) && !decoded.toys && !decoded.gear);
-        // Layout 6, saved before SCAN PACE: read as it was, the scan as it always was.
-        record.layout=6;record.values.wifiDwell=lookout::wifidwell::Driving;
-        assert(storage::decode(&record,storage::layout6Size,decoded) && !decoded.toys && decoded.wifiDwell==lookout::wifidwell::Driving);
+        // Layout 6, saved before the scan had a setting: read as it was, the scan as a new board has it.
+        record.layout=6;record.values.wifiDwell=lookout::wifidwell::Linger;
+        assert(storage::decode(&record,storage::layout6Size,decoded) && !decoded.toys && decoded.wifiDwell==lookout::wifidwell::Balance);
         assert(!storage::decode(&record,sizeof record,decoded));
         record.layout=storage::layout;
-        assert(storage::decode(&record,sizeof record,decoded) && decoded.wifiDwell==lookout::wifidwell::Driving);
+        assert(storage::decode(&record,sizeof record,decoded) && decoded.wifiDwell==lookout::wifidwell::Linger);
         assert(!storage::decode(&record,storage::layout6Size,decoded));
         // Layout 7, saved with the old themes and dwell choices: each looked up in the new order.
         record.layout=7;
         {
             namespace d=lookout::wifidwell;
-            const uint8_t scans[]={d::Walking,d::Parked,d::Parked,d::Parked,d::Driving};
+            const uint8_t scans[]={d::Even,d::Linger,d::Linger,d::Linger,d::Balance};
             for(uint8_t old=0;old<5;++old){record.values.wifiDwell=old;assert(storage::decode(&record,storage::layout9Size,decoded) && decoded.wifiDwell==scans[old]);}
             const auto themed=[&](uint8_t old){record.values.theme=old;assert(storage::decode(&record,storage::layout9Size,decoded));return lookout::themeChoices[decoded.theme].theme;};
             assert(themed(7)==&lookout::nightOwl && themed(8)==&lookout::slime);                  // The two that stay.
@@ -107,11 +107,21 @@ int main() {
             assert(decoded.captureWithRec);
             record.layout=3;record.values.theme=8;                                                // Every older layout too.
             assert(storage::decode(&record,storage::previousSize,decoded) && lookout::themeChoices[decoded.theme].theme==&lookout::slime);
-            const uint8_t after8[]={d::Walking,d::Parked,d::Driving};record.layout=8;             // Layout 8: themes as now, paces looked up.
+            const uint8_t after8[]={d::Even,d::Linger,d::Balance};record.layout=8;                 // Layout 8: themes as now, plans looked up.
             for(uint8_t old=0;old<3;++old){record.values.wifiDwell=old;record.values.theme=old;assert(storage::decode(&record,storage::layout9Size,decoded) && decoded.wifiDwell==after8[old] && decoded.theme==old);}
-            record.layout=storage::layout;record.values.theme=8;record.values.wifiDwell=d::Biking;
-            assert(storage::decode(&record,sizeof record,decoded) && decoded.theme==8 && decoded.wifiDwell==d::Biking && decoded.crew==0);
-            record.layout=9;record.values.crew=31;assert(storage::decode(&record,storage::layout9Size,decoded) && decoded.theme==8 && decoded.wifiDwell==d::Biking && decoded.crew==0);   // Layout 9, before the crew's themes.
+            record.layout=storage::layout;record.values.theme=8;record.values.wifiDwell=d::Custom;
+            assert(storage::decode(&record,sizeof record,decoded) && decoded.theme==8 && decoded.wifiDwell==d::Custom && decoded.crew==0);
+            // Layouts 9 to 12, SCAN PACE: parked, walking, biking, driving. Each looked up; the two for moving are BALANCE.
+            const uint8_t after12[]={d::Linger,d::Even,d::Balance,d::Balance};
+            const std::size_t sizes[]={storage::layout9Size,storage::layout10Size,storage::layout11Size,storage::layout12Size};
+            for(uint8_t was=9;was<=12;++was)for(uint8_t old=0;old<4;++old) {
+                record.layout=was;record.values.wifiDwell=old;record.values.scanCustom=0;record.values.scanLongStay=true;
+                assert(storage::decode(&record,sizes[was-9],decoded) && decoded.wifiDwell==after12[old]);
+                assert(decoded.scanCustom==d::customDefault && !decoded.scanLongStay);    // CUSTOM was not saved then: a new board's.
+                assert(!storage::decode(&record,sizeof record,decoded));
+            }
+            record.values.scanCustom=d::customDefault;record.values.scanLongStay=false;record.values.wifiDwell=3;
+            record.layout=9;record.values.crew=31;assert(storage::decode(&record,storage::layout9Size,decoded) && decoded.theme==8 && decoded.wifiDwell==d::Balance && decoded.crew==0);   // Layout 9, before the crew's themes.
             assert(!storage::decode(&record,sizeof record,decoded));record.values.crew=0;record.layout=storage::layout;           // The new layout is read as it stands.
             // Layout 10, saved before TIME ZONE: read as it was, the zone UTC.
             record.layout=10;record.values.crew=3;record.values.zone=6;
@@ -120,10 +130,10 @@ int main() {
             assert(storage::decode(&record,storage::layout11Size,decoded) && decoded.zone==6 && decoded.crewMore==0 && !storage::decode(&record,sizeof record,decoded));
             record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.zone==6 && decoded.crewMore==1);record.values.crew=record.values.zone=record.values.crewMore=0;
         }
-        // A first start: WALKING, scans that only listen, and no capture beside a recording.
-        assert(lookout::SettingsApp::Values{}.wifiDwell==lookout::wifidwell::Driving && !lookout::SettingsApp::Values{}.captureWithRec && lookout::SettingsApp::Values{}.listenOnly);
+        // A first start: BALANCE, scans that only listen, and no capture beside a recording.
+        assert(lookout::SettingsApp::Values{}.wifiDwell==lookout::wifidwell::Balance && !lookout::SettingsApp::Values{}.captureWithRec && lookout::SettingsApp::Values{}.listenOnly);
     }
-    {   // Never smaller text: on every tab, every text size, every SCAN PACE and TELL ME choice and
+    {   // Never smaller text: on every tab, every text size, every SCAN PLAN and TELL ME choice and
         // each theme, at the board's two shapes as hosted under the bar and alone, scrolled through,
         // each label and value is drawn at the page's text size (hints are the small line by
         // design), whole, and inside its row; a long one takes more lines and its row grows.
@@ -168,13 +178,14 @@ int main() {
             }
         }
         assert(wrapped>0);
-        {   // The SCAN PACE row on the landscape board: every choice on one line at the page's size.
+        {   // The SCAN PLAN row on the landscape board: every choice on one line at the page's size.
             Input input;A app(input,navBarContent({480,320}));app.hosted(true);app.screen({480,320});
             for(uint8_t choice=0;choice<d::Count;++choice) {
                 A::Values v;v.wifiDwell=choice;app.load(v);app.open(A::Scanning);
                 const SettingsListScreen page(app.listModel());
                 assert(page.valueLines(app.contentSize(),1,app.theme().textScale)==1 && app.theme().textScale==2);
-                assert(!std::strcmp(app.listModel().items[1].hint,d::hints[choice]));
+                if(choice==d::Custom)assert(!std::strcmp(app.listModel().items[1].hint,"ABOUT 22 CH, 6.5 S"));   // CUSTOM says what it costs.
+                else assert(!std::strcmp(app.listModel().items[1].hint,d::hints[choice]));
                 v.nodes=true;app.load(v);assert(!std::strcmp(app.listModel().items[1].hint,"NODES DO THE SCANNING"));
             }
         }
@@ -182,12 +193,53 @@ int main() {
     }
     {   // Each choice, as the scan is given it.
         namespace d=lookout::wifidwell;
-        static_assert(d::scanFor(d::Walking).mostMs==0 && d::scanFor(d::Walking).budgetMs==0 && d::scanFor(d::Walking).parts==1);
-        static_assert(d::scanFor(d::Parked).mostMs==1000 && d::scanFor(d::Parked).budgetMs==13000 && d::scanFor(d::Parked).parts==1);
-        static_assert(d::scanFor(d::Biking).mostMs==500 && d::scanFor(d::Biking).budgetMs==7500 && d::scanFor(d::Biking).parts==2);
-        static_assert(d::scanFor(d::Driving).mostMs==500 && d::scanFor(d::Driving).budgetMs==5000 && d::scanFor(d::Driving).parts==3);
+        static_assert(d::scanFor(d::Even).mostMs==0 && d::scanFor(d::Even).budgetMs==0 && d::scanFor(d::Even).parts==1 && !d::scanFor(d::Even).planned);
+        static_assert(d::scanFor(d::Linger).mostMs==1000 && d::scanFor(d::Linger).budgetMs==13000 && d::scanFor(d::Linger).parts==1 && !d::scanFor(d::Linger).planned);
+        static_assert(d::scanFor(d::Balance).planned && d::scanFor(d::Balance).mostMs==0 && d::scanFor(d::Balance).budgetMs==0);
         static_assert(d::scanFor(d::Count).mostMs==1000);   // Out of range wraps, as the page does.
-        assert(!std::strcmp(d::word(d::Walking),"normal") && !std::strcmp(d::word(d::Parked),"busy_longer") && !std::strcmp(d::word(d::Biking),"biking") && !std::strcmp(d::word(d::Driving),"driving"));
+        assert(!std::strcmp(d::word(d::Even),"normal") && !std::strcmp(d::word(d::Linger),"busy_longer") && !std::strcmp(d::word(d::Balance),"balanced") && !std::strcmp(d::word(d::Custom),"custom"));
+        // BALANCE as the scan is given it: 1, 6, 11 and the busy 5 GHz channels every pass, other 5 GHz one in two,
+        // other 2.4 GHz one in four; and every channel of the sweep in exactly one group.
+        const auto balance=d::plan(d::scanFor(d::Balance));
+        assert(balance.on);
+        unsigned in[d::Groups]={};
+        for(std::size_t i=0;i<d::order::sweepCount;++i) {
+            const uint8_t ch=d::order::sweep[i];const auto g=d::groupOf(ch);++in[g];
+            assert(balance.every[i]==(g==d::Busy24 || g==d::Busy5?1:g==d::Other5?2:4));
+        }
+        assert(in[d::Busy24]==3 && in[d::Busy5]==8 && in[d::Other24]==10 && in[d::Other5]==17);
+        assert(d::groupOf(1)==d::Busy24 && d::groupOf(9)==d::Other24 && d::groupOf(44)==d::Busy5 && d::groupOf(157)==d::Busy5 && d::groupOf(100)==d::Other5 && d::groupOf(165)==d::Other5);
+        assert(!d::plan(d::scanFor(d::Even)).on && !d::plan(d::scanFor(d::Linger)).on);
+        // Over a round BALANCE visits what it says: 22 calls a pass on average, every channel within four passes.
+        {
+            unsigned calls=0,visits[d::order::sweepCount]={};
+            for(uint32_t pass=0;pass<4;++pass)for(std::size_t i=0;i<d::order::sweepCount;++i)if(d::order::visitsInPlan(balance,d::order::sweep[i],pass)){++calls;++visits[i];}
+            assert(calls==88);
+            for(std::size_t i=0;i<d::order::sweepCount;++i)assert(visits[i]==4u/balance.every[i]);
+        }
+        // What each costs, as the page says it: EVEN 38 calls and 11.2 s, BALANCE 22 and 6.5 s (both as measured
+        // on the drives of 2026-12-22), LINGER its own 13 s.
+        assert(d::callTwelfths(d::scanFor(d::Even))==38*12 && d::passMs(d::scanFor(d::Even))==11210);
+        assert(d::callTwelfths(d::scanFor(d::Balance))==22*12 && d::passMs(d::scanFor(d::Balance))==6490 && d::passMs(d::scanFor(d::Linger))==13000);
+        // CUSTOM: a byte, two bits a group. A new board's is BALANCE's; every byte is a plan that visits every channel.
+        assert(d::customDefault==0xD0);
+        {
+            const auto fresh=d::scanFor(d::Custom);const auto same=d::scanFor(d::Balance);
+            for(uint8_t g=0;g<d::Groups;++g)assert(fresh.every[g]==same.every[g]);
+            assert(fresh.planned && !fresh.mostMs && d::scanFor(d::Custom,d::customDefault,true).mostMs==d::customLongMs);
+            for(unsigned saved=0;saved<256;++saved) {
+                const auto s=d::scanFor(d::Custom,static_cast<uint8_t>(saved));const auto p=d::plan(s);
+                for(uint8_t g=0;g<d::Groups;++g)assert(s.every[g]>=1 && s.every[g]<=d::customMost && d::customEvery(d::customWith(static_cast<uint8_t>(saved),g,s.every[g]),g)==s.every[g]);
+                for(std::size_t i=0;i<d::order::sweepCount;++i){bool seen=false;for(uint32_t pass=0;pass<d::customMost;++pass)seen=seen || d::order::visitsInPlan(p,d::order::sweep[i],pass);assert(seen);}
+            }
+            uint8_t c=d::customDefault;                                     // Each tap the next choice, round again; the others untouched.
+            for(uint8_t g=0;g<d::Groups;++g)for(int tap=0;tap<4;++tap){const uint8_t before=c;c=d::customNext(c,g);assert(d::customEvery(c,g)==d::customEvery(before,g)%4+1);for(uint8_t o=0;o<d::Groups;++o)assert(o==g || d::customEvery(c,o)==d::customEvery(before,o));}
+            assert(c==d::customDefault);
+            char text[28];
+            d::cost(text,sizeof text,d::scanFor(d::Custom,0));assert(!std::strcmp(text,"ABOUT 38 CH, 11.2 S"));                // Everything every pass: EVEN.
+            d::cost(text,sizeof text,d::scanFor(d::Custom,0xFF));assert(!std::strcmp(text,"ABOUT 10 CH, 2.8 S"));               // Everything one pass in four.
+            d::cost(text,sizeof text,d::scanFor(d::Custom,d::customDefault,true));assert(!std::strcmp(text,"ABOUT 22 CH, 8.6 S"));   // BALANCE's visits, the longer stay on three.
+        }
     }
 
     {   // TIME ZONE. The moments are known ones: each side of a change, and where the date differs.
@@ -383,19 +435,43 @@ int main() {
         app.perform(A::actionFor(0));settle();assert(app.autoRec());
         assert(!std::strcmp(app.listModel().items[1].label,"REC CAPTURE") && !app.captureWithRec());
         app.perform(A::actionFor(1));settle();assert(app.captureWithRec() && app.listModel().items[1].on);
-        // SCANNING. Both scans only listen until asked. SCAN PACE: DRIVING first; each tap the next choice, round again; every value fits.
+        // SCANNING. Both scans only listen until asked. SCAN PLAN: BALANCE first; each tap the next choice, round again; every value fits.
         app.perform(A::Navigate);app.perform(A::PageBase+A::Scanning);
         assert(app.listenOnly());app.perform(A::actionFor(0));settle();assert(!app.listenOnly() && !app.listModel().items[0].on);
-        assert(!std::strcmp(app.listModel().items[1].label,"SCAN PACE") && !std::strcmp(app.listModel().items[1].value,"DRIVING") && app.wifiDwell()==lookout::wifidwell::Driving);
-        for(uint8_t c=lookout::wifidwell::Driving+1;c<=lookout::wifidwell::Driving+lookout::wifidwell::Count;++c) {
+        assert(!std::strcmp(app.listModel().items[1].label,"SCAN PLAN") && !std::strcmp(app.listModel().items[1].value,"BALANCE") && app.wifiDwell()==lookout::wifidwell::Balance);
+        assert(app.listModel().count==2);
+        {   // CUSTOM: a row for each group of channels and one for the stay, each tap the next choice, and what it costs said as it changes.
+            namespace d=lookout::wifidwell;
+            app.perform(A::actionFor(1));settle();
+            const auto& m=app.listModel();
+            assert(app.wifiDwell()==d::Custom && m.count==2+d::Groups+1 && !std::strcmp(m.items[1].hint,"ABOUT 22 CH, 6.5 S"));
+            for(uint8_t g=0;g<d::Groups;++g)assert(!std::strcmp(m.items[2+g].label,d::groupLabels[g]) && !std::strcmp(m.items[2+g].hint,d::groupHints[g]));
+            assert(!std::strcmp(m.items[2].value,"EVERY PASS") && !std::strcmp(m.items[3].value,"EVERY PASS") && !std::strcmp(m.items[4].value,"1 IN 2") && !std::strcmp(m.items[5].value,"1 IN 4"));
+            assert(!std::strcmp(m.items[6].label,"1 6 11 STAY") && !std::strcmp(m.items[6].value,"NORMAL"));
+            {Labels q;app.paint(q,size,app.theme());assert(q.cut==0);}
+            app.perform(A::actionFor(4));settle();                              // OTHER 5G: one in two to one in three.
+            assert(!std::strcmp(app.listModel().items[4].value,"1 IN 3") && d::customEvery(app.scanCustom(),d::Other5)==3 && !std::strcmp(app.listModel().items[1].hint,"ABOUT 19 CH, 5.7 S"));
+            app.perform(A::actionFor(5));settle();                              // OTHER 2.4G: one in four round to every pass.
+            assert(!std::strcmp(app.listModel().items[5].value,"EVERY PASS") && d::customEvery(app.scanCustom(),d::Other24)==1);
+            const uint32_t before=app.revision();
+            app.perform(A::actionFor(6));settle();                              // The stay: longer, and the pass with it.
+            assert(app.scanLongStay() && !std::strcmp(app.listModel().items[6].value,"LONGER") && app.revision()==before+1 && !std::strcmp(app.listModel().items[1].hint,"ABOUT 27 CH, 10.0 S"));
+            {Labels q;app.paint(q,size,app.theme());assert(q.cut==0);}
+            app.perform(A::actionFor(1));settle();                              // On to LINGER: CUSTOM's rows go, its figures are kept.
+            assert(app.wifiDwell()==d::Linger && app.listModel().count==2 && app.scanLongStay() && d::customEvery(app.scanCustom(),d::Other5)==3);
+            app.perform(A::actionFor(4));app.perform(A::actionFor(6));settle(); // Taps where CUSTOM's rows were do nothing.
+            assert(app.scanLongStay() && d::customEvery(app.scanCustom(),d::Other5)==3);
+            app.perform(A::actionFor(1));app.perform(A::actionFor(1));settle();assert(app.wifiDwell()==d::Balance);
+        }
+        for(uint8_t c=lookout::wifidwell::Balance+1;c<=lookout::wifidwell::Balance+lookout::wifidwell::Count;++c) {
             const uint32_t before=app.revision();
             app.perform(A::actionFor(1));settle();
             Labels d;app.paint(d,size,app.theme());
             assert(app.wifiDwell()==c%lookout::wifidwell::Count && app.revision()==before+1 && d.cut==0 &&
                    !std::strcmp(app.listModel().items[1].value,lookout::wifidwell::label(c)));
         }
-        for(int tap=0;tap<3;++tap){app.perform(A::actionFor(1));settle();}        // On from DRIVING: PARKED, WALKING, BIKING.
-        assert(app.wifiDwell()==lookout::wifidwell::Biking);
+        for(int tap=0;tap<3;++tap){app.perform(A::actionFor(1));settle();}        // On from BALANCE: CUSTOM, LINGER, EVEN.
+        assert(app.wifiDwell()==lookout::wifidwell::Even);
         // NODES + PHONE: two pages of the host's.
         app.perform(A::Navigate);app.perform(A::PageBase+A::Nodes);
         assert(app.listModel().count==2 && app.listModel().items[0].action==A::OpenConnections && app.listModel().items[1].action==A::OpenNodeUpdate);
@@ -420,15 +496,15 @@ int main() {
         app.version("TEST 7");{Labels v;app.paint(v,size,app.theme());assert(!std::strcmp(app.listModel().items[0].value,"TEST 7") && v.cut==0);}
         app.perform(A::actionFor(1));settle();assert(app.asking());
         {Labels q;app.paint(q,size,app.theme());assert(q.cut==0 && q.has("RESTORE DEFAULTS?") && q.has("NODES + PHONE GO OFF"));}
-        app.perform(A::Cancel);settle();assert(!app.asking() && app.page()==A::About && app.values().theme==stepped && !app.listenOnly() && app.volume()==100 && app.wifiDwell()==lookout::wifidwell::Biking);
+        app.perform(A::Cancel);settle();assert(!app.asking() && app.page()==A::About && app.values().theme==stepped && !app.listenOnly() && app.volume()==100 && app.wifiDwell()==lookout::wifidwell::Even);
         app.perform(A::actionFor(1));app.perform(A::Accept);settle();
-        assert(app.wifiDwell()==lookout::wifidwell::Driving && !app.captureWithRec());
+        assert(app.wifiDwell()==lookout::wifidwell::Balance && !app.captureWithRec() && app.scanCustom()==lookout::wifidwell::customDefault && !app.scanLongStay());
         assert(!app.asking() && app.values().theme==lookout::defaultTheme && app.brightness()==80 && app.listenOnly() && !app.autoRec() && !app.bridge() && !app.nodes() && app.values().vehicles && app.portrait()==was);
         assert(app.volume()==60 && app.keyClick() && app.values().sound);
         {   // Saved values go back in, and a theme number from another build is brought into range.
             A::Values saved=app.values();saved.volume=30;saved.listenOnly=false;saved.theme=200;saved.portrait=app.portrait();
             app.load(saved);assert(app.volume()==30 && !app.listenOnly() && app.values().theme<lookout::themeChoices.size());
-            saved.wifiDwell=7;app.load(saved);assert(app.wifiDwell()==7%lookout::wifidwell::Count);
+            saved.wifiDwell=7;app.load(saved);assert(app.wifiDwell()==lookout::wifidwell::Balance);   // Out of range: a new board's.
             app.load(A::Values{app.values().theme,80,0,2,app.portrait()});
         }
         std::printf("settings at %dx%d: rows, live theme / brightness / text size / rotation, the list, its pages and restore hold; no label cut off\n",size.width,size.height);

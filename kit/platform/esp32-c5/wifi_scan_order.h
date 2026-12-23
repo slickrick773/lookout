@@ -136,6 +136,48 @@ constexpr bool visitsInTurn(uint8_t channel,uint32_t pass,uint8_t parts) {
     const size_t at=otherIndex(channel);
     return at==sweepCount || at%parts==pass%parts;           // A channel not in the sweep is not held back.
 }
+// A plan, for a product that weights the channels itself: how often each channel of the sweep is
+// visited. `every[i]` is for sweep[i]: 1 for every pass, n for once in n passes (up to mostParts);
+// 0 is taken as 1. Channels with the same figure are spread over its passes in sweep order (the
+// first in pass 0, the next in pass 1, ...), so each pass has its share of them. Nothing here
+// changes a stay: 1, 6 and 11 still take the longer one when there is one.
+struct Plan {
+    uint8_t every[sweepCount]{};
+    bool on=false;
+};
+constexpr uint8_t planEvery(const Plan& plan,size_t index) {
+    const uint8_t n=plan.every[index];
+    return n<1?1:n>mostParts?mostParts:n;
+}
+constexpr size_t sweepIndex(uint8_t channel) {             // Its place in the sweep; sweepCount if none.
+    for(size_t i=0;i<sweepCount;++i)if(sweep[i]==channel)return i;
+    return sweepCount;
+}
+constexpr bool visitsInPlan(const Plan& plan,uint8_t channel,uint32_t pass) {
+    const size_t at=sweepIndex(channel);
+    if(at==sweepCount)return true;                            // A channel not in the sweep is not held back.
+    const uint8_t n=planEvery(plan,at);
+    if(n==1)return true;
+    size_t rank=0;                                            // Its place among the channels with the same figure.
+    for(size_t i=0;i<at;++i)if(planEvery(plan,i)==n)++rank;
+    return rank%n==pass%n;
+}
+// How many calls pass `pass` of a plan makes, and the passes after which a plan comes round again.
+constexpr size_t callsInPlan(const Plan& plan,uint32_t pass) {
+    size_t calls=0;
+    for(const uint8_t c:sweep)if(visitsInPlan(plan,c,pass))++calls;
+    return calls;
+}
+constexpr uint32_t planRound(const Plan& plan) {
+    uint32_t round=1;
+    for(size_t i=0;i<sweepCount;++i) {
+        const uint32_t n=planEvery(plan,i);
+        uint32_t a=round,b=n;
+        while(b){const uint32_t t=a%b;a=b;b=t;}
+        round=round/a*n;
+    }
+    return round;
+}
 // How many calls pass `pass` makes in turns of `parts`, of an order of `count` channels.
 template<size_t N> constexpr size_t callsInTurn(const uint8_t (&channels)[N],size_t count,uint32_t pass,uint8_t parts) {
     size_t calls=0;

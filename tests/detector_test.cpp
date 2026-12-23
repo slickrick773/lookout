@@ -426,6 +426,10 @@ int main() {
         const uint8_t open[6]={2,0,0,0,0,1},lock[6]={2,0,0,0,0,3};
         const lookout::airalert::Net pair[]={{"HOME",open,false},{"HOME",lock,true}};const int8_t sg[]={-40,-55};const uint8_t ch[]={1,6};
         air.networks(pair,2,sg,ch,3100);app->tick(3100);
+        assert(!app->alerts().findMatch(0xA1000002u));                          // Held first (holdMs), not told.
+        const uint32_t told=3100+lookout::airalert::Findings::holdMs;
+        air.frame(pwn,sizeof pwn,-55,6,told-100);for(int i=0;i<30;++i)air.frame(de,sizeof de,-44,36,told-900+i*20);   // The other two, still going.
+        air.networks(pair,2,sg,ch,told);app->tick(told);
         const auto* tw=app->alerts().findMatch(0xA1000002u);                    // EVIL TWIN: a medium, under the open twin's address.
         assert(tw && tw->evidence==1 && !std::strcmp(tw->name,"EVIL TWIN") && !std::memcmp(tw->address,lock,6));
         assert(app->alerts().findMatch(0xA1000001u) && app->alerts().findMatch(0xA1000003u));  // The other two are still listed.

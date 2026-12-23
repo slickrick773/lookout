@@ -413,7 +413,7 @@ int main(int count,char** words) {
 
         // DRIVE while it records: the bars are the networks of the walk, by channel.
         app.perform(K::BarDrive);app.perform(lookout::DriveApp::Primary);
-        lookout::DriveReport drive;drive.stage=lookout::DriveReport::Writing;drive.card=1;drive.fixed=drive.dated=true;drive.pace=lookout::wifidwell::Driving;drive.paceAuto=false;
+        lookout::DriveReport drive;drive.stage=lookout::DriveReport::Writing;drive.card=1;drive.fixed=drive.dated=true;drive.pace=lookout::wifidwell::Balance;drive.paceAuto=false;
         drive.elapsed=754;drive.metres=7400;drive.wifiRows=1312;drive.bleRows=487;
         app.driveReport(drive);if(!w.run(w.now()+2000))return 1;
         w.quiet();if(!w.shot("drive-live") || !w.hold(3))return 1;

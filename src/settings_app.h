@@ -43,10 +43,12 @@ public:
         BridgeApp bridgeApp=BridgeApp::WarDriveGo;
         bool captureWithRec=false;                            // A capture file for Wireshark beside every recording. Off until asked for: it holds the start of other people's frames (DISCLAIMER.md).
         bool toys=true,gear=true;                             // Two more families of alert: adult toys; radios and tools.
-        uint8_t wifiDwell=wifidwell::Driving;                 // SCAN PACE: how the scan shares its time (wifi_dwell.h). DRIVING unless chosen (2026-12-18).
+        uint8_t wifiDwell=wifidwell::Balance;                 // SCAN PLAN: how the scan shares its time (wifi_dwell.h). BALANCE unless chosen (2026-12-23).
         uint8_t crew=0;                                       // Which of the crew's themes a code has opened, a bit each.
         uint8_t zone=0;                                       // TIME ZONE, by its id in time_zone.h. 0 is UTC.
         uint8_t crewMore=0;                                   // The crew's themes after the first eight, a bit each.
+        uint8_t scanCustom=wifidwell::customDefault;          // SCAN PLAN's CUSTOM: how often each group of channels is called on (wifi_dwell.h). Every byte is a plan.
+        bool scanLongStay=false;                              // CUSTOM: the longer stay on 1, 6 and 11.
         constexpr uint16_t opened() const {return static_cast<uint16_t>(crew|crewMore<<8);}
     };
     // A saved record is believed for its length and no further: a value outside what its row can show is put
@@ -105,7 +107,9 @@ public:
     bool captureWithRec() const {return values_.captureWithRec;}
     uint8_t zone() const {return values_.zone;}
     uint8_t wifiDwell() const {return values_.wifiDwell%wifidwell::Count;}
-    // A drive on the move has the scan at DRIVING whatever is set (scan_pace_auto.h): the row says so.
+    uint8_t scanCustom() const {return values_.scanCustom;}
+    bool scanLongStay() const {return values_.scanLongStay;}
+    // A drive on the move has the scan at BALANCE whatever is set (scan_pace_auto.h): the row says so.
     void drivingNow(bool yes) {if(drivingNow_!=yes){drivingNow_=yes;rebuild();}}
     BridgeApp bridgeApp() const {return values_.bridgeApp;}
     void selectBridgeApp(BridgeApp app) {
@@ -280,6 +284,8 @@ private:
         case Scanning:
             if(index==0)v.listenOnly=!v.listenOnly;
             else if(index==1)v.wifiDwell=static_cast<uint8_t>((v.wifiDwell+1)%wifidwell::Count);
+            else if(v.wifiDwell%wifidwell::Count==wifidwell::Custom && index<2+wifidwell::Groups)v.scanCustom=wifidwell::customNext(v.scanCustom,static_cast<uint8_t>(index-2));
+            else if(v.wifiDwell%wifidwell::Count==wifidwell::Custom && index==2+wifidwell::Groups)v.scanLongStay=!v.scanLongStay;
             break;
         case Recording:
             if(index==0)v.autoRec=!v.autoRec;
@@ -319,7 +325,7 @@ private:
         row("SCREEN","THEME, BRIGHTNESS, TEXT, TIME ZONE",text_[0].data(),PageBase+Display);
         row("SOUND","VOLUME, KEY CLICK, ALERT BEEP",text_[3].data(),PageBase+Sound,v.volume?R::Text:R::Warning);
         row("ALERTS","WHICH LEVELS, WHICH KINDS",v.alertMinimum%3==0?"MED + HIGH":v.alertMinimum%3==1?"HIGH ONLY":"NOTHING",PageBase+Alerts,v.alertMinimum%3==2?R::Warning:R::Text);
-        row("SCANNING","PASSIVE SCAN, SCAN PACE",v.listenOnly?"PASSIVE":"ACTIVE",PageBase+Scanning);
+        row("SCANNING","PASSIVE SCAN, SCAN PLAN",v.listenOnly?"PASSIVE":"ACTIVE",PageBase+Scanning);
         row("RECORDING","AUTO REC, REC CAPTURE",v.autoRec?"AUTO":"BY HAND",PageBase+Recording);
         row("UPLOAD","SEND DRIVES, WI-FI, KEYS",upload_.data(),OpenUploads,uploadRole_);
         row("NODES + PHONE","NODES, PHONE BRIDGE, NODE UPDATE",v.nodes && v.bridge?"BOTH":v.nodes?"NODES":v.bridge?"PHONE":"OFF",PageBase+Nodes,v.nodes || v.bridge?R::Text:R::Muted);
@@ -365,7 +371,16 @@ private:
             break;
         case Scanning:
             add("PASSIVE SCAN",K::Toggle,"","LISTEN ONLY, ASK NOTHING",v.listenOnly);
-            add("SCAN PACE",K::Choice,wifidwell::label(v.wifiDwell),drivingNow_ && !v.nodes?"DRIVING WHILE MOVING":wifidwell::hint(v.wifiDwell,v.nodes));
+            {   // CUSTOM says what it costs, and has a row for each group of channels and one for the stay.
+                const bool custom=v.wifiDwell%wifidwell::Count==wifidwell::Custom;
+                const auto scan=wifidwell::scanFor(v.wifiDwell,v.scanCustom,v.scanLongStay);
+                if(custom)wifidwell::cost(scanCost_,sizeof scanCost_,scan);
+                add(wifidwell::heading,K::Choice,wifidwell::label(v.wifiDwell),v.nodes?wifidwell::hint(v.wifiDwell,true):drivingNow_?"BALANCE WHILE MOVING":custom?scanCost_:wifidwell::hint(v.wifiDwell,false));
+                if(custom) {
+                    for(uint8_t g=0;g<wifidwell::Groups;++g)add(wifidwell::groupLabels[g],K::Choice,wifidwell::everyLabel(scan.every[g]),wifidwell::groupHints[g]);
+                    add(wifidwell::stayLabel,K::Choice,v.scanLongStay?"LONGER":"NORMAL",v.scanLongStay?"HALF A SECOND A VISIT":"AS EVERY OTHER CHANNEL");
+                }
+            }
             break;
         case Recording:
             add("AUTO REC",K::Toggle,"","RECORD ON A GPS FIX",v.autoRec);
@@ -404,7 +419,7 @@ private:
     skateboard::Size size_;skateboard::Input& input_;skateboard::ScrollInput scrollInput_;
     Page page_=Top;Values values_{};
     std::array<int,pages+1> offsets_{};int pending_=0;uint32_t pendingGeneration_=0;
-    bool asking_=false,valid_=false,hosted_=false,drivingNow_=false;
+    bool asking_=false,valid_=false,hosted_=false,drivingNow_=false;char scanCost_[28]{};
     uint32_t revision_=0,restores_=0;const char* version_="DEV";char address_[18]{},bleAddress_[18]{},airName_[2][16]{};
     skateboard::StatusItem shell_{};skateboard::Action shellAction_=0;
     std::array<std::array<char,12>,4> text_{};

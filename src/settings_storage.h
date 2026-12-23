@@ -6,7 +6,7 @@
 
 namespace lookout::settings_storage {
 
-inline constexpr uint8_t layout = 12;
+inline constexpr uint8_t layout = 13;
 using Values = SettingsApp::Values;
 struct Saved {
     uint8_t layout;
@@ -14,10 +14,11 @@ struct Saved {
 };
 
 // Layout 3 ended after NODES, layout 4 after the bridge's app, layout 5 after REC CAPTURE and
-// layout 6 after the two families of alert (before SCAN PACE).
+// layout 6 after the two families of alert (before the scan had a setting).
 // Each is a prefix of the next. Layouts 8 and 9 have layout 7's bytes. 8 put the themes in
 // their new order and 9 the scan paces: from an older one each is looked up. Layout 10 adds the
-// crew's themes, 11 the time zone and 12 a second byte of crew's themes.
+// crew's themes, 11 the time zone and 12 a second byte of crew's themes. Layout 13 adds SCAN PLAN's CUSTOM,
+// two bytes, and its plans are in a new order: from 9 to 12 each is looked up.
 inline constexpr std::size_t previousSize = 1 + offsetof(Values, bridgeApp);
 inline constexpr std::size_t layout4Size = 1 + offsetof(Values, captureWithRec);
 inline constexpr std::size_t layout5Size = 1 + offsetof(Values, toys);
@@ -25,13 +26,15 @@ inline constexpr std::size_t layout6Size = 1 + offsetof(Values, wifiDwell);
 inline constexpr std::size_t layout9Size = 1 + offsetof(Values, crew);
 inline constexpr std::size_t layout10Size = 1 + offsetof(Values, zone);
 inline constexpr std::size_t layout11Size = 1 + offsetof(Values, crewMore);
+inline constexpr std::size_t layout12Size = 1 + offsetof(Values, scanCustom);
 static_assert(previousSize == 18 && layout4Size == 19 && layout5Size == 20 && layout6Size == 22 && alignof(Values) == 1 &&
-              layout9Size == 23 && layout10Size == 24 && layout11Size == 25 && sizeof(Saved) == layout11Size + 1);
+              layout9Size == 23 && layout10Size == 24 && layout11Size == 25 && layout12Size == 26 && sizeof(Saved) == layout12Size + 2);
 
 inline bool decode(const void* bytes, std::size_t size, Values& values) {
     if (!size) return false;
     const auto* data = static_cast<const uint8_t*>(bytes);
     if ((data[0] != layout || size != sizeof(Saved)) &&
+        (data[0] != 12 || size != layout12Size) &&
         (data[0] != 11 || size != layout11Size) &&
         (data[0] != 10 || size != layout10Size) &&
         ((data[0] != 7 && data[0] != 8 && data[0] != 9) || size != layout9Size) &&
@@ -53,7 +56,7 @@ inline bool decode(const void* bytes, std::size_t size, Values& values) {
             offsetof(Values, portrait), offsetof(Values, sound), offsetof(Values, cameras), offsetof(Values, trackers),
             offsetof(Values, droneId), offsetof(Values, vehicles), offsetof(Values, keyClick), offsetof(Values, listenOnly),
             offsetof(Values, autoRec), offsetof(Values, bridge), offsetof(Values, nodes), offsetof(Values, captureWithRec),
-            offsetof(Values, toys), offsetof(Values, gear)};
+            offsetof(Values, toys), offsetof(Values, gear), offsetof(Values, scanLongStay)};
         for (const std::size_t at : switches) if (raw[at] > 1) raw[at] = factory[at];
     }
     Values restored{};
@@ -61,6 +64,7 @@ inline bool decode(const void* bytes, std::size_t size, Values& values) {
     if (data[0] < 8) restored.theme = themeFromLayout7(restored.theme);
     if (data[0] == 7) restored.wifiDwell = wifidwell::fromLayout7(restored.wifiDwell);
     if (data[0] == 8) restored.wifiDwell = wifidwell::fromLayout8(restored.wifiDwell);
+    if (data[0] >= 9 && data[0] <= 12) restored.wifiDwell = wifidwell::fromLayout12(restored.wifiDwell);
     SettingsApp::repair(restored);        // After the old layouts are moved: their numbers are places in the old lists.
     values = restored;
     return true;

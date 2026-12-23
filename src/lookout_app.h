@@ -1192,6 +1192,7 @@ private:
                 std::snprintf(a.why,sizeof a.why,"%s",ev[i].label);   // The row's title: the thing's own word, as a table match's label is.
                 a.signal=ev[i].signal;a.channel=ev[i].channel;a.heardAtMs=ev[i].heardAtMs;
                 std::copy(ev[i].address,ev[i].address+6,a.address);a.matched=AlertsApp::ByAir;
+                if(ev[i].name[0])alerts_.airNamed(ev[i].key,ev[i].name);
                 add(a);
             }
         }

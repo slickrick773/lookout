@@ -8,7 +8,7 @@ A handheld detector on the Waveshare ESP32-C5-Touch-LCD-3.5. It listens to Wi-Fi
 Bluetooth, checks what it picks up against a watch list, and tells you what is near: HIGH, MED or LOW. Scanning is
 passive by default.
 
-**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.2.0](../../releases/latest) · [Release notes](docs/releases/v0.2.0.md)
+**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.3.0](../../releases/latest) · [Release notes](docs/releases/v0.3.0.md)
 
 ## What it looks for
 
@@ -26,13 +26,13 @@ Switch any family off.
 
 ## What it does
 
-![HOME, one alert and FIND](docs/releases/v0.2.0/sheet-1.png)
+![HOME, one alert and FIND](docs/releases/v0.3.0/sheet-1.png)
 
-![RADAR, SPECTRUM and DRIVE](docs/releases/v0.2.0/sheet-2.png)
+![RADAR, SPECTRUM and DRIVE](docs/releases/v0.3.0/sheet-2.png)
 
-![ALERTS, and two told from the air: an evil twin and a Pwnagotchi](docs/releases/v0.2.0/sheet-3.png)
+![ALERTS, and two told from the air: an evil twin and a Pwnagotchi](docs/releases/v0.3.0/sheet-3.png)
 
-Desk drawings, made-up devices. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.2.0-portrait.mp4) (51 s, no
+Desk drawings, made-up devices. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no
 sound, upright for a phone).
 
 - **Alerts.** Alerts first, the rest under them. Each says what it is, why it matched and which radio heard it. ACK
@@ -52,8 +52,9 @@ sound, upright for a phone).
 - **Radio nodes.** Seeed XIAO ESP32-C5 boards and the LilyGO T-Dongle C5 sweep the Wi-Fi channels for the handheld
   and can listen for Bluetooth. A node only listens until its handheld says otherwise. It does call out for a
   handheld by radio whenever it has power. The handheld updates them by radio from a signed file on the card.
-- **Scan pace.** PARKED, WALKING, BIKING, DRIVING. Left on PARKED or WALKING, a recording at car speed goes to
-  DRIVING by itself. BIKING stays as you set it.
+- **Scan plan.** BALANCE, EVEN, LINGER, or CUSTOM, where you choose how often each group of channels is visited
+  and the page says what a pass then costs. Left on EVEN or LINGER, a recording at car speed goes to BALANCE by
+  itself. CUSTOM stays as you set it.
 - **Glossary, on the board.** TERMS, GEAR, MAKERS, LORE. What each thing is, who makes it, and why you would want to know.
 - Nine colour themes, a time zone for the clock, portrait and landscape.
 
@@ -90,7 +91,7 @@ When it says done, press RST on the board once. If the board does not answer, pu
 
 Optional vendor names are a separate SD card step. Put `vendors.bin` at the card root; the flasher does not write the card. Without it, VENDOR shows UNKNOWN and scans and alerts still work. See [Vendor names from the card](docs/VENDOR_NAMES.md) to make the file.
 
-Offline, the same page is in `lookout-0.2.0-installer.zip` from [the release](../../releases/latest): unzip it, run
+Offline, the same page is in `lookout-0.3.0-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
 
@@ -100,15 +101,15 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 | File | What |
 | --- | --- |
-| `lookout-0.2.0-installer.zip` | The flasher and its images, to run offline |
-| `lookout-0.2.0-papers.zip` | The disclaimer, the credits and the licences' texts |
-| `lookout-0.2.0-handheld-relink.zip` `lookout-0.2.0-node-xiao-relink.zip` `lookout-0.2.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
+| `lookout-0.3.0-installer.zip` | The flasher and its images, to run offline |
+| `lookout-0.3.0-papers.zip` | The disclaimer, the credits and the licences' texts |
+| `lookout-0.3.0-handheld-relink.zip` `lookout-0.3.0-node-xiao-relink.zip` `lookout-0.3.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
 ## How it was checked
 
 - Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
-  matched here. What came since is in the [release notes](docs/releases/v0.2.0.md).
+  matched here. What came since is in the release notes: [v0.2.0](docs/releases/v0.2.0.md), [v0.3.0](docs/releases/v0.3.0.md).
 - On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
   minutes, no card error.
 

@@ -134,7 +134,7 @@ static volatile uint32_t worstLoopUs=0;          // The UI loop's slowest pass s
 #ifndef LOOKOUT_SNIFF_BEACONS
 #define LOOKOUT_SNIFF_BEACONS 1
 #endif
-// For a bench: a SCAN PACE (wifi_dwell.h: 0 parked, 1 walking, 2 biking, 3 driving) given to the scan whatever the setting says.
+// For a bench: a SCAN PLAN (wifi_dwell.h: 0 linger, 1 even, 2 balance, 3 custom as a new board has it) given to the scan whatever the setting says.
 // -1, the default: the setting.
 #ifndef LOOKOUT_WIFI_DWELL_FORCE
 #define LOOKOUT_WIFI_DWELL_FORCE -1
@@ -397,9 +397,9 @@ static lookout::airalert::Findings airFound{airLocation};
 static size_t takeDevicesAndAir(void* context,skateboard::core::HeardDevice* room,size_t space) {
     const size_t n=busy::takeDevices(context,room,space);
     static uint32_t told=0;
-    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.logDropped();
-    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,thrown_off=%lu,log_dropped=%lu\n",static_cast<unsigned long>(airFound.pwnBeacons()),
-        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.logDropped()));}
+    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.twinsHeld()+airFound.twinsDropped()+airFound.logDropped();
+    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,log_dropped=%lu\n",static_cast<unsigned long>(airFound.pwnBeacons()),
+        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.twinsHeld()),static_cast<unsigned long>(airFound.twinsDropped()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.logDropped()));}
     return n;
 }
 static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t kept) {
@@ -409,6 +409,9 @@ static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t ke
     static auto* signals=static_cast<int8_t*>(heap_caps_calloc(most,1,MALLOC_CAP_SPIRAM));
     static auto* channels=static_cast<uint8_t*>(heap_caps_calloc(most,1,MALLOC_CAP_SPIRAM));
     if(!nets || !signals || !channels)return;
+    // The names of twins waiting for the card, in the large memory too. Given once, here, before the first twin can be found.
+    static char* names=nullptr;
+    if(!names && (names=static_cast<char*>(heap_caps_calloc(lookout::airalert::Findings::logCapacity,lookout::airalert::Findings::nameCap,MALLOC_CAP_SPIRAM))))airFound.logNames(names);
     const size_t count=kept<most?kept:most;
     for(size_t i=0;i<count;++i){nets[i]={heard[i].name,heard[i].bssid,heard[i].security==0};signals[i]=heard[i].signal;channels[i]=heard[i].channel;}
     airFound.networks(nets,count,signals,channels,millis());
@@ -1675,7 +1678,7 @@ static void line(const char* radio,uint16_t which,bool alert,const uint8_t* a,co
 static void recordAir() {
     if(!owner)return;
     airFound.drainLog([&](const lookout::airalert::Findings::Event& e)->bool{
-        char text[144];const std::size_t length=lookout::airalert::matchRow(text,sizeof text,e);
+        char text[208];const std::size_t length=lookout::airalert::matchRow(text,sizeof text,e);      // Room for a twin's name, whole and quoted.
         if(!length)return true;                             // Unformattable: drop it rather than wedge the log.
         xSemaphoreTake(lock,portMAX_DELAY);
         // The drive count describes alerts heard, including one whose card append is refused. A retry sees
@@ -2885,14 +2888,17 @@ static void radio() {
         }
     }
 }
-// SCAN PACE: how the scan shares its time between the channels. Given to the scan when it
-// changes. At the start WALKING is not given, so a build's own flags stand until it is changed.
+// SCAN PLAN: how the scan shares its time between the channels. Given to the scan when it
+// changes, CUSTOM's own figures with it. At the start EVEN is not given, so a build's own flags stand until
+// it is changed.
 static void dwell() {
-    static int applied=-1;
+    static int applied=-1,appliedOwn=-1;
 #if LOOKOUT_WIFI_DWELL_FORCE>=0
     const uint8_t choice=static_cast<uint8_t>(LOOKOUT_WIFI_DWELL_FORCE%lookout::wifidwell::Count);
+    const uint8_t custom=lookout::wifidwell::customDefault;const bool longStay=false;
 #else
-    // The setting, unless a drive is being recorded at a car's speed: then DRIVING (src/scan_pace_auto.h).
+    const uint8_t custom=theScreen().settings().scanCustom();const bool longStay=theScreen().settings().scanLongStay();
+    // The setting, unless a drive is being recorded at a car's speed: then BALANCE (src/scan_pace_auto.h).
     static lookout::wifidwell::OnTheMove move;static uint32_t looked=0;
     const uint32_t now=millis();
     if(now-looked>=1000){looked=now;const auto p=place::now();if(p.fix && p.ageMs<3000)move.at(p.latitude,p.longitude,now);}
@@ -2900,15 +2906,18 @@ static void dwell() {
     const uint8_t choice=move.pace(chosen,matchlog::recording.load(std::memory_order_relaxed),now);
     paceInForce.store(choice,std::memory_order_relaxed);paceAuto.store(choice!=chosen,std::memory_order_relaxed);
 #endif
-    if(applied==choice)return;
+    const int own=choice==lookout::wifidwell::Custom?custom|longStay<<8:0;
+    if(applied==choice && appliedOwn==own)return;
     const bool first=applied<0;
-    applied=choice;
-    if(first && choice==lookout::wifidwell::Walking)return;
-    const auto scan=lookout::wifidwell::scanFor(choice);
-    c5::WifiScan::scanPace(scan.mostMs,scan.budgetMs,scan.parts);
+    applied=choice;appliedOwn=own;
+    if(first && choice==lookout::wifidwell::Even)return;
+    const auto scan=lookout::wifidwell::scanFor(choice,custom,longStay);
+    if(scan.planned)c5::WifiScan::scanPlan(lookout::wifidwell::plan(scan),scan.mostMs,scan.budgetMs);
+    else c5::WifiScan::scanPace(scan.mostMs,scan.budgetMs,scan.parts);
     dwellApplied.store(choice,std::memory_order_relaxed);
-    Serial.printf("RADIO,wifi_dwell=%s,most_ms=%u,budget_ms=%lu,parts=%u,on_the_move=%d\n",lookout::wifidwell::word(choice),static_cast<unsigned>(scan.mostMs),
-                  static_cast<unsigned long>(scan.budgetMs),static_cast<unsigned>(scan.parts),paceAuto.load(std::memory_order_relaxed));
+    Serial.printf("RADIO,wifi_dwell=%s,most_ms=%u,budget_ms=%lu,parts=%u,planned=%d,every=%u/%u/%u/%u,on_the_move=%d\n",lookout::wifidwell::word(choice),static_cast<unsigned>(scan.mostMs),
+                  static_cast<unsigned long>(scan.budgetMs),static_cast<unsigned>(scan.parts),scan.planned,static_cast<unsigned>(scan.every[0]),static_cast<unsigned>(scan.every[1]),
+                  static_cast<unsigned>(scan.every[2]),static_cast<unsigned>(scan.every[3]),paceAuto.load(std::memory_order_relaxed));
 }
 }
 

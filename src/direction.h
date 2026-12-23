@@ -63,7 +63,7 @@ public:
     // quarter turn off).
     // `listening` is false while the radio was away and could not have heard it (Wi-Fi's turn, for a
     // Bluetooth device): only time spent listening counts as silence, or every such turn would be
-    // written down as a weak reading (seen on a handheld, 2026-12-17: gaps of 2 to 3 s at the PARKED pace).
+    // written down as a weak reading (seen on a handheld, 2026-12-17: gaps of 2 to 3 s at the PARKED pace, now LINGER).
     void silence(float degrees,uint32_t ms,bool listening=true) {
         const uint32_t step=std::min<uint32_t>(300,ms-tickMs_);tickMs_=ms;
         hold(degrees,ms,step);

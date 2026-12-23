@@ -263,6 +263,7 @@ public:
         uint16_t stay=scanorder::hotDwellStart,most=scanorder::hotDwellMost;
         uint32_t budget=scanorder::passBudgetMs,generation=0;
         uint8_t parts=1;
+        scanorder::Plan plan{};      // With `plan.on`, the plan says which channels a pass visits, not the turns.
     };
     static Pace pace() {
         State& s=state();
@@ -284,6 +285,19 @@ public:
         s.pace.most=most;s.pace.budget=budget;
         s.pace.stay=!most?0:!budget?most:scanorder::startingDwell(most);
         s.pace.parts=parts>scanorder::mostParts?scanorder::mostParts:parts<1?1:parts;
+        s.pace.plan.on=false;
+        ++s.pace.generation;
+        portEXIT_CRITICAL(&s.paceLock);
+    }
+    // The same, with a plan in place of the turns (wifi_scan_order.h): how often each channel is
+    // visited. Taken from the next pass. scanPace or turns puts the turns back.
+    static void scanPlan(const scanorder::Plan& plan,uint16_t most,uint32_t budget) {
+        State& s=state();
+        if(most && most<scanorder::hotDwellLeast)most=scanorder::hotDwellLeast;
+        portENTER_CRITICAL(&s.paceLock);
+        s.pace.most=most;s.pace.budget=budget;
+        s.pace.stay=!most?0:!budget?most:scanorder::startingDwell(most);
+        s.pace.parts=1;s.pace.plan=plan;s.pace.plan.on=true;
         ++s.pace.generation;
         portEXIT_CRITICAL(&s.paceLock);
     }
@@ -297,6 +311,7 @@ public:
         State& s=state();
         portENTER_CRITICAL(&s.paceLock);
         s.pace.parts=parts>scanorder::mostParts?scanorder::mostParts:parts<1?1:parts;
+        s.pace.plan.on=false;
         ++s.pace.generation;
         portEXIT_CRITICAL(&s.paceLock);
     }
@@ -461,12 +476,14 @@ private:
             uint16_t total=0;unsigned scanned=0;uint32_t networksAsked=0,networksOver=0,hotMs=0;
             const uint8_t only=s.only.load();
             const Pace pass=pace();
-            const uint8_t parts=only?1:pass.parts;const uint32_t turn=s.turn++;
+            const bool planned=!only && pass.plan.on;
+            // With a plan, the report's parts are the passes after which it comes round again.
+            const uint8_t parts=only?1:planned?static_cast<uint8_t>(scanorder::planRound(pass.plan)>255?255:scanorder::planRound(pass.plan)):pass.parts;const uint32_t turn=s.turn++;
             report.parts=parts;report.part=static_cast<uint8_t>(turn%parts);
             for(size_t step=0;step<(only?scanorder::sweepCount:order.count);++step) {
                 const uint8_t channel=only?scanorder::sweep[step]:order.channel[step];   // Staying on one channel: once a pass.
                 if(only && channel!=only)continue;
-                if(!scanorder::visitsInTurn(channel,turn,parts)){++report.skipped;continue;}
+                if(!(planned?scanorder::visitsInPlan(pass.plan,channel,turn):scanorder::visitsInTurn(channel,turn,parts))){++report.skipped;continue;}
                 config.channel=channel;
                 const uint16_t stay=pass.stay;
                 const bool longer=stay && !only && scanorder::isHot(channel);

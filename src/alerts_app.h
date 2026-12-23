@@ -50,7 +50,7 @@ public:
     static const char* airReads(const char* kind) {
         if(kind && !std::strcmp(kind,"PWNAGOTCHI"))return "A PWNAGOTCHI BEACON";
         if(kind && !std::strcmp(kind,"DEAUTH FLOOD"))return "A RUN OF KICKS AT ONE NETWORK";
-        if(kind && !std::strcmp(kind,"EVIL TWIN"))return "AN OPEN COPY OF A LOCKED NAME";
+        if(kind && !std::strcmp(kind,"EVIL TWIN"))return "SAME NAME SEEN LOCKED";       // Not the card's own words again.
         return "SEEN IN THE AIR";
     }
     // The radio word of a row's small line. An air alert's kind is its own word, which the title already says.
@@ -116,6 +116,21 @@ public:
     // The detector's alerts as they now stand, worst first; at most liveCap are kept. Call it
     // whenever they change, with none when there are none. After the first call the mock
     // alerts are never shown again.
+    // A value longer than DETAILS has room for at its full size, over as many rows as it needs, broken between
+    // words: fourteen letters to a row, the label on the first. One row too long is drawn smaller, which is hard to read.
+    static constexpr std::size_t valueRoom=14;
+    void fieldInRows(const char* label,const char* value) {
+        for(const char* at=value;*at;) {
+            std::size_t take=0,space=0;
+            while(at[take] && take<valueRoom){if(at[take]==' ')space=take;++take;}
+            if(at[take] && at[take]!=' ' && space)take=space;
+            field(at==value?label:"",text("%.*s",static_cast<int>(take),at));
+            at+=take;while(*at==' ')++at;
+        }
+    }
+    // The network name an air alert carries (an evil twin's), whole: a row's own name has room for twelve letters.
+    void airNamed(uint32_t key,const char* name) {airNameKey_=key;std::snprintf(airName_.data(),airName_.size(),"%s",name?name:"");}
+    const char* airNameOf(const LiveAlert& l) const {return l.matched==ByAir && l.key==airNameKey_?airName_.data():"";}
     void live(const LiveAlert* list,std::size_t count) {
         live_=true;liveCount_=std::min(count,liveCap);
         // The holder's own device is seen whatever was acknowledged: without that its row lost MINE and its grey at
@@ -405,6 +420,7 @@ protected:
         return {a.kind,a.why,a.why,a.evidence,a.firstMinutes,uint32_t(huntNow_-a.heardAtMs)/1000,false,false,a.name,a.what?a.what:""};
     }
     vendor::Detail vendor_{};
+    uint32_t airNameKey_=0;std::array<char,33> airName_{};
     std::array<std::array<char,40>,maxRows> rowLine_{};
     void build() override {
         vendor_.wanted=0;
@@ -484,7 +500,11 @@ protected:
             if(old){card_.extra="NOT RECENT";card_.extraRole=R::Warning;}
             else if(*a.what)card_.extra=a.name;
             if(!*a.what)for(const auto& t:thingWords)if(!std::strcmp(t.word,a.kind) && std::strcmp(a.name,a.kind))card_.what=a.kind;       // A mock alert's kind is what it is; not said twice when the title is it.
-            if(a.device)field("NAME",a.device);
+            const char* wears=live_?airNameOf(liveAlerts_[index]):"";
+            card_.named=wears;
+            // The network a twin wears, twelve letters to a row as the address is in two. Else the row's name, unless it is only its kind again.
+            for(std::size_t from=0,length=std::strlen(wears);from<length;from+=12)field(from?"":"NETWORK",text("%.12s",wears+from));
+            if(a.device && !*wears && std::strcmp(a.device,a.kind))field("NAME",a.device);
             field("KIND",a.kind);if(*a.what)field("WHAT",a.what);
             if(live_) {
                 const auto& l=liveAlerts_[index];
@@ -501,7 +521,7 @@ protected:
             if(live_) {
                 // In plain words: what about it was on the list, and why that makes this level.
                 const auto& l=liveAlerts_[index];
-                if(l.matched==ByAir)field("FROM AIR",airReads(l.kind));     // Air evidence, not a watch-list match.
+                if(l.matched==ByAir)fieldInRows("FROM AIR",airReads(l.kind));     // Air evidence, not a watch-list match.
                 else if(l.matched)field("MATCHED",matchedWord(l.matched));
                 const unsigned heardIn=l.stayMinutes && tagPlaces_?tagPlaces_->count(l.address):0;
                 char reason[24];reasonWord(reason,sizeof reason,l.evidence,l.persistence,l.stayMinutes,heardIn>=TagPlaces::enough);

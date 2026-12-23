@@ -13,7 +13,7 @@ struct DriveReport {
     uint32_t elapsed=0, metres=0, wifiRows=0, bleRows=0, dropped=0, trackDropped=0;
     int csv=-1, track=-1;
     uint8_t bridge=0;
-    uint8_t pace=255;              // SCAN PACE in force (wifi_dwell.h), 255 if not known.
+    uint8_t pace=255;              // SCAN PLAN in force (wifi_dwell.h), 255 if not known.
     bool paceAuto=false;           // It is DRIVING because the drive is moving, not because it is set (scan_pace_auto.h).
     bool fixed=false, dated=false, uploadable=false;
     int8_t card=-1;
@@ -247,9 +247,9 @@ private:
                 if(i)p.fill({col.x,col.y+3,1,metricsH-6},t.border);
             }
             const auto& distance=app_.cardsModel().cards[3];
-            // The scan's pace at the left of the line and the distance at the right. With a pace to show, the word
-            // DISTANCE goes: "DRIVING DISTANCE" read as one thing. The pace is lit when the drive itself has made
-            // it DRIVING (scan_pace_auto.h).
+            // The scan's plan at the left of the line and the distance at the right. With a plan to show, the word
+            // DISTANCE goes: a plan's name and DISTANCE read as one thing. The plan is lit when the drive itself has
+            // made it BALANCE (scan_pace_auto.h).
             const auto& live=app_.live();const bool paced=live.pace<wifidwell::Count;
             char distanceText[40];
             if(paced)std::snprintf(distanceText,sizeof distanceText,"%s",distance.value);
@@ -257,7 +257,7 @@ private:
             p.label({body.x,y-distanceH,body.w-2,distanceH},distanceText,t.text,Align::Right,t.textScale);
             if(paced) {
                 const int word=5*6*t.textScale;
-                p.label({body.x+2,y-distanceH,word,distanceH},"PACE",t.muted,Align::Left,t.textScale);
+                p.label({body.x+2,y-distanceH,word,distanceH},"PLAN",t.muted,Align::Left,t.textScale);
                 p.label({body.x+2+word,y-distanceH,7*6*t.textScale,distanceH},wifidwell::label(live.pace),live.paceAuto?t.success:t.text,Align::Left,t.textScale);
             }
             p.fill({body.x,y,body.w,1},t.border);

@@ -1,10 +1,10 @@
 #pragma once
-// SCAN PACE on the move. The pace is a setting, kept from one day to the next, and a board left on PARKED
-// or WALKING has twice been driven that way: a pass of
-// 11 to 13 s where DRIVING's is 5, so networks went by between passes. So while a drive is being recorded and
-// the positions say the holder is going faster than a run, the scan is given DRIVING whatever is set; it goes
+// SCAN PLAN on the move. The plan is a setting, kept from one day to the next, and a board left on LINGER
+// or EVEN (then PARKED and WALKING) has twice been driven that way: a pass of
+// 11 to 13 s where BALANCE's is 6.5, so networks went by between passes. So while a drive is being recorded and
+// the positions say the holder is going faster than a run, the scan is given BALANCE whatever is set; it goes
 // back to the setting two minutes after the last fast stretch (a red light is not the end of a drive).
-// BIKING and DRIVING are left as chosen: whoever set those knew they would be moving.
+// BALANCE is that already, and CUSTOM is left as chosen: whoever made one meant it.
 //
 // Speed is worked out from the positions themselves (the receiver's own figure is not read): the distance
 // covered in each five seconds, two such stretches running, so one jump of the position is not a drive.
@@ -29,7 +29,7 @@ public:
     // The pace to give the scan.
     uint8_t pace(uint8_t chosen,bool recording,uint32_t ms) const {
         chosen%=Count;
-        return recording && (chosen==Parked || chosen==Walking) && fast(ms)?static_cast<uint8_t>(Driving):chosen;
+        return recording && (chosen==Linger || chosen==Even) && fast(ms)?static_cast<uint8_t>(Balance):chosen;
     }
 private:
     double latitude_=0,longitude_=0;uint32_t atMs_=0,fastMs_=0;uint8_t run_=0;bool have_=false,fast_=false;
