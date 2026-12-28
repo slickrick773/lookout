@@ -1,8 +1,8 @@
 {
   "chip": "esp32s31",
   "kind": "manager43",
-  "commit": "b6d62a45dba2a74d7f58ff6e476b9975fda7bec5",
-  "assembledAt": 1798492740,
+  "commit": "a7a8063d9a5a5c33fe953efd5dc898d40a67c2d9",
+  "assembledAt": 1798500037,
   "flashBytes": 16777216,
   "parts": [
     {
@@ -29,15 +29,15 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 2693488,
-      "sha256": "6f919858ee8ecb1ab3ab02876812433bf409929491e1876c0aeb410ccac250ea",
-      "md5": "b93f933b4f986b1217c12a5fb55128a9"
+      "bytes": 2702640,
+      "sha256": "46c9b79fcd2a9a577ff281ff15b1f11959070bb88f130bd4176a70c15c9928a0",
+      "md5": "0bc5eae572b4ad77641620c7684c761c"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 24576
   },
-  "build": "0.5.0-B6D62A4",
+  "build": "0.6.0-A7A8063",
   "board": 1
 }
