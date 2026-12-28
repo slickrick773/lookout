@@ -40,6 +40,7 @@ static void watchBoot() {
     }
     // Restart only with BOOT up and every recording file closed.
     if(down || theScreen().recording() || matchlog::recording.load() || matchlog::recClosing.load() || matchlog::trackClosing.load())return;
+    selfupdate::leaving();
     bootMark=markSet;
     Serial.println("CHARGE,restart=1");
     delay(300);

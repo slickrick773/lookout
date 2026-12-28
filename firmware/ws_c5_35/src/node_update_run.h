@@ -227,6 +227,7 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t,const uint8_t*) {
 // ---- The UI loop's side ----
 static void restartSoon(const char* why) {
     Serial.printf("NODEUPDATE,restart=%s\n",why);
+    ::selfupdate::leaving();
     stopping.store(true);
     if(hostUp.load())c5::NodeUpdateHost::end();
     delay(300);

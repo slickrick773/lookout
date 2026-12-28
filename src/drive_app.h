@@ -83,6 +83,7 @@ public:
     bool canUpload() const {return sends_ && hasSaved_ && csv()>=0 && live_.uploadable && !requested_ && !stopping_ && !disabled_;}
     // A board with nothing to send a drive over offers no SEND; its finished drive's page is otherwise the same.
     void sends(bool on) {sends_=on;rebuild();}
+    void sendStays(bool on) {if(on!=sendStays_){sendStays_=on;rebuild();}}   // A board that stays up while it sends: the question says what that costs instead.
     Page page() const {return current_;}
     const DriveReport& live() const {return live_;}
 
@@ -215,7 +216,7 @@ protected:
             else said(csv()>=0 || track()>=0?text("%s >",saved_.label()):saved_.label(),saved_.stage==Stage::Saved?R::Success:R::Warning);
             break;
         case Stop: ask("STOP THIS DRIVE?","CLOSE CSV AND GPX","STOP","KEEP ON");break;
-        case Upload: ask("SEND THIS DRIVE?","RESTARTS. SCANS PAUSE.","SEND","BACK");break;
+        case Upload: ask("SEND THIS DRIVE?",sendStays_?"NODE LINK PAUSES.":"RESTARTS. SCANS PAUSE.","SEND","BACK");break;
         }
     }
     bool on(skateboard::Action action) override {
@@ -438,6 +439,6 @@ private:
     DriveReport live_{},saved_{};
     uint32_t marks_=0,markAt_=0;
     Mark mark_=Mark::None;
-    bool requested_=false,stopping_=false,automatic_=false,hasSaved_=false,inputChanged_=false,disabled_=false,sending_=false,sends_=true;
+    bool requested_=false,stopping_=false,automatic_=false,hasSaved_=false,inputChanged_=false,disabled_=false,sending_=false,sends_=true,sendStays_=false;
 };
 }

@@ -28,8 +28,8 @@ Both signed node images, 2.9 MB, took 42 seconds on a handheld that went on scan
 
 | `why` | When |
 | --- | --- |
-| `name` | Any name but `vendors.bin`, `lookout_node_1..3.bin`, `lookout_node_1..3.upd`, `lookout_board_1.bin`, `lookout_board_1.upd` (the 4.3" board's own update), and the card pack's `lookout_card.json` and `vendors_notice.txt`. Any path. |
-| `size` | No bytes; more than 8 MB of names, 3,264 KB of image (what a node's flash holds), 6,080 KB of the 4.3" board's image, 1,023 bytes of description, 64 KB of list or notice; a piece past the end. |
+| `name` | Any name but `vendors.bin`, `lookout_node_1..3.bin`, `lookout_node_1..3.upd`, `lookout_board_1.bin`, `lookout_board_1.upd` (the 4.3" board's own update), `lookout_board_2.bin`, `lookout_board_2.upd` (the handheld's), and the card pack's `lookout_card.json` and `vendors_notice.txt`. Any path. |
+| `size` | No bytes; more than 8 MB of names, 3,264 KB of image (what a node's flash holds), 6,080 KB of a board's own image, 1,023 bytes of description, 64 KB of list or notice; a piece past the end. |
 | `nocard` | No card is mounted. |
 | `recording` | A recording is running or closing. One that starts in the middle of a file drops the file. |
 | `update` | The handheld has restarted to update its nodes. |

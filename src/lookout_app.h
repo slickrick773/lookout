@@ -228,7 +228,7 @@ public:
     NodeChannels& fleetChannelSnapshot(){return connections_.channelSnapshot();}
     const ConnectionsApp& connections() const{return connections_;}
     // Which nodes go and come, for NODES (node_comings.h), in room of the board's own. Null: not followed, and the page is as it was.
-    void followNodes(NodeComings* room) {connections_.follow(room);}
+    void followNodes(NodeComings* room,bool every=false) {connections_.follow(room,every);}
     UploadSettingsApp& uploadSettings(){return uploads_;}
     const NodeUpdateApp& nodeUpdate() const {return nodeUpdate_;}
     const CrewApp& crew() const {return crew_;}
@@ -313,7 +313,10 @@ public:
     // waits to be told what the board's files came to (DriveApp::finishing), by a finished driveReport.
     void driveFinishing() {if(drive_.finishing()){rebuild();driveMoved_=true;}}
     // A board with nothing to send a drive over: its finished drive's page offers no SEND.
-    void driveSends(bool on) {drive_.sends(on);rebuild();}
+    // `stays`: the board stays up while it sends, and the question before it says what that costs instead.
+    void driveSends(bool on,bool stays=false) {drive_.sends(on);drive_.sendStays(stays);rebuild();}
+    // The 4.3" board, which is there to manage: what does nothing on it is not offered (SettingsApp, ConnectionsApp).
+    void managerBoard() {settings_.manages(true);connections_.manages(true);alerts_.manages(true);rebuild();}
     // --- A manager's alerts, both ways (src/told_alerts.h; Skateboard's Alerts frame).
     // On a board that manages nodes: called for each alert as this board comes to it, the list's or the
     // air's, whatever TELL ME lets it say aloud here, to be said on to the handhelds beside it.
@@ -329,6 +332,7 @@ public:
         const uint16_t watch=toldEntry(in,list);
         return watch?feeds_.watchlist->label(watch):told::unnamedWord;
     }
+    // Or on that board, of an alert a handheld heard on another channel (told::handedOn): the same, its row saying a handheld heard it.
     // On a handheld beside one: an alert the manager told at `toldMs` by this board's clock. It is listed and
     // told as this board's own would be, at this board's TELL ME, its row saying the manager heard it. False,
     // and nothing done, when this board alerts on that address already by its own hearing, when it is the

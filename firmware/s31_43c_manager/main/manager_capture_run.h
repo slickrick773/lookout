@@ -4,10 +4,9 @@
 // task, which asks here whether a file is being written (FILES). The rest is a tap in the radio's task, a
 // call a turn of the loop, and a task of its own that moves what the tap gathered to the card.
 //
-// What it holds is what Skateboard's S31 radio hands over (platform/esp32-s31/node_radio.h, `management`):
-// every management frame of 24 bytes and more on the channel the radio is on, which is the meeting channel,
-// 1, unless something else has moved the radio: with no node held, its own scan does, over 2.4 GHz. No data frame: the kit asks the radio for management frames
-// only, where the handheld's listener takes data frames too. The node link's frames to this board are left
+// What it holds is what Skateboard's S31 radio hands over (platform/esp32-s31/node_radio.h, `management` and
+// `data`): every management and data frame of 24 bytes and more on the channel the radio is on, which is the meeting
+// channel, 1, unless something else has moved the radio: with no node held, its own scan does, over 2.4 GHz. The node link's frames to this board are left
 // out, as the handheld leaves out those to itself; what one board says to another, or to everyone, is kept,
 // as the handheld keeps a stranger's.
 //
@@ -38,7 +37,7 @@ static mc::CardFile* file=nullptr;static mc::Run* run=nullptr;
 static std::atomic<bool> ready{false};static TaskHandle_t task=nullptr;
 static bool carded() {return task && cardmount::in();}        // A card is in now, and there is a task to write to it.
 
-// In the radio's task, for every management frame the kit hands over: without its four check bytes.
+// In the radio's task, for every management and data frame the kit hands over: without its four check bytes.
 static void tap(const uint8_t* frame,size_t length,int8_t signal,uint8_t channel) {
     if(ready.load(std::memory_order_acquire) && run->on())run->tap(frame,length,signal,channel,esp_timer_get_time());
 }

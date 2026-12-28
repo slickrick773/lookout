@@ -4,8 +4,12 @@
 #include <cstdio>
 namespace lookout {
 // SETTINGS > NODES + PHONE > BOARD UPDATE, beside NODE UPDATE: a board that takes a new image of its own
-// firmware without the cable (the 4.3" board: src/manager_ota.h). A handheld has no such
-// page: its host is given none (LookoutApp::boardUpdate), and SETTINGS then has no row for it.
+// firmware without the cable (src/manager_ota.h). A host that is given no page (LookoutApp::boardUpdate) has no
+// row for it in SETTINGS.
+//
+// The 4.3" board looks and writes in place. A handheld has not the memory for that beside its scans, so it
+// restarts into a start that does only this (View::restarts, and in that start View::apart): there the page is
+// held, and BACK TO LOOKOUT is the way out.
 //
 // The page says which build is running, what the card holds and what the release page holds, each as it was
 // last looked at, and what is happening now. CHECK CARD and CHECK ONLINE look; UPDATE takes what the last look
@@ -45,10 +49,13 @@ public:
         uint8_t percent=0;
         bool later=false;                          // With Offered: a later build, which UPDATE takes.
         bool recording=false;                      // A recording is on: nothing begins.
+        bool restarts=false;                       // A handheld: each look is made in a start of its own.
+        bool apart=false;                          // This is that start: the page is all there is, and BACK leaves it.
         bool network=true;                         // This build can fetch. False: CHECK ONLINE says so and asks nothing.
         bool operator==(const View& o) const {
             return !std::strcmp(running,o.running) && card==o.card && online==o.online && now==o.now && why==o.why && from==o.from && percent==o.percent &&
-                   later==o.later && recording==o.recording && network==o.network;
+                   later==o.later && recording==o.recording && network==o.network &&
+                   restarts==o.restarts && apart==o.apart;
         }
     };
 
@@ -59,6 +66,7 @@ public:
     uint32_t wantsOnline() const {return onlineAsked_;}
     uint32_t wantsUpdate() const {return updateAsked_;}
     uint32_t wantsStop() const {return stopAsked_;}
+    uint32_t wantsBack() const {return backAsked_;}
     void view(const View& now) {if(now==view_)return;view_=now;moved_=true;rebuild();}
     const View& view() const {return view_;}
     // Work is in hand that a tap elsewhere must not cut across: the host holds the page meanwhile.
@@ -108,6 +116,7 @@ protected:
     void build() override {
         title("BOARD UPDATE");rowLines(skateboard::denseListRows);
         const Now now=view_.now;
+        if(view_.restarts){handheld();return;}
         small(row("THIS BOARD",view_.running[0]?view_.running:"UNKNOWN"),now==Now::OnTrial?"ON TRIAL: NOT KEPT YET":"THE BUILD THAT IS RUNNING");
         found(row("ON THE CARD",foundText(view_.card,cardText_,sizeof cardText_)),view_.card,"TWO FILES, IN THE TOP FOLDER");
         if(!view_.network)small(row("ONLINE","NOT IN THIS BUILD"),"BY CARD OR CABLE");
@@ -127,6 +136,8 @@ protected:
             if(action==Primary && view_.now!=Now::Restarting)++stopAsked_;
             return false;
         }
+        if(view_.restarts && !view_.apart && action==Primary)return false;
+        if(view_.apart && (action==Primary?!canUpdate():action==CheckCard && canUpdate())){++backAsked_;return false;}
         if(action==CheckCard && !view_.recording)++cardAsked_;
         else if(action==CheckOnline && !view_.recording && view_.network)++onlineAsked_;
         else if(action==Primary && canUpdate())++updateAsked_;
@@ -135,6 +146,33 @@ protected:
     bool ticked(uint32_t) override {const bool moved=moved_;moved_=false;return moved;}
 
 private:
+    // A handheld's screen is a third as wide: a build has a row to itself, and what it is of is said under it.
+    void handheld() {
+        const Now now=view_.now;
+        under(0,view_.running[0]?view_.running:"UNKNOWN","THIS HANDHELD",now==Now::OnTrial?"ON TRIAL":"RUNNING");
+        under(1,foundText(view_.card,cardText_,sizeof cardText_),"CARD",foundLine(view_.card,"TWO FILES, TOP FOLDER"));
+        under(2,foundText(view_.online,onlineText_,sizeof onlineText_),"ONLINE",foundLine(view_.online,"THE LATEST RELEASE"));
+        small(row(view_.apart || now==Now::OnTrial || now==Now::Kept?nowText():"RESTARTS TO LOOK"),view_.apart?"NOW: SCANNING IS OFF":"NOW");
+        if(view_.recording)small(row("STOP RECORDING FIRST"),"RECORDING");
+        if(inHand()) {
+            if(now!=Now::Restarting)primary("STOP",R::Bright,skateboard::Glyph::None);
+            return;
+        }
+        if(canUpdate()){buttons({"BACK TO LOOKOUT"});primary("UPDATE",R::Bright,skateboard::Glyph::None);return;}
+        buttons({"CHECK CARD","CHECK ONLINE"});
+        if(view_.apart)primary("BACK TO LOOKOUT",R::Bright,skateboard::Glyph::None);
+    }
+    void under(std::size_t i,const char* value,const char* of,const char* line) {
+        std::snprintf(lines_[i],sizeof lines_[i],"%s: %s",of,line);small(row(value),lines_[i]);
+    }
+    static const char* foundLine(const Found& f,const char* unasked) {
+        using manager::ota::Than;
+        if(f.checking || !f.looked)return unasked;
+        if(f.why==Why::UpToDate)return "THE BUILD THAT IS RUNNING";
+        if(f.why==Why::None)return f.than==Than::Later?"A LATER BUILD":f.than==Than::Earlier?"AN EARLIER BUILD":"SAME NUMBER, NOT NEWER";
+        return f.why==Why::NoImage?"NOTHING FOR A HANDHELD":f.why==Why::NoSlot?"BY CABLE ONCE FIRST":f.why==Why::NoNetwork?"WI-FI + KEYS, ON THE CARD":
+               f.why==Why::NotSigned || f.why==Why::NoKey?"NOT THIS BUILD'S KEY":"NOTHING IS WRITTEN";
+    }
     // A second line in the small text, as on NODE UPDATE's rows.
     static void small(skateboard::ListRow& r,const char* line) {r.subtitle=line;r.smallerSecondary=true;}
     static const char* foundText(const Found& f,char* held,std::size_t room) {
@@ -166,7 +204,8 @@ private:
     }
     View view_{};
     char cardText_[28]{},onlineText_[28]{};       // A stamp is longer than the page's shared texts hold.
-    uint32_t cardAsked_=0,onlineAsked_=0,updateAsked_=0,stopAsked_=0;
+    char lines_[3][48]{};
+    uint32_t cardAsked_=0,onlineAsked_=0,updateAsked_=0,stopAsked_=0,backAsked_=0;
     bool moved_=false;
 };
 }

@@ -127,7 +127,7 @@ A Bluetooth Classic device is also tried against the list below, by its address 
 - A dash camera on a general Wi-Fi chip whose network was renamed.
 - We-Vibe, Lelo, Svakom, Magic Motion and some of Kiiroo's toys name themselves in ordinary words, which would cry wolf.
 - Meta's general maker number: its headsets send it too.
-- Bluetooth Classic, without an [ESP32-S31-Zero node](ZERO_NODE.md) beside a 4.3" board: the C5's radio cannot hear it. The fuel-pump skimmers found by the Bluetana study (USENIX Security 2019) used it.
+- Bluetooth Classic, without an [ESP32-S31-Zero node](ZERO_NODE.md): the C5's radio cannot hear it. The fuel-pump skimmers found by the Bluetana study (USENIX Security 2019) used it.
 - With PASSIVE SCAN on, Lookout asks for no scan response, and newer Flock battery packs may put their sign there.
 - A device that changes its address is a new device: Lookout does not join the two.
 

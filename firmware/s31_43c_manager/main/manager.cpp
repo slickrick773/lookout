@@ -211,14 +211,32 @@ static void line() {
 struct Said {
     bool hello;uint8_t from[3],to[3];bool toAll;int8_t signal;
     nodelink::PositionNow now;nodelink::Status status;uint32_t at;   // When the radio heard it.
+    bool about;nodelink::HandheldNow self;                             // How a handheld itself is, and neither of the others.
 };
 static QueueHandle_t said;
 static std::atomic<uint32_t> framesIn{0},positions{0},bad{0},dropped{0},overheardIn{0},hellos{0};
+// What a handheld that is this board's node told from the air on another channel (told::handedOn): taken here once
+// each, shown by the loop. Null until the pages have the room for it.
+static std::atomic<lookout::told::Heard*> handsTold{nullptr};static portMUX_TYPE handsGuard=portMUX_INITIALIZER_UNLOCKED;
 // One of the link's frames, however it came: a handheld's Position or a node's Hello is passed on, the rest left.
 static void taken(const uint8_t* frame,size_t length,const uint8_t* to,int8_t signal) {
     nodelink::Header header;
-    if(!nodelink::read(frame,length,network,header) || (header.kind!=nodelink::Position && header.kind!=nodelink::Hello))return;
+    if(!nodelink::read(frame,length,network,header))return;
+    if(header.kind==nodelink::Alerts) {
+        if(lookout::told::Heard* heard=handsTold.load(std::memory_order_acquire)) {
+            portENTER_CRITICAL(&handsGuard);const bool whole=heard->take(frame,length,header.node,millis());portEXIT_CRITICAL(&handsGuard);
+            if(!whole)bad.fetch_add(1,std::memory_order_relaxed);
+        }
+        return;
+    }
+    if((header.kind!=nodelink::Position && header.kind!=nodelink::Hello && header.kind!=nodelink::Handheld))return;
     Said s{};
+    if(header.kind==nodelink::Handheld) {
+        s.about=true;std::memcpy(s.from,header.node,3);
+        if(!nodelink::readHandheld(frame,length,s.self))bad.fetch_add(1,std::memory_order_relaxed);
+        else if(xQueueSend(said,&s,0)!=pdTRUE)dropped.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
     s.hello=header.kind==nodelink::Hello;
     if(s.hello?!nodelink::readHello(frame,length,s.status):!nodelink::readPosition(frame,length,s.now)){bad.fetch_add(1,std::memory_order_relaxed);return;}
     std::memcpy(s.from,header.node,3);std::memcpy(s.to,to+3,3);s.signal=signal;s.at=millis();
@@ -793,6 +811,7 @@ static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink
     nodelink::Header h;
     if(!nodelink::read(frame,length,network,h))return;
     if((h.kind==nodelink::Hello || h.kind==nodelink::Looking) && (!byLink || !standingRead.load(std::memory_order_relaxed)))return;
+    if(h.kind==nodelink::Handheld)return;                      // How a handheld itself is: for its row (taken()).
     if(h.kind==nodelink::Position) {                           // A handheld close by is this board's node (src/hand_over.h): told so, and lent if it was asked for.
         if(!byLink || !standingRead.load(std::memory_order_relaxed))return;
         static lookout::handover::Word word;const uint32_t at=millis();
@@ -963,6 +982,15 @@ static void airFrame(const uint8_t* frame,size_t length,int8_t signal,uint8_t ch
     solo::airFrame(frame,length,signal,channel);
     ownclients::airFrame(frame,length,signal,channel);
 }
+// And for every data frame on it, whose sender is all that is looked at but by CAPTURE: a client is found by these
+// (FIND), since what it sends to manage its link is seldom.
+static void airData(const uint8_t* frame,size_t length,int8_t signal,uint8_t channel) {
+#ifdef S31_CAPTURE
+    capture::tap(frame,length,signal,channel);
+#endif
+    ownradio::frame(frame,length,signal);
+    ownclients::dataFrame(frame,length,signal,channel);
+}
 // Each pass's networks, before the list takes them.
 static void airNetworks(const lookout::NetworkTracker::Sighting* heard,std::size_t kept,uint32_t now) {
     static constexpr std::size_t most=lookout::manager::Feed::networksMost;
@@ -979,6 +1007,36 @@ static void airNetworks(const lookout::NetworkTracker::Sighting* heard,std::size
 // A Bluetooth Classic device a node's inquiry found, as the feed takes it: in the loop, as the passes are.
 static uint32_t classicHeard=0;
 static void airClassic(const skateboard::core::ClassicHeard& one) {++classicHeard;air.classic(one,millis());}
+static lookout::LookoutApp* app=nullptr;
+// Once a turn of the loop: what a handheld that is this board's node told from the air is listed and told here as this
+// board's own would be, with a line for the card, unless this board heard the same itself.
+static uint32_t handShown=0,handOwn=0;
+static void handsStep(uint32_t now) {
+    static bool tried=false;
+    if(!tried) {
+        tried=true;
+        if(void* memory=heap_caps_calloc(1,sizeof(lookout::told::Heard),MALLOC_CAP_SPIRAM))handsTold.store(new(memory) lookout::told::Heard(),std::memory_order_release);
+    }
+    lookout::told::Heard* heard=handsTold.load(std::memory_order_acquire);
+    if(!heard || !app)return;
+    // Lines the card has not had yet: with no card in, they wait for one, as this board's own do.
+    struct Lines {char text[8][208];uint8_t first,count;};
+    static auto* lines=static_cast<Lines*>(heap_caps_calloc(1,sizeof(Lines),MALLOC_CAP_SPIRAM));
+    lookout::told::Heard::One one;
+    for(int i=0;i<4;++i) {
+        portENTER_CRITICAL(&handsGuard);const bool any=heard->next(one);portEXIT_CRITICAL(&handsGuard);
+        if(!any)break;
+        if(!lookout::told::handedOn(one.alert) || !page.heard().hand(one.from,now))continue;
+        if(!app->managerTold(one.alert,one.list,one.toldMs)){++handOwn;continue;}
+        ++handShown;
+        char where[28]=",";const auto at=airPlace.now();
+        if(at.fixed)std::snprintf(where,sizeof where,"%.6f,%.6f",at.latitudeE6/1000000.0,at.longitudeE6/1000000.0);
+        if(lines && lines->count<8 && lookout::told::matchRow(lines->text[(lines->first+lines->count)%8],sizeof lines->text[0],one.toldMs,one.alert,app->toldLabel(one.alert,one.list),where,true))++lines->count;
+    }
+#ifdef S31_RECORD
+    while(lines && lines->count && rec::offerAir(lines->text[lines->first])){lines->first=static_cast<uint8_t>((lines->first+1)%8);--lines->count;++airLines;}
+#endif
+}
 // Once a turn of the loop: each time something was told from the air, a row for the card, once.
 static void airStep() {
     static uint32_t saidAt=0;                                  // Counts only: devices handed over, sightings of one like a skimmer's, times told.
@@ -995,7 +1053,7 @@ static void airStep() {
     });
 #endif
 }
-static lookout::manager::Feed* feed=nullptr;static lookout::LookoutApp* app=nullptr;
+static lookout::manager::Feed* feed=nullptr;
 // Which nodes this board has had, and whether their scans move (src/manager_roster.h): shown the dealing's list
 // each second, in this task only. Without the memory for it nothing is ever missing, as it was.
 static lookout::manager::Roster* roster=nullptr;
@@ -1158,7 +1216,12 @@ static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs
     S31_MEMSTEP("page_app");
     if(!feed || !app || !app->valid())return false;
     app->files().enableFolders();                              // FILES as the handheld's: the Lookout folder, a folder for each drive.
-    app->driveSends(false);                                    // Nothing here sends a drive: its finished page offers no SEND.
+    app->managerBoard();                                       // No ROTATION, SHARE POSITION or Chameleon here, and RESTORE leaves NODES on.
+#if defined(S31_SENDS) && defined(S31_MANAGE) && defined(S31_RECORD)
+    app->driveSends(true,true);                                // A finished drive's page has SEND, as its folder in FILES has (manager_upload_run.h).
+#else
+    app->driveSends(false);                                    // Nothing in this build sends a drive.
+#endif
     radar::start(*app);                                        // RADAR's room and its readings (manager_radar_run.h).
 #ifdef S31_MANAGE
     if(busy::at)app->channelSource(busy::of,nullptr);          // CHANNELS' FRAMES/S, from what the nodes say of each channel (manager_busy_run.h).
@@ -1281,6 +1344,7 @@ static void step(uint32_t now,bool carded,unsigned nodesLive,bool recording,uint
     alertrun::mineStep(app->alerts().mine(),now);
     airPlace.set(lookout::manager::alerts::placeOf(page.heard(),now));
     airStep();
+    handsStep(now);
     toldStep(now);
     // REC, START and STOP here ask the handheld followed to record or to stop (src/manager_drive.h), and the
     // page then shows what that handheld says it is doing.
@@ -1440,9 +1504,9 @@ static void line() {
                     (unsigned long)s.wifiPasses,(unsigned long)s.blePasses,(unsigned long)c.passes,s.wifiFailed,s.bleFailed,s.wifiNone,static_cast<unsigned>(judged),
                     (unsigned long)swept.wifi,(unsigned long)swept.bluetooth);
     }
-    std::printf("S31AIR,listening=%d,frames=%lu,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,card_lines=%lu,log_dropped=%lu\n",airListening,
+    std::printf("S31AIR,listening=%d,frames=%lu,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,card_lines=%lu,log_dropped=%lu,from_hands=%lu,own_too=%lu\n",airListening,
                 (unsigned long)airFrames.load(),(unsigned long)air.pwnBeacons(),(unsigned long)air.floods(),(unsigned long)air.twinsSeen(),(unsigned long)air.twinsHeld(),
-                (unsigned long)air.twinsDropped(),(unsigned long)air.thrownOff(),(unsigned long)airLines,(unsigned long)air.logDropped());
+                (unsigned long)air.twinsDropped(),(unsigned long)air.thrownOff(),(unsigned long)airLines,(unsigned long)air.logDropped(),(unsigned long)handShown,(unsigned long)handOwn);
     std::printf("S31WIFIDEV,frames=%lu,probes=%lu,probes_again=%lu,probes_no_room=%lu,clients=%lu,clients_again=%lu,clients_no_room=%lu,own_bluetooth=%lu\n",
                 (unsigned long)c.deviceFrames,(unsigned long)c.probes,(unsigned long)c.probesAgain,(unsigned long)c.probesNoRoom,
                 (unsigned long)c.clients,(unsigned long)c.clientsAgain,(unsigned long)c.clientsNoRoom,(unsigned long)c.own);
@@ -2270,7 +2334,7 @@ extern "C" void app_main() {
     paired::begin(*pages::app);
 #endif
     pages::airListening=skateboard::platform::esp32s31::NodeRadio::management(pages::airFrame);   // Once the pages are there to tell it.
-    if(pages::airListening)ownclients::start();
+    if(pages::airListening)ownclients::start(pages::airData);
     S31_MEMSTEP("air");
 #ifdef S31_BURST
     burstrun::start(linked,*pages::app);
@@ -2326,6 +2390,7 @@ extern "C" void app_main() {
 #endif
         Said s;
         while(said && xQueueReceive(said,&s,0)==pdTRUE) {
+            if(s.about){page.about(s.from,s.self);continue;}
             if(s.hello)page.hello(s.from,s.to,s.toAll,s.status,s.signal,millis());else page.take(s.from,s.now,millis(),s.signal);
 #ifdef S31_PAGES
             if(!s.hello)pages::way.changed();

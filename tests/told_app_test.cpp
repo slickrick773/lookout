@@ -257,5 +257,28 @@ int main() {
         odd=a;odd.number=12;odd.entry=99;odd.address[5]=2;assert(hand->took(odd,0,700) && hand->notices(told::unnamedWord)==1);
         delete hand;
     }
+    {   // The other way: a handheld that is a node tells the manager what only its own radio heard, and the manager lists it as a handheld's.
+        auto* hand=new Board(list,true);auto* manager=new Board(list,true);manager->app->managerBoard();
+        uint8_t frame[36];beacon(frame,lookout::airalert::pwnagotchiSender);
+        hand->air.frame(frame,36,-51,11,1000);hand->app->tick(1000);assert(hand->saidOn.size()==1 && told::handedOn(hand->saidOn[0]));
+        told::Teller teller{70};teller.tell(hand->saidOn[0],1000);
+        uint8_t out[nl::maxFrame];const uint8_t end[3]{1,2,3};told::Heard taken;
+        std::size_t size=teller.step(out,sizeof out,0,end,0,1000);assert(size);teller.notSent();assert(teller.unfinished()==1);   // Not acknowledged: said again.
+        unsigned frames=0;
+        for(uint32_t ms=2000;ms<20000;ms+=1000)if((size=teller.step(out,sizeof out,0,end,0,ms))){++frames;assert(taken.take(out,size,end,ms));teller.arrived();}
+        assert(frames==3 && !teller.unfinished() && taken.taken()==1);                       // Acknowledged: twice more, and done.
+        told::Heard::One one;assert(taken.next(one));manager->know(told::keySpace|one.alert.number);
+        assert(manager->took(one.alert,one.list,one.toldMs) && manager->notices("PWNAGOTCHI","MED ALERT")==1 && manager->saidOn.empty());   // Told, and not said on: no echo.
+        manager->tick(21000);const A::LiveAlert* row=nullptr;
+        assert(manager->rows(lookout::airalert::pwnagotchiSender,&row)==1 && row->relayed && row->channel==11);
+        manager->app->perform(lookout::LookoutApp::BarAlerts);
+        assert(std::strstr(manager->app->alerts().listModel().rows[0].subtitle,"HAND WIFI") && !std::strstr(manager->app->alerts().listModel().rows[0].subtitle,"MGR"));
+        char line[208];assert(told::matchRow(line,sizeof line,2000,one.alert,"PWNAGOTCHI",nullptr,true) && std::strstr(line,"2000,HAND WIFI,PWNAGOTCHI,WARN,DE:AD:BE:EF:DE:AD,,11,-51,,"));
+        // A twin and a match of the list are the manager's to find: not handed on.
+        Findings::Event e{};e.label=lookout::airalert::twinWord;e.evidence=1;assert(!told::handedOn(told::fromAir(e)));
+        e.label=lookout::airalert::floodWord;e.evidence=2;assert(told::handedOn(told::fromAir(e)));
+        nl::Alert listed;listed.entry=told::DeauthFlood;assert(!told::handedOn(listed));
+        delete hand;delete manager;
+    }
     std::printf("told alerts on the pages: one banner and one row for what the manager told, its own hearing not told twice either way, another list, TELL ME, a family off, the air's three\n");
 }

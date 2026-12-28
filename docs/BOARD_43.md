@@ -39,7 +39,7 @@ It takes a few minutes. The page saves the board's first 64 KB to your downloads
 ## Set it up
 
 1. Card in, power on.
-2. On the board: **NODES** is already on when it is new (SETTINGS, NODES + PHONE). Nodes with no board yet join as they call in, up to 24 of them.
+2. On the board: **NODES** is already on when it is new (SETTINGS, NODES + PHONE). Nodes with no board yet join as they call in, up to 32 of them.
 3. On the handheld: **SHARE POSITION** on, TAKE ALL off. It then works as one of the board's nodes: it hands over the networks, Wi-Fi devices and
    Bluetooth devices it hears, and is counted on the board's NODES page. Your other nodes go to the board.
 4. If the handheld runs your nodes now and you want the board to: **TAKE ALL** on the board. Leave it off on the handheld.
@@ -62,13 +62,14 @@ half a minute, the handheld runs the nodes again.
   after. The phone link pauses while the page is open.
 - **FIND.** 2.4 GHz with the board's own radio, 5 GHz through a borrowed node. Signal only: no bearing.
 - **RADAR.** How near, not which way.
-- **CAPTURE.** Management frames on channel 1 only.
+- **CAPTURE.** What is on channel 1 only, where the board and its nodes meet. Management and data frames, as on the handheld.
 - **Air alerts.** An evil twin is told from what the nodes hear, on any channel. A Pwnagotchi and a deauth flood are heard on
-  channel 1 only: the handheld sweeps, so trust it for those.
+  channel 1 by the board itself; with a handheld as its node, what the handheld hears of them on other channels is told here too, its row
+  saying HAND.
 - **CHARGE MODE.** Hold BOOT for three seconds, then let go. The board restarts to a battery page alone, radios off, and the screen goes
   dark after fifteen seconds; a tap lights it. BACK TO LOOKOUT, or a press of BOOT, brings Lookout back. Stop a recording first. The board
   charges in ordinary use too.
-- **ROTATION** in SETTINGS does nothing here. The screen is always wide.
+- **ROTATION**, **SHARE POSITION** and the **Chameleon Ultra** are the handheld's alone and not offered here. The screen is always wide.
 
 Everything else is the handheld's own pages.
 

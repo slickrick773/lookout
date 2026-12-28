@@ -138,9 +138,49 @@ int main() {
          assert(value("ON THE CARD")==text);if(whole.width==800)painted();}
     }
 
+    // ---- A handheld's: each look is a start of its own. A build has a row to itself, and every word fits both ways up.
+    for(Size whole:{Size{480,320},Size{320,480}}) {
+        const Size size=navBarContent(whole);
+        Input input;A app(input,size);app.hosted(true);assert(app.valid() && app.check());app.open();
+        const auto painted=[&]{Labels l;app.paint(l,size,app.theme());assert(l.cut==0);return l;};
+        const auto row=[&](std::size_t i){return std::string(app.listModel().rows[i].label);};
+        const auto under=[&](std::size_t i){return std::string(app.listModel().rows[i].subtitle);};
+        A::View view;view.restarts=true;std::snprintf(view.running,sizeof view.running,"0.5.0-02B441D");app.view(view);
+        assert(row(0)=="0.5.0-02B441D" && under(0)=="THIS HANDHELD: RUNNING" && row(1)=="NOT LOOKED AT" && row(3)=="RESTARTS TO LOOK");
+        {const Labels l=painted();assert(l.has("CHECK CARD") && l.has("CHECK ONLINE") && !l.has("UPDATE") && !l.has("BACK TO LOOKOUT"));}
+        // In Lookout: the two looks are asked for, and nothing else is.
+        app.perform(SectionApp::Primary);assert(!app.wantsUpdate() && !app.wantsBack() && !app.wantsStop());
+        app.perform(A::CheckCard);app.perform(A::CheckOnline);assert(app.wantsCard()==1 && app.wantsOnline()==1);
+        view.recording=true;app.view(view);app.perform(A::CheckCard);assert(app.wantsCard()==1);painted();view.recording=false;
+        // In the start of its own: looking, and only STOP.
+        view.apart=true;view.now=A::Now::Checking;view.card.checking=true;app.view(view);
+        {const Labels l=painted();assert(l.has("STOP") && !l.has("CHECK CARD") && !l.has("BACK TO LOOKOUT"));}
+        app.perform(SectionApp::Primary);assert(app.wantsStop()==1 && !app.wantsBack());
+        // Nothing there: look again, or back.
+        view.now=A::Now::Refused;view.why=ota::Why::NoImage;view.card=bad(ota::Why::NoImage);app.view(view);
+        assert(row(1)=="NONE" && under(1)=="CARD: NOTHING FOR A HANDHELD" && row(3)=="NONE" && under(3)=="NOW: SCANNING IS OFF");
+        {const Labels l=painted();assert(l.has("BACK TO LOOKOUT") && l.has("CHECK ONLINE") && !l.has("UPDATE"));}
+        app.perform(A::CheckOnline);assert(app.wantsOnline()==2);
+        app.perform(SectionApp::Primary);assert(app.wantsBack()==1 && !app.wantsUpdate());
+        // A later build: UPDATE takes it, and the other button goes back without it.
+        view.now=A::Now::Offered;view.later=true;view.card=good("0.6.0-0A1B2C3",ota::Than::Later);app.view(view);
+        assert(row(1)=="0.6.0-0A1B2C3" && under(1)=="CARD: A LATER BUILD" && row(3)=="READY TO UPDATE");
+        {const Labels l=painted();assert(l.has("UPDATE") && l.has("BACK TO LOOKOUT") && !l.has("CHECK CARD"));}
+        app.perform(A::CheckCard);assert(app.wantsBack()==2 && app.wantsCard()==1);
+        app.perform(SectionApp::Primary);assert(app.wantsUpdate()==1 && app.wantsBack()==2);
+        view.now=A::Now::Fetching;view.percent=45;app.view(view);assert(row(3)=="FETCHING 45 %");painted();
+        view.now=A::Now::Restarting;app.view(view);{const Labels l=painted();assert(!l.has("STOP") && !l.has("BACK TO LOOKOUT"));}
+        // Every reason there is, and the longest stamp there can be.
+        for(unsigned w=0;w<=static_cast<unsigned>(ota::Why::NotFetched);++w)for(const bool apart:{false,true}) {
+            view=A::View{};view.restarts=true;view.apart=apart;view.now=A::Now::Refused;view.why=static_cast<ota::Why>(w);view.card=bad(view.why);view.online=bad(view.why);
+            std::snprintf(view.running,sizeof view.running,"65535.65535.65535-FFFFFFF");app.view(view);painted();
+        }
+        view=A::View{};view.restarts=true;view.now=A::Now::OnTrial;app.view(view);assert(row(3)=="ON TRIAL" && under(0)=="THIS HANDHELD: ON TRIAL");painted();
+        view.now=A::Now::Kept;app.view(view);assert(row(3)=="KEPT");
+    }
     // ---- Inside the application.
     for(Size whole:{Size{800,480},Size{480,320}}) {
-        // A handheld: no page is given. SETTINGS has no row for it, its action does nothing, and nothing shows it.
+        // A host that gives no page. SETTINGS has no row for it, its action does nothing, and nothing shows it.
         {
             Input input;K app(input,whole,{});assert(app.valid());
             app.perform(K::OpenMenu);app.perform(K::MenuBase+1);assert(app.child()==K::Settings);

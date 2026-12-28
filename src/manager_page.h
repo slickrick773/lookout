@@ -52,6 +52,13 @@ public:
         gapNext_=false;++places_;
         return true;
     }
+    // How a handheld itself is, by its Handheld frame: kept beside whichever it is, followed or not, until it says again.
+    void about(const uint8_t from[3],const link::HandheldNow& said) {
+        About* at=nullptr;
+        for(auto& one:about_)if(one.used && !std::memcmp(one.from,from,3))at=&one;
+        if(!at){at=&about_[aboutNext_];aboutNext_=(aboutNext_+1)%(mostOthers+1);}
+        at->used=true;std::memcpy(at->from,from,3);at->said=said;
+    }
     void clearTrail() {route_.clear();route_.spacing=spacingMetres;gapNext_=false;places_=0;}
     void clear() {clearTrail();any_=false;heard_=missed_=others_=0;at_=0;last_={};std::memset(from_,0,3);}
     bool any() const {return any_;}
@@ -63,6 +70,13 @@ public:
     uint32_t sinceMs(uint32_t nowMs) const {return any_?nowMs-at_:0;}
     const uint8_t* from() const {return from_;}        // The end of the address of the handheld followed.
     int8_t signal() const {return signal_;}            // What its last frame came at.
+    // Whether this address is a handheld heard lately, the one followed or another: who may tell this board an alert.
+    // Another board that manages says its own alerts to everyone, and is no handheld: it never says where it is.
+    bool hand(const uint8_t from[3],uint32_t nowMs) const {
+        if(any_ && !std::memcmp(from,from_,3) && nowMs-at_<otherForgetMs)return true;
+        for(std::size_t i=0;i<otherCount_;++i)if(!std::memcmp(from,other_[i].from,3) && nowMs-other_[i].at<otherForgetMs)return true;
+        return false;
+    }
     // Every handheld heard within `otherFreshMs`, the one followed first, as rows for the NODES page
     // (node_diagnostics.h). How many were written.
     std::size_t hands(NodeDiagnostics* out,std::size_t room,uint32_t nowMs) const {
@@ -73,6 +87,10 @@ public:
             std::memcpy(d.id,from,3);d.ageMs=sinceHeard(nowMs,at);d.signal=signal;d.handheld=true;
             d.handFix=p.marks&link::HasFix;d.handRecording=p.marks&link::Recording;d.handSatellites=p.satellites;d.handNodes=p.nodes;
             d.handNetworks=p.networks;d.handBluetooth=p.bluetooth;d.handAlerts=p.alerts;
+            for(const auto& one:about_)if(one.used && !std::memcmp(one.from,from,3)) {
+                d.handSaid=true;std::memcpy(d.handVersion,one.said.version,3);d.uptimeSeconds=one.said.upSeconds;d.sweeps=one.said.sweeps;d.retries=one.said.retries;
+                d.chipSaid=one.said.chip.marks&link::HasTemperature;d.chipCelsius=one.said.chip.celsius;
+            }
         };
         if(any_)row(from_,last_,at_,signal_);
         for(std::size_t i=0;i<otherCount_;++i)row(other_[i].from,other_[i].last,other_[i].at,other_[i].signal);
@@ -118,6 +136,8 @@ private:
         for(std::size_t i=0;i<otherCount_;++i)if(std::memcmp(other_[i].from,from,3))other_[kept++]=other_[i];
         otherCount_=kept;
     }
+    struct About {bool used=false;uint8_t from[3]{};link::HandheldNow said{};};
+    About about_[mostOthers+1]{};std::size_t aboutNext_=0;     // The one followed and the others; the oldest place is given up first.
     Other other_[mostOthers]{};std::size_t otherCount_=0;uint32_t othersOver_=0;
     drives::Route route_;
     link::PositionNow last_{};
@@ -188,6 +208,7 @@ public:
     bool following() const {return following_;}
     bool mapped() const {return map_.mapped();}
     const MapTrail& map() const {return map_;}
+    void about(const uint8_t from[3],const link::HandheldNow& said) {heard_.about(from,said);}
     const Heard& heard() const {return heard_;}
     const Fleet& fleet() const {return fleet_;}
     const TrackPage& track() const {return track_;}

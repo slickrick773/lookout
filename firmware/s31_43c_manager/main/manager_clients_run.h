@@ -20,13 +20,14 @@ static void take(bool data,const uint8_t* frame,size_t length,int8_t signal,uint
 // In the radio's task, for every management frame, and for every data frame.
 static void airFrame(const uint8_t* frame,size_t length,int8_t signal,uint8_t channel) {if(length && (frame[0]&0xFC)==0x40)take(false,frame,length,signal,channel);}
 static void dataFrame(const uint8_t* frame,size_t length,int8_t signal,uint8_t channel) {dataFrames.fetch_add(1,std::memory_order_relaxed);take(true,frame,length,signal,channel);}
-static void start() {
+// `every`: given each data frame, and it hands them to dataFrame() here among others. Asked for whether or not the lists have their room.
+static void start(skateboard::platform::esp32s31::NodeRadio::Management every) {
     void* memory=heap_caps_aligned_alloc(8,sizeof(Heard),MALLOC_CAP_SPIRAM);uint8_t mac[6]{};
     if(memory && esp_read_mac(mac,ESP_MAC_WIFI_STA)==ESP_OK) {
         skateboard::core::probeKnown()=lookout::flockProbe;     // A Flock camera's way of asking, as on the handheld and the nodes.
         std::memcpy(self,mac+3,3);heard=new(memory) Heard;
-        dataToo=skateboard::platform::esp32s31::NodeRadio::data(dataFrame);
     } else heap_caps_free(memory);
+    dataToo=skateboard::platform::esp32s31::NodeRadio::data(every);
     std::printf("S31CLIENTS,start,room=%d,data=%d\n",heard!=nullptr,dataToo);
 }
 // In the loop's task: what was heard since the last turn, as the frames a node would hand over.

@@ -12,9 +12,8 @@
 // on the meeting channel costs nothing: the radio stays.
 //
 // WHERE IT DIFFERS FROM THE HANDHELD. This chip has 2.4 GHz alone: a target heard on 5 GHz is not followed, and
-// the page says so (LookoutApp::findNo5Ghz). And the kit's radio gives this board management frames only, where
-// the handheld's listener gives data frames too: a network is found by its beacons as on the handheld, about
-// ten a second, but a client only by what it sends to manage its link, which is seldom. The radio never leaves
+// the page says so (LookoutApp::findNo5Ghz). A network is found by its beacons, about ten a second, and a client
+// by every frame it sends, its data too, as on the handheld. The radio never leaves
 // while nodes are fetching an image over it.
 //
 // The cable gets counts only: how often and how long the radio was away, never a channel, a name or an address.
@@ -53,7 +52,7 @@ static uint8_t listenAsked=0,listeningOn=0;static bool listenRefused=false;
 static lookout::manager::burst::Guest burstGuest;static lookout::manager::burst::Share burstShare;
 #endif
 
-// In the radio's task, for every management frame on the channel the radio is on. Quick, and nothing that waits.
+// In the radio's task, for every management and data frame on the channel the radio is on. Quick, and nothing that waits.
 static void frame(const uint8_t* heard,size_t length,int8_t signal) {
     if(!finding.load(std::memory_order_relaxed))return;
     const uint32_t at=millis();

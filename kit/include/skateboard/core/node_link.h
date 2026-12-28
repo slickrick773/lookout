@@ -56,6 +56,9 @@
 //           anyone in range who knows this form reads where the sender is, so a product sends
 //           it only where its owner has chosen to.
 //
+//   Handheld  the same, now and then beside its Position: how the handheld itself is. Its firmware's number, how
+//           warm its chip is, how long it has been up, and how its sweeps and its sends go.
+//
 //   Alerts  a board that manages nodes to whoever listens, addressed to no one: what it has just told its
 //           holder of, a few at a time, each with a number of its own so that one heard twice is told once.
 //           For a handheld riding beside it whose nodes hand what they hear to that board and not to it.
@@ -118,8 +121,8 @@ namespace skateboard::core::nodelink {
 constexpr uint8_t version = 2;            // 2: a Hello also says why and how often the node has started.
 constexpr std::size_t maxFrame = 250, headerSize = 8;
 constexpr uint8_t reportChannel = 1;       // Where a node and its handheld meet. The handheld stays here.
-enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22, Classic = 23 };
-constexpr uint8_t lastKind = Classic;        // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
+enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22, Classic = 23, Handheld = 24 };
+constexpr uint8_t lastKind = Handheld;        // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
 
 struct Header {
     uint8_t kind = 0, network = 0;
@@ -874,6 +877,32 @@ inline bool readChip(const uint8_t* frame, std::size_t length, ChipNow& out) {
     if (!frame || length < chipSize || length > maxFrame || frame[3] != Chip) return false;
     out.marks = frame[headerSize];
     out.celsius = out.marks & HasTemperature ? static_cast<int8_t>(frame[headerSize + 1]) : int8_t(0);
+    return true;
+}
+
+// --- Handheld: how the handheld itself is, beside its Position: its firmware, how warm its chip is and how its
+// work goes, in seventeen bytes. A longer one is read as far as this, so more can be said later. To whoever
+// listens, as Position; a board from before this kind refuses it and carries on.
+struct HandheldNow {
+    uint8_t version[3]{};                  // Its firmware's number, as 0.5.1.
+    ChipNow chip{};
+    uint32_t upSeconds = 0, sweeps = 0;    // Since it started: seconds, and Wi-Fi sweeps finished.
+    uint32_t retries = 0;                  // Frames it had to send again to hand over what it heard.
+};
+constexpr std::size_t handheldSize = headerSize + 17;
+inline std::size_t writeHandheld(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const HandheldNow& h) {
+    if (!out || room < handheldSize) return 0;
+    detail::header(out, Handheld, network, node);
+    uint8_t* b = out + headerSize;
+    std::memcpy(b, h.version, 3); b[3] = h.chip.marks; b[4] = h.chip.marks & HasTemperature ? static_cast<uint8_t>(h.chip.celsius) : 0;
+    detail::put32(b + 5, h.upSeconds); detail::put32(b + 9, h.sweeps); detail::put32(b + 13, h.retries);
+    return handheldSize;
+}
+inline bool readHandheld(const uint8_t* frame, std::size_t length, HandheldNow& out) {
+    if (!frame || length < handheldSize || length > maxFrame || frame[3] != Handheld) return false;
+    const uint8_t* b = frame + headerSize;
+    std::memcpy(out.version, b, 3); out.chip.marks = b[3]; out.chip.celsius = b[3] & HasTemperature ? static_cast<int8_t>(b[4]) : int8_t(0);
+    out.upSeconds = detail::get32(b + 5); out.sweeps = detail::get32(b + 9); out.retries = detail::get32(b + 13);
     return true;
 }
 

@@ -13,7 +13,7 @@ namespace skateboard {
 // dragging sideways; `offset` is how far it has been dragged, in pixels. The product supplies
 // identities, text and actions; both paint and input use the same layout.
 // `cells` are a row's figures for the table (FleetColumn), after its name.
-struct FleetRow {char name[20]{},state[36]{};Role role=Role::Muted;Action action=0;char cells[8][8]{};};
+struct FleetRow {char name[20]{},state[36]{};Role role=Role::Muted;Action action=0;char cells[9][8]{};};
 // The table: with columns given, the roster is one row to a node under a strip of the page's switches, scrolled
 // up and down, and the bridges are a page of their own (`bridges`). Without, it is the grid of tiles beside them.
 struct FleetControl {const char* caption="";const char* value="";Action action=0;bool on=false;};
@@ -31,6 +31,7 @@ struct FleetModel {
     const FleetControl* controls=nullptr;size_t controlCount=0;
     const FleetColumn* columns=nullptr;size_t columnCount=0;   // The first is the row's name; the rest its cells in order.
     bool bridges=false;
+    int across=0;                                              // How far a table wider than the page is dragged sideways, in pixels: every column but the first moves.
     const char* empty="";                                      // Said in the table's place while it has no row.
 };
 
@@ -87,9 +88,15 @@ public:
         return out;
     }
     Rect rosterViewport(Size s) const {
-        if(table()){const Rect b=body(s);const int top=stripHeight(s)+4+headingHeight(s);return {b.x,b.y+top,b.w,std::max(0,b.h-top)};}
+        if(table()){const Rect b=body(s);const int top=stripHeight(s)+4+headingHeight(s);return {b.x,b.y+top,b.w,std::max(0,b.h-top-(acrossLimit(s)?acrossRail:0))};}
         const Rect a=listArea(s);return {a.x,a.y+rosterStart(s),a.w,rows(s)*tileHeight(s)};
     }
+    // How far the table goes sideways: nothing where the page holds every column. Its text's size is the last one it was
+    // drawn at, since a page's hits are asked for without its theme.
+    static constexpr int acrossRail=5;
+    static int tableGap(Size s){return largePage(s)?10:6;}
+    int tableNeed(Size s) const {int sum=0;for(size_t i=0;i<m_.columnCount;++i)sum+=int(m_.columns[i].chars)*6*drawnScale_+tableGap(s);return sum;}
+    int acrossLimit(Size s) const {return table() && !m_.bridges && !m_.detail?std::max(0,tableNeed(s)-(body(s).w-6)):0;}
     int rosterLimit(Size s) const {
         if(table())return std::max(0,int(m_.count)*rowHeight(s)-rosterViewport(s).h);
         return (pages(s)-1)*listArea(s).w;
@@ -104,10 +111,10 @@ public:
         const Rect a=listArea(s);
         return {a.x,a.y+a.h+4,a.w,buttonHeight};
     }
-    void paint(Painter& p,Size s,const Theme& t) const override {render(&p,nullptr,s,t);}
+    void paint(Painter& p,Size s,const Theme& t) const override {drawnScale_=t.textScale;render(&p,nullptr,s,t);}
     HitList hits(Size s) const override {HitList h;render(nullptr,&h,s,slick);return h;}
 private:
-    const FleetModel& m_;const ConnectionsModel& controls_;
+    const FleetModel& m_;const ConnectionsModel& controls_;mutable int drawnScale_=2;
     static Rect body(Size s){const int top=chrome(s).header.h+4;return {4,top,s.width-8,s.height-top-4};}
     Rect listArea(Size s) const {
         auto r=body(s);
@@ -249,16 +256,19 @@ private:
                 if(narrow && i==2)x=b.x+b.w-w+2;
                 control({x,b.y+52+(narrow && i==2?buttonHeight+2:0),w-2,buttonHeight},phone.options[i].label,phone.options[i].action,phone.selected==size_t(i));x+=w;
             }
-            const Rect link{b.x,b.y+(narrow?132:106),b.w,48};
-            if(p){p->fill(link,t.panel);p->outline(link,t.border);}
-            label({link.x+5,link.y,link.w-10,25},controls_.accessoryLabel,t.text);
-            label({link.x+5,link.y+25,link.w-10,22},m_.accessoryState,t.muted);
-            if(hits)hits->add(link,controls_.accessory,true);
+            if(controls_.accessory) {                               // A board with none to join has no place for one.
+                const Rect link{b.x,b.y+(narrow?132:106),b.w,48};
+                if(p){p->fill(link,t.panel);p->outline(link,t.border);}
+                label({link.x+5,link.y,link.w-10,25},controls_.accessoryLabel,t.text);
+                label({link.x+5,link.y+25,link.w-10,22},m_.accessoryState,t.muted);
+                if(hits)hits->add(link,controls_.accessory,true);
+            }
             if(controls_.accept && !m_.bridges)control(acceptBounds(s),controls_.acceptLabel,controls_.accept);
         }
     }
     // The table: the page's switches in one strip, each its caption over what it is set to; the columns'
-    // headings; then a row to a node, as many columns as the width holds, the rightmost left out first.
+    // headings; then a row to a node. Where the width does not hold every column the first stays and the rest are
+    // dragged sideways under it, with a rail along the foot that says where they are.
     void renderTable(Painter* p,HitList* hits,Size s,const Theme& t) const {
         const bool large=largePage(s);
         const int small=large?2:1;
@@ -277,35 +287,47 @@ private:
             if(hits && c.action)hits->add(r,c.action,true);
         }
         const Rect view=rosterViewport(s);
-        const int wide=6*t.textScale,gap=large?10:6;
-        // Which columns the width holds.
-        size_t shown=0;int used=0;
-        while(shown<m_.columnCount && used+int(m_.columns[shown].chars)*wide+gap<=view.w){used+=int(m_.columns[shown].chars)*wide+gap;++shown;}
-        const int spare=shown?(view.w-used)/int(shown):0;       // Shared out, so the table fills its room.
+        const int wide=6*t.textScale,gap=tableGap(s);
+        const size_t shown=m_.columnCount;const int used=tableNeed(s),sideways=acrossLimit(s),across=std::clamp(m_.across,0,sideways);
+        // Shared out, so the table fills its room: what the rail beside a long roster leaves, or the last column would lose
+        // the rail's width and draw its longest figures a size smaller than the rest.
+        const int limit=m_.count?rosterLimit(s):0,room=view.w-(limit?6:0);
+        const int spare=shown?std::max(0,room-used)/int(shown):0;
+        const int first=int(m_.columns[0].chars)*wide+gap+spare;   // The first column stays where it is.
+        std::optional<ClippedPainter> heads;
         if(p) {
+            heads.emplace(*p,Rect{view.x+first,view.y-headingHeight(s),room-first,headingHeight(s)});
             int x=view.x;
             for(size_t j=0;j<shown;++j) {
                 const int w=int(m_.columns[j].chars)*wide+gap+spare;
-                p->label({x+gap/2,view.y-headingHeight(s),w-gap,headingHeight(s)-1},m_.columns[j].heading,t.muted,m_.columns[j].right?Align::Right:Align::Left,small);
+                Painter& on=j?static_cast<Painter&>(*heads):*p;
+                on.label({x+gap/2-(j?across:0),view.y-headingHeight(s),w-gap,headingHeight(s)-1},m_.columns[j].heading,t.muted,m_.columns[j].right?Align::Right:Align::Left,small);
                 x+=w;
             }
         }
         if(!m_.count){if(p)p->label({view.x,view.y,view.w,std::min(view.h,44)},m_.empty,t.muted,Align::Left,std::max(1,fitScale({0,0,view.w,44},m_.empty,t.textScale)));return;}
-        const int limit=rosterLimit(s),scroll=std::clamp(int(m_.offset),0,limit),each=rowHeight(s),width=view.w-(limit?6:0);
+        const int scroll=std::clamp(int(m_.offset),0,limit),each=rowHeight(s),width=room;
         std::optional<ClippedPainter> clipped;
-        if(p)clipped.emplace(*p,view);
+        std::optional<ClippedPainter> moving;                  // The columns that go sideways, kept off the first.
+        if(p){clipped.emplace(*p,view);moving.emplace(*p,Rect{view.x+first,view.y,room-first,view.h});}
         for(size_t i=0;i<m_.count;++i) {
             const Rect r{view.x,view.y+int(i)*each-scroll,width,each-2};
             if(r.y+r.h<=view.y || r.y>=view.y+view.h)continue;
             const auto& item=m_.nodes[i];
             if(clipped) {
                 clipped->fill(r,t.panel);
-                int x=r.x;
+                int x=r.x,wordEnd=-1;                    // Where the word before ends, when that column starts at its left.
                 for(size_t j=0;j<shown;++j) {
                     const int w=int(m_.columns[j].chars)*wide+gap+spare;
                     const char* text=j?item.cells[j-1]:item.name;
                     // The second column says what the row is, in its role's colour; the rest are figures.
-                    clipped->label({x+gap/2,r.y,std::min(w-gap,width-(x-r.x)-gap/2),r.h},text,j==1?color(t,item.role):t.text,m_.columns[j].right?Align::Right:Align::Left,t.textScale);
+                    Rect box{x+gap/2,r.y,w-gap,r.h};
+                    // A figure too long for its column takes what a short word before it leaves, and keeps its size.
+                    const int need=int(std::strlen(text))*wide,end=box.x+box.w;
+                    if(m_.columns[j].right && need>box.w && wordEnd>=0){box.x=std::min(box.x,std::max(wordEnd+gap-2,end-need));box.w=end-box.x;}
+                    wordEnd=m_.columns[j].right?-1:x+gap/2+std::min(need,w-gap);
+                    if(j)box.x-=across;
+                    (j?*moving:*clipped).label(box,text,j==1?color(t,item.role):t.text,m_.columns[j].right?Align::Right:Align::Left,t.textScale);
                     x+=w;
                 }
             }
@@ -315,6 +337,11 @@ private:
             const int thumb=std::max(12,view.h*view.h/(int(m_.count)*each));
             const Rect rail{view.x+view.w-3,view.y,3,view.h};
             p->fill(rail,t.panel);p->fill({rail.x,rail.y+scroll*(view.h-thumb)/limit,rail.w,thumb},t.accentHigh);
+        }
+        if(p && sideways) {                                     // From the first column's end, which is where the moving ones begin.
+            const Rect rail{view.x+first,view.y+view.h+1,room-first,3};
+            const int thumb=std::max(12,rail.w*rail.w/(rail.w+sideways));
+            p->fill(rail,t.panel);p->fill({rail.x+across*(rail.w-thumb)/sideways,rail.y,thumb,rail.h},t.accentHigh);
         }
     }
 };

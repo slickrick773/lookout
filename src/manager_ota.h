@@ -18,8 +18,9 @@
 #include <cstring>
 namespace lookout::manager::ota {
 
-// The numbers a board's firmware is built with. 1 is the 4.3" ESP32-S31 board that manages nodes.
-constexpr uint8_t boardManager43=1;
+// The numbers a board's firmware is built with. 1 is the 4.3" ESP32-S31 board that manages nodes, 2 the 3.5" C5
+// handheld (firmware/ws_c5_35/src/self_update_run.h). The same key signs for both, and the number is signed.
+constexpr uint8_t boardManager43=1,boardHandheld35=2;
 // The two files, in the card's top folder.
 inline void imagePath(char* out,std::size_t room,uint8_t board) {std::snprintf(out,room,"/lookout_board_%u.bin",static_cast<unsigned>(board));}
 inline void descriptionPath(char* out,std::size_t room,uint8_t board) {std::snprintf(out,room,"/lookout_board_%u.upd",static_cast<unsigned>(board));}

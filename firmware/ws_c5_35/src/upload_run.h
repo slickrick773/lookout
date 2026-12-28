@@ -493,8 +493,17 @@ static void* tlsRoom(size_t n,size_t size) {return heap_caps_calloc_prefer(n,siz
 // What the TLS library is given the rest of the time, as the framework sets it: internal memory only.
 static void* tlsInternal(size_t n,size_t size) {return heap_caps_calloc(n,size,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);}
 static uint32_t heldAt=0,heldMs=0;
+// Why the radio last lost or did not get the network, by the driver's number (201: no such network in reach; 15, 202 and
+// 204: the password). A number and no name.
+static std::atomic<unsigned> joinReason{0};
 static bool join(const up::Keys& keys) {
     heldAt=millis();
+    static bool listening=false;
+    if(!listening){listening=true;WiFi.onEvent([](arduino_event_id_t,arduino_event_info_t info) {
+        const unsigned why=info.wifi_sta_disconnected.reason;
+        if(why!=8 && why!=36)joinReason.store(why);         // Those two: the framework itself letting go to try again.
+    },ARDUINO_EVENT_WIFI_STA_DISCONNECTED);}
+    joinReason.store(0);
     mbedtls_platform_set_calloc_free(tlsRoom,free);
     // The scan stops between passes: wait for the pass it is in.
     const uint32_t pass=completedPass(),began=millis();
@@ -509,7 +518,7 @@ static bool join(const up::Keys& keys) {
     const uint32_t asked=millis();
     while(WiFi.status()!=WL_CONNECTED && millis()-asked<25000 && !cancelled.load())vTaskDelay(pdMS_TO_TICKS(100));
     const bool joined=WiFi.status()==WL_CONNECTED;
-    Serial.printf("UPLOAD,joined=%d,scan_held_ms=%lu,join_ms=%lu,signal=%d,internal_free=%u\n",joined,static_cast<unsigned long>(asked-began),
+    Serial.printf("UPLOAD,joined=%d,reason=%u,scan_held_ms=%lu,join_ms=%lu,signal=%d,internal_free=%u\n",joined,joined?0u:joinReason.load(),static_cast<unsigned long>(asked-began),
                   static_cast<unsigned long>(millis()-asked),joined?static_cast<int>(WiFi.RSSI()):0,static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     return joined;
 }
@@ -711,6 +720,7 @@ static bool start(bool send) {
 // In the UI loop: pass on what the page asks for, and tell it how things stand.
 static void restartSoon(const char* why) {
     Serial.printf("UPLOAD,restart=%s\n",why);
+    ::selfupdate::leaving();
     delay(300);
     ESP.restart();
 }

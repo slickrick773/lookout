@@ -175,6 +175,18 @@ int main() {
         assert(h.otherCount()==1 && !std::memcmp(h.other(0).from,two,3) && h.other(0).last.sequence==105 && h.other(0).at==now);
         now+=1000;assert(h.take(one,at(0.5,0.5001,41),now) && h.heard()==2 && h.missed()==0 && !h.take(two,at(0.5,0.5,106),now) && !std::memcmp(h.from(),one,3));
     }
+    {   // How a handheld itself is, by its own frame: in its row, followed or another, and dashes until it has said.
+        Heard h;h.take(one,at(0.5,0.5,1),1000);h.take(two,at(0.5,0.5,1),1000);
+        lookout::NodeDiagnostics rows[4];const uint8_t stranger[3]{0x0A,0x0B,0x0C};
+        assert(h.hands(rows,4,1000)==2 && !rows[0].handSaid && !rows[0].chipSaid && !rows[1].handSaid);
+        link::HandheldNow now;now.version[1]=5;now.version[2]=1;now.chip.marks=link::HasTemperature;now.chip.celsius=41;now.upSeconds=77;now.sweeps=9;now.retries=2;
+        h.about(two,now);for(auto& r:rows)r={};
+        assert(h.hands(rows,4,1000)==2);unsigned said=0;
+        for(int i=0;i<2;++i)if(rows[i].handSaid){++said;assert(!std::memcmp(rows[i].id,two,3) && rows[i].handVersion[1]==5 && rows[i].chipSaid && rows[i].chipCelsius==41 && rows[i].uptimeSeconds==77 && rows[i].sweeps==9 && rows[i].retries==2);}
+        assert(said==1);
+        // Who may tell this board an alert: a handheld heard lately, and nobody else.
+        assert(h.hand(one,2000) && h.hand(two,2000) && !h.hand(stranger,2000) && !h.hand(two,1000+Heard::otherForgetMs));
+    }
     {   // On the page: a tile for another handheld ahead of the nodes', and its mark on the map where it is in the room.
         struct Made {
             bool read(uint8_t,uint32_t,uint32_t,uint16_t* into) {for(std::size_t i=0;i<lookout::manager::squares::pixels;++i)into[i]=0x39E7;return true;}

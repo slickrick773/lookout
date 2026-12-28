@@ -137,6 +137,7 @@ static void cardService() {
                 w.logic.line(w.lines.text(),w.lines.size(),millis(),gate(),w.card);
                 heard=true;heardAt=millis();
             }
+            else if(got==put::Lines::Got::Line && ::selfupdate::heard(w.lines.text(),w.lines.size())){}      // BOARD UPDATE's words (self_update_run.h).
             else if(got==put::Lines::Got::Line && paired::heard(w.lines.text(),w.lines.size()))lookout::pairing::wipe(w.line,sizeof w.line);   // The owner's key, for the loop (src/pairing.h): none of it stays here.
         }
         if(w.logic.active()) {

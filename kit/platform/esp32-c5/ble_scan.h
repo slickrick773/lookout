@@ -19,6 +19,7 @@
 #include "skateboard/core/admission.h"
 #include "skateboard/core/device_kinds.h"
 #include "skateboard/core/ble_heard.h"
+#include "skateboard/core/classic_heard.h"
 #include "skateboard/core/ble_signal.h"
 #include <Arduino.h>
 #include <atomic>
@@ -117,6 +118,11 @@ public:
     using More=size_t(*)(void* context,core::BleHeard* room,size_t space);
     static void more(More source) {state().more.store(source,std::memory_order_release);}
     static constexpr size_t mostFromOthers=most;
+    // The same for Bluetooth Classic, which this chip cannot hear and a node with another radio can: into the
+    // same pass, each row marked with what it was heard by (core/classic_heard.h).
+    using MoreClassic=size_t(*)(void* context,core::ClassicHeard* room,size_t space);
+    static void moreClassic(MoreClassic source) {state().moreClassic.store(source,std::memory_order_release);}
+    static constexpr size_t mostClassic=64;
     // Inside the before-publish hook: whether entry `index`'s own service is one it advertises
     // data for, which is what another board needs to be told to keep the same one.
     static bool ownServiceFromData(size_t index) {const State& s=state();return s.fromData && index<most && s.fromData[index];}
@@ -175,6 +181,7 @@ private:
         void(*hostHook)()=nullptr;
         void(*observer)(const ble_gap_disc_desc&)=nullptr;
         std::atomic<More> more{nullptr};core::BleHeard* others=nullptr;
+        std::atomic<MoreClassic> moreClassic{nullptr};core::ClassicHeard* classics=nullptr;
         std::atomic<bool> paused{false};
         // The followed device. The signal is kept eight times over, so the smoothing has room.
         portMUX_TYPE followLock=portMUX_INITIALIZER_UNLOCKED;
@@ -410,6 +417,17 @@ private:
                 const size_t extra=source(s.context,s.others,mostFromOthers);
                 for(size_t i=0;i<extra && i<mostFromOthers;++i) {
                     const core::BleMerge how=core::mergeBle(s.heard,s.names,s.fromData,kept,most,s.others[i]);
+                    if(how==core::BleMerge::Joined){++r.sharedWithOthers;continue;}
+                    s.asked=s.asked+1;
+                    if(how==core::BleMerge::Added)++r.fromOthers;else s.over=s.over+1;
+                }
+                s.kept=kept;
+            }
+            if(const auto source=s.moreClassic.load(std::memory_order_acquire);source) {
+                if(!s.classics)s.classics=static_cast<core::ClassicHeard*>(heap_caps_calloc(mostClassic,sizeof *s.classics,MALLOC_CAP_SPIRAM));   // Only for a board that takes them.
+                const size_t extra=s.classics?source(s.context,s.classics,mostClassic):0;
+                for(size_t i=0;i<extra && i<mostClassic;++i) {
+                    const core::BleMerge how=core::mergeClassic(s.heard,s.names,s.fromData,kept,most,s.classics[i]);
                     if(how==core::BleMerge::Joined){++r.sharedWithOthers;continue;}
                     s.asked=s.asked+1;
                     if(how==core::BleMerge::Added)++r.fromOthers;else s.over=s.over+1;

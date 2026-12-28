@@ -174,6 +174,18 @@ int main() {
         assert(app.drive().page()==D::Saved && app.drive().csv()==1007 && app.drive().track()==1007 && !app.drive().waitingForFinish());
         assert(app.drive().canStart() && find(D::Primary).w && !app.drive().canUpload() && !find(lookout::SectionApp::ButtonA).w);
         turn();turn();assert(app.drive().page()==D::Saved && app.drive().live().metres==120);   // It stays, with the figures.
+        {   // The release build, which sends: SEND on the page, asked first in this board's own words, and that drive's file is what FILES is asked to send.
+            app.managerBoard();app.driveSends(true,true);
+            lookout::FilesApp::Uploads up;up.state=lookout::FilesApp::Uploads::Idle;up.network=true;up.stays=true;app.filesUploads(up);turn();
+            assert(app.drive().canUpload() && find(lookout::SectionApp::ButtonA).w);
+            tap(find(lookout::SectionApp::ButtonA));assert(app.drive().page()==D::Upload);
+            struct Words final:skateboard::Painter {bool stays=false,restarts=false;void fill(skateboard::Rect,uint16_t) override {}
+                void text(skateboard::Rect,const char* t,uint16_t,int) override {if(t){stays=stays || !std::strcmp(t,"NODE LINK PAUSES.");restarts=restarts || std::strstr(t,"RESTARTS");}}} words;
+            app.paint(words,size,app.theme());assert(words.stays && !words.restarts);
+            const auto asked=app.files().wantsUpload();app.perform(lookout::SectionApp::Yes);
+            assert(app.child()==K::Files && app.files().wantsUpload()==asked+1 && !std::strcmp(app.files().uploadFile(),"lookout_wardrive_1007.csv"));
+            app.driveSends(false);app.perform(K::BarDrive);assert(app.drive().page()==D::Saved && !app.drive().canUpload());
+        }
         const auto word=find(D::OpenSavedFiles);assert(word.w && word.h);
         tap(word);assert(app.child()==K::Files && !std::strcmp(app.files().listing().folder,"/Lookout/Drives/Drive 007"));
         app.perform(K::BarDrive);assert(app.child()==K::Drive && app.drive().page()==D::Saved);

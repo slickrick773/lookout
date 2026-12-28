@@ -33,6 +33,7 @@ static void publish(const said::Holds& now) {
 }
 static said::Names readNames() {
     File file=SD.open("/vendors.bin",FILE_READ);
+    if(file)file.setBufferSize(matchlog::fileBufferBytes);     // Outside internal memory.
     if(!file)return {said::File::None,0};
     uint8_t head[8];
     const size_t got=file.read(head,sizeof head);
@@ -43,6 +44,7 @@ static said::Image readImage(uint8_t board) {
     char path[32];
     plan::descriptionPath(path,sizeof path,board);
     File file=SD.open(path,FILE_READ);
+    if(file)file.setBufferSize(matchlog::fileBufferBytes);     // Outside internal memory.
     if(!file)return {said::File::None,0};
     if(file.size()>room)return {said::File::BadFile,0};
     char* text=static_cast<char*>(heap_caps_malloc(room,MALLOC_CAP_SPIRAM));
@@ -51,6 +53,7 @@ static said::Image readImage(uint8_t board) {
     file.close();
     plan::imagePath(path,sizeof path,board);
     File image=SD.open(path,FILE_READ);
+    if(image)image.setBufferSize(matchlog::fileBufferBytes);     // Outside internal memory.
     const said::Image result=said::readImage(board,text,got,static_cast<bool>(image),image?image.size():0);
     heap_caps_free(text);
     return result;

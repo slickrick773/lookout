@@ -88,6 +88,11 @@ with tempfile.TemporaryDirectory(prefix='lookout-board-image-test-') as temp:
     source.write_bytes(image())
 
     # check: the pair against the header's key.
+    # The handheld's, board 2: files of its own, by the same key, and never taken for the other board's.
+    hand=temp/'hand.bin';hand.write_bytes(image(board=2));code,said,_=run(*common,'describe',hand,'--out',temp/'hand')
+    assert code==0 and 'board=2' in said and sorted(p.name for p in (temp/'hand').iterdir())==['lookout_board_2.bin','lookout_board_2.upd']
+    assert run('--header',header,'check',temp/'hand'/'lookout_board_2.upd',temp/'hand'/'lookout_board_2.bin')[0]==0
+    assert run('--header',header,'check',temp/'hand'/'lookout_board_2.upd',out/'lookout_board_1.bin')[0]==1
     code,said,_=run('--header',header,'check',out/'lookout_board_1.upd',out/'lookout_board_1.bin')
     assert code==0 and said=='good: board=1 build=0.4.0-0A1B2C3 bytes=%d fingerprint=%s\n'%(len(image()),mark),said
     other=temp/'other.pem';node.make_key(other);otherHeader=temp/'theirs'/'board_update_key.h';otherHeader.parent.mkdir()

@@ -38,6 +38,7 @@ struct NodeDiagnostics {
     // A handheld heard saying where it is, on a board that manages (manager_page.h): it is on its own plan
     // and says none of the above, only this. The NODES page gives it a row of its own kind.
     bool handheld=false,handFix=false,handRecording=false;uint8_t handSatellites=0,handNodes=0;
+    bool handSaid=false;uint8_t handVersion[3]{};                       // It has said how it is itself (the link's Handheld frame), and its firmware's number. Its sweeps, retries and time up are the fields a node's are in.
     uint32_t handNetworks=0,handBluetooth=0;uint16_t handAlerts=0;
 
     // Whether it speaks with this board's key (pairing.h). Unsaid on a board that has none.

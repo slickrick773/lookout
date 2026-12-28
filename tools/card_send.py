@@ -32,8 +32,9 @@ for _board in (1, 2, 3):
     ALLOWED[f"lookout_node_{_board}.bin"] = IMAGE_MOST
     ALLOWED[f"lookout_node_{_board}.upd"] = DESCRIPTION_MOST
 BOARD_MOST = 0x5F0000                   # The 4.3" board's own image and its description.
-ALLOWED["lookout_board_1.bin"] = BOARD_MOST
-ALLOWED["lookout_board_1.upd"] = DESCRIPTION_MOST
+for _board in (1, 2):                   # 2: the handheld's own.
+    ALLOWED[f"lookout_board_{_board}.bin"] = BOARD_MOST
+    ALLOWED[f"lookout_board_{_board}.upd"] = DESCRIPTION_MOST
 TEXT_MOST = 64 * 1024                   # The card pack's list and its notice.
 ALLOWED["lookout_card.json"] = ALLOWED["vendors_notice.txt"] = TEXT_MOST
 

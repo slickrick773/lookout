@@ -2213,6 +2213,70 @@ int main() {
             }
         }
     }
+    { // The table's figures are one size: a chip at 100 degrees or over is drawn as large as one under it, beside the rail too.
+        using C=lookout::ConnectionsApp;using namespace skateboard;
+        struct Sizes : Painter {
+            int two=0,three=0,age=0,zero=0;
+            void fill(Rect,uint16_t) override {}
+            void text(Rect box,const char* label,uint16_t,int scale) override {
+                scale=fitScale(box,label,scale);
+                if(!std::strcmp(label,"95"))two=scale;
+                if(!std::strcmp(label,"104"))three=scale;
+                if(!std::strcmp(label,"77"))age=scale;
+                if(!std::strcmp(label,"3110"))zero=scale;                 // An S31-Zero's build, beside its BT or BLE.
+            }
+        };
+        for(auto screen:{Size{320,480},Size{480,320},Size{800,480}})for(std::size_t many:{std::size_t(3),std::size_t(26)}) {
+            Input input;const Size page=navBarContent(screen);C fleet(input,page);
+            lookout::NodeComings comings;const bool large=screen.height>=440 && screen.width>=720;fleet.follow(&comings,!large);   // As each board does: the handheld with every column.
+            std::array<lookout::NodeDiagnostics,32> roster{};
+            for(std::size_t i=0;i<many;++i) {
+                roster[i].id[2]=uint8_t(i+1);roster[i].build=i<2?3110:29;roster[i].askedBluetooth=i<2;roster[i].askedClassic=i==0;roster[i].signal=-61;roster[i].ageMs=i?1000:77000;
+                roster[i].chipSaid=true;roster[i].chipCelsius=i&1?40:35;              // 104 and 95 in Fahrenheit.
+            }
+            fleet.diagnostics(roster.data(),many);
+            Theme read=fleet.theme();read.textScale=screen.height>=440 && screen.width>=720?3:2;   // As each board draws its pages.
+            Sizes seen;fleet.paint(seen,page,read);
+            assert(seen.two>=2 && seen.three==seen.two && seen.age==seen.two && seen.zero==seen.two);
+            {   // Every column can be come to: the table goes sideways under the ID where the page does not hold it, and a row dragged so is not opened.
+                struct Heads final : Painter {
+                    int width=0,id=-1;std::vector<std::string> whole;
+                    void fill(Rect,uint16_t) override {}
+                    void text(Rect r,const char* s,uint16_t,int scale) override{
+                        if(!s)return;
+                        if(!std::strcmp(s,"ID"))id=r.x;
+                        if(r.x>=0 && r.x+int(std::strlen(s))*6*scale<=width)whole.emplace_back(s);
+                    }
+                };
+                const auto has=[&](const char* s){Heads h;h.width=page.width;fleet.paint(h,page,read);return std::find(h.whole.begin(),h.whole.end(),s)!=h.whole.end();};
+                const auto idAt=[&]{Heads h;h.width=page.width;fleet.paint(h,page,read);return h.id;};
+                const auto content=fleet.contentArea(page);const Size inner{content.w,content.h};
+                const auto view=fleet.screen().rosterViewport(inner);const int sideways=fleet.screen().acrossLimit(inner);
+                assert(large?sideways==0 && fleet.fleet().columnCount==9:sideways>0 && fleet.fleet().columnCount==10);
+                assert(has("DEG F") && has("ID"));const int id=idAt();
+                if(sideways) {
+                    const int y=content.y+view.y+view.h/2;skateboard::Action opened=0;
+                    const auto drag=[&](int from,int to,int dy) {
+                        const auto send=[&](PointerPhase phase,int x,int at){const auto a=fleet.dispatch({phase,{x,at},input.generation()},true);if(fleet.liveScroll(a))fleet.perform(a);else if(a)opened=a;};
+                        send(PointerPhase::Down,from,y);send(PointerPhase::Move,(from+to)/2,y+dy/2);send(PointerPhase::Move,to,y+dy);send(PointerPhase::Up,to,y+dy);
+                    };
+                    for(int i=0;i<4;++i)drag(page.width-20,20,4);
+                    assert(!opened && fleet.fleet().across==sideways && fleet.fleet().offset==0 && has("Q") && has("RETRY") && idAt()==id);
+                    fleet.diagnostics(roster.data(),many);assert(fleet.fleet().across==sideways);        // New figures do not move it.
+                    if(many>20){drag(page.width/2,page.width/2+4,-60);assert(!opened && fleet.fleet().offset>0 && fleet.fleet().across==sideways);}
+                    for(int i=0;i<4;++i)drag(20,page.width-20,4);
+                    assert(!opened && fleet.fleet().across==0 && has("ROLE") && idAt()==id);
+                }
+            }
+        }
+    }
+    { // The 4.3" board, which manages: its NODES strip has no SHARE POS and its bridges no Chameleon; the other switches are all there.
+        using K=lookout::LookoutApp;using C=lookout::ConnectionsApp;using namespace skateboard;
+        Input input;const Size size{800,480};K app(input,size,{});app.managerBoard();app.perform(K::OpenNodes);
+        const auto offered=[&](Action wanted){for(int y=0;y<size.height;y+=3)for(int x=0;x<size.width;x+=3)if(app.hits(size).at({x,y})==wanted)return true;return false;};
+        assert(!offered(C::ToggleShare) && offered(C::ToggleNodes) && offered(C::TogglePassive) && offered(C::ToggleTakeAll) && offered(C::NextPlan));
+        app.perform(C::OpenBridges);assert(!offered(C::OpenUltra) && offered(C::BridgeWarDriveGo) && offered(C::BridgeBiscuit));
+    }
     { // NODES off with nodes held is asked first: YES lets them go, NO, the back arrow and leaving keep them. On never asks, nor off with none held.
         using K=lookout::LookoutApp;using C=lookout::ConnectionsApp;using namespace skateboard;
         for(auto size:{Size{800,480},Size{320,480},Size{480,320}}) {

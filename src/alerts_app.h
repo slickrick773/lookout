@@ -123,6 +123,8 @@ public:
     // What the board knows besides the tables: what drones say of themselves, and where tags have been heard.
     void facts(const DroneFacts* drones,const TagPlaces* places) {drones_=drones;tagPlaces_=places;}
     // Where the holder is, for saying how far off a drone and its pilot are.
+    // The 4.3" board, which hears from handhelds what they tell from the air: a row told it says HAND, not MGR.
+    void manages(bool on) {manages_=on;}
     void here(bool fix,double latitude,double longitude) {here_=fix;hereNorth_=latitude;hereEast_=longitude;}
     uint32_t ackRevision() const {return ackRevision_;}       // Moves when one is acknowledged or that is taken back.
     // The detector's alerts as they now stand, worst first; at most liveCap are kept. Call it
@@ -490,7 +492,7 @@ protected:
                 constexpr int room=29;
                 const bool old=live_ && a.lastSeconds>=recentMs/1000;
                 const char* level=evidenceWord(a.evidence);const bool classic=live_ && i<liveCount_ && liveAlerts_[i].classic;
-                const char* radio=live_ && i<liveCount_ && liveAlerts_[i].relayed?(classic?"MGR BT":relayedRadio(a.kind)):classic?"BT":rowRadio(a.kind);
+                const char* radio=live_ && i<liveCount_ && liveAlerts_[i].relayed?(manages_?(liveAlerts_[i].ble?"HAND BLE":"HAND WIFI"):classic?"MGR BT":relayedRadio(a.kind)):classic?"BT":rowRadio(a.kind);
                 if(old) {
                     const int used=std::snprintf(line.data(),line.size(),"NOT RECENT %s %s %s",age,level,*a.what?a.what:radio);
                     if(used>room)std::snprintf(line.data(),line.size(),"NOT RECENT %s %s",age,*a.what?a.what:radio);
@@ -554,7 +556,7 @@ protected:
             for(std::size_t from=0,length=std::strlen(wears);from<length;from+=12)field(from?"":"NETWORK",text("%.12s",wears+from));
             if(a.device && !*wears && std::strcmp(a.device,a.kind))field("NAME",a.device);
             field("KIND",live_ && liveAlerts_[index].classic && !std::strcmp(a.kind,"BLE")?"BT":a.kind);if(*a.what)field("WHAT",a.what);
-            if(live_ && liveAlerts_[index].relayed)field("HEARD BY","MANAGER");      // Its nodes' hearing, or its own: not this board's.
+            if(live_ && liveAlerts_[index].relayed)field("HEARD BY",manages_?"HANDHELD":"MANAGER");      // Its nodes' hearing, or its own: not this board's.
             if(live_) {
                 const auto& l=liveAlerts_[index];
                 field("ADDRESS",text("%02X:%02X:%02X:",l.address[0],l.address[1],l.address[2]));      // In two rows, at full size.
@@ -954,7 +956,7 @@ private:
         std::copy(liveAlerts_[index].address,liveAlerts_[index].address+6,out);channel=liveAlerts_[index].channel;
         return true;
     }
-    bool live_=false;std::size_t liveCount_=0;uint32_t selectedKey_=0,huntedKey_=0,pressedKey_=0;
+    bool live_=false,manages_=false;std::size_t liveCount_=0;uint32_t selectedKey_=0,huntedKey_=0,pressedKey_=0;
     std::array<LiveAlert,liveCap> liveAlerts_{};
     std::array<std::array<char,entryCap>,watchCap> watch_{};
 };

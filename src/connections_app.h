@@ -25,9 +25,12 @@ public:
         fleet_.accessoryState="UNKNOWN";fleet_.nodes=rows_.data();fleet_.facts=facts_.data();fleet_.channels=channels_.data();fleet_.previous=PreviousPage;fleet_.next=NextPage;
         header_.title="NODES";header_.back=true;header_.navigate=skateboard::exitAction;
         // One row to a node or a handheld: what it is, its build, the signal and age of its last word, how warm its chip is, and how its work goes.
-        // The columns after the sixth are the ones a narrow page leaves out: how warm is the last a handheld held upright has room for.
-        static constexpr skateboard::FleetColumn columns[columnsMost]={{"ID",6,false},{"ROLE",4,false},{"BLD",4,true},{"dBm",3,true},{"AGE",3,true},{"DEG F",3,true},{"SWEEP",5,true},{"Q",3,true},{"RETRY",5,true}};
-        std::copy_n(columns,columnsMost,columns_);fleet_.columns=columns_;fleet_.columnCount=columnsMost;fleet_.controls=controls_.data();fleet_.empty=nodesText_;
+        // AGE is two figures on a handheld (99 at most) and BLD three: the width saved lets 100 degrees
+        // and over stand at full size beside the rail. An S31-Zero's build is four, and takes what its short role leaves.
+        // A board that manages has the room for both (follow).
+        // A page that does not hold them all is dragged sideways under the ID.
+        static constexpr skateboard::FleetColumn columns[columnsMost]={{"ID",6,false},{"ROLE",4,false},{"BLD",3,true},{"dBm",3,true},{"AGE",2,true},{"DEG F",3,true},{"SWEEP",5,true},{"Q",3,true},{"RETRY",5,true},{"Q",3,true}};
+        std::copy_n(columns,columnsMost,columns_);fleet_.columns=columns_;fleet_.columnCount=columnsMost-1;fleet_.controls=controls_.data();fleet_.empty=nodesText_;
     }
     void state(bool nodes,bool bridge,unsigned reporting,bool missing,uint8_t phone,bool accept,NodeScanState scan=NodeScanState::Unknown,bool biscuit=false,bool share=false,bool passive=false,
                const char* plan="",bool takeAll=false) {      // `plan`: SCAN PLAN's word, a constant. `takeAll`: this board takes nodes from a board that is only on.
@@ -41,7 +44,7 @@ public:
         controls_[n++]={"NODES",nodes?"ON":"OFF",ToggleNodes,nodes};
         if(takeAll || skateboard::largePage(size_))controls_[n++]={"TAKE ALL",takeAll?"ON":"OFF",ToggleTakeAll,takeAll};
         controls_[n++]={"PASSIVE",passive?"ON":"OFF",TogglePassive,passive};
-        controls_[n++]={"SHARE POS",share?"ON":"OFF",ToggleShare,share};
+        if(!manages_)controls_[n++]={"SHARE POS",share?"ON":"OFF",ToggleShare,share};
         // The order is for a tap that lands low. The strip is two rows wherever one will not hold it, and what is
         // under NODES and TAKE ALL takes that tap: so the two that only open a page, which the back arrow undoes,
         // go there, and SCAN PLAN, which changes at one tap, goes last, at the right end, away from both.
@@ -62,7 +65,7 @@ public:
         phoneRow.options={{{"OFF",BridgeOff},{"WARDRIVE GO",BridgeWarDriveGo},{"BISCUIT",BridgeBiscuit}}};
         phoneRow.selected=!bridge?0:biscuit?2:1;
         bridgeEnabled_=bridge;
-        model_.accessoryLabel="CHAMELEON ULTRA";model_.accessory=OpenUltra;
+        model_.accessoryLabel="CHAMELEON ULTRA";model_.accessory=manages_?skateboard::Action(0):OpenUltra;
         model_.accept=accept?AcceptLoss:0;
         const auto& h=handheld::headerSymbols();header_.indicators={{{},h[0],{},h[2],h[3],h[4]}};
         header_.indicators[1].action=BackToFleet;
@@ -72,8 +75,17 @@ public:
     // settings' own way of asking. The host switches it off on YES; NO, the back arrow or leaving keeps it on.
     // How many are held is the roster's rows that are nodes: a handheld heard beside them is not let go.
     unsigned nodesHeld() const {unsigned n=0;for(size_t i=0;i<count_;++i)n+=!nodes_[i].handheld && nodes_[i].coming!=NodeDiagnostics::Coming::Gone;return n;}
-    // A board that manages follows which nodes go and come (node_comings.h), in `room` of its own that outlives this page. Its table then has GONE, how often, in Q's place: the queue is on a node's own page.
-    void follow(NodeComings* room){comings_=room;columns_[7]=room?skateboard::FleetColumn{"GONE",4,true}:skateboard::FleetColumn{"Q",3,true};dirty_=true;}
+    // Which nodes go and come are followed (node_comings.h), in `room` of the board's own that outlives this page. The
+    // table then has GONE, how often. On a page wide enough for them all it stands in Q's place, and the queue is on a
+    // node's own page; `every`, for a page that is dragged sideways anyway: GONE beside Q, and no column left out.
+    void follow(NodeComings* room,bool every=false){
+        comings_=room;every=every && room;
+        columns_[2].chars=room && !every?5:3;columns_[4].chars=room?3:2;
+        columns_[7]=room?skateboard::FleetColumn{"GONE",4,true}:skateboard::FleetColumn{"Q",3,true};
+        columns_[9]={"Q",3,true};fleet_.columnCount=every?columnsMost:columnsMost-1;dirty_=true;
+    }
+    // The 4.3" board: no place of its own to share, and no Bluetooth link to a Chameleon. Neither is offered there.
+    void manages(bool on) {manages_=on;dirty_=true;}
     void askNodesOff() {asking_=true;askWords();header_.navigate=KeepNodes;dirty_=true;input_.reset();}
     bool asking() const {return asking_;}
     void answered() {
@@ -104,15 +116,16 @@ public:
             if(mark)std::snprintf(r.state,sizeof r.state,"%s  %lu S",mark,static_cast<unsigned long>(d.ageMs/1000));
             r.role=d.coming==Coming::Gone?skateboard::Role::Danger:mark?skateboard::Role::Warning:d.freshness()==NodeDiagnostics::Level::Good && d.pair!=NodeDiagnostics::Pair::Open?skateboard::Role::Success:skateboard::Role::Warning;
             std::snprintf(r.cells[0],sizeof r.cells[0],"%s",mark?mark:d.handheld?"HAND":d.pair==NodeDiagnostics::Pair::Open?"OPEN":d.askedClassic?"BT":d.askedBluetooth?"BLE":"WIFI");   // OPEN: it has not this board's key, and that is the first thing to know of it.
-            if(d.handheld)std::snprintf(r.cells[1],sizeof r.cells[1],"-");else std::snprintf(r.cells[1],sizeof r.cells[1],"%u",unsigned(d.build));
+            if(d.handheld && d.handSaid)std::snprintf(r.cells[1],sizeof r.cells[1],"%u.%u.%u",unsigned(d.handVersion[0]),unsigned(d.handVersion[1]),unsigned(d.handVersion[2]));else if(d.handheld)std::snprintf(r.cells[1],sizeof r.cells[1],"-");else std::snprintf(r.cells[1],sizeof r.cells[1],"%u",unsigned(d.build));
             std::snprintf(r.cells[2],sizeof r.cells[2],"%d",int(d.signal));
             std::snprintf(r.cells[3],sizeof r.cells[3],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.ageMs/1000,comings_?999:99)));   // Seconds: an S here reads as a 5.
-            d.chipCell(r.cells[4],sizeof r.cells[4]);                                    // A handheld says none, and has the dash too.
-            if(d.handheld)std::snprintf(r.cells[5],sizeof r.cells[5],"-");
+            d.chipCell(r.cells[4],sizeof r.cells[4]);                                    // One that has not said has a dash, a handheld too.
+            if(d.handheld && !d.handSaid)std::snprintf(r.cells[5],sizeof r.cells[5],"-");
             else if(d.sweeps>99999)std::snprintf(r.cells[5],sizeof r.cells[5],"%luK",static_cast<unsigned long>(std::min<uint32_t>(d.sweeps/1000,9999)));
             else std::snprintf(r.cells[5],sizeof r.cells[5],"%lu",static_cast<unsigned long>(d.sweeps));
             if(d.detailed){std::snprintf(r.cells[6],sizeof r.cells[6],"%u",unsigned(std::min<uint16_t>(d.held,999)));std::snprintf(r.cells[7],sizeof r.cells[7],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.retries,99999)));}
-            else {std::snprintf(r.cells[6],sizeof r.cells[6],"-");std::snprintf(r.cells[7],sizeof r.cells[7],"-");}
+            else {std::snprintf(r.cells[6],sizeof r.cells[6],"-");if(d.handSaid)std::snprintf(r.cells[7],sizeof r.cells[7],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.retries,99999)));else std::snprintf(r.cells[7],sizeof r.cells[7],"-");}
+            std::snprintf(r.cells[8],sizeof r.cells[8],"%s",r.cells[6]);
             if(comings_)std::snprintf(r.cells[6],sizeof r.cells[6],"%u",unsigned(std::min<uint16_t>(d.timesGone,9999)));
         }
         fleet_.count=count_;
@@ -168,6 +181,21 @@ public:
             const auto content=frame_.layout(size_).content;const skateboard::Size inner{content.w,content.h};
             skateboard::Rect view=screen_.rosterViewport(inner);view.x+=content.x;view.y+=content.y;
             const int limit=screen_.rosterLimit(inner),offset=int(fleet_.offset);
+            if(const int sideways=screen_.acrossLimit(inner)) {     // A table wider than the page goes sideways too: one way at a time, whichever the finger set out in.
+                if(e.phase==skateboard::PointerPhase::Down)acrossMoving_=false;
+                auto turned=e;std::swap(turned.point.x,turned.point.y);
+                const auto drag=acrossDrag_.dispatch(turned,{view.y,view.x,view.h,view.w},fleet_.across,sideways,input_.generation(),ready);
+                if(drag.changed && !acrossMoving_) {
+                    acrossMoving_=true;
+                    scrollInput_.dispatch({skateboard::PointerPhase::Cancel,e.point,e.generation},hits(size_),view,offset,limit,false);
+                }
+                if(acrossMoving_) {
+                    pendingOffset_=offset;pendingAcross_=drag.offset;
+                    if(drag.ended){acrossMoving_=false;return EndRosterPan;}
+                    return drag.changed?PanRoster:0;
+                }
+                pendingAcross_=fleet_.across;
+            }
             if(limit && screen_.table() && !fleet_.bridges) {       // The table goes up and down, as a node's page does.
                 const auto result=scrollInput_.dispatch(e,hits(size_),view,offset,limit,ready);
                 if(!result.scrolling)return result.action;
@@ -197,6 +225,7 @@ public:
     skateboard::Repaint perform(skateboard::Action action) override{
         if(!fleet_.detail && (action==PanRoster || action==EndRosterPan)){
             fleet_.offset=size_t(std::clamp(pendingOffset_,0,screen_.rosterLimit(inner())));rosterOffset_=fleet_.offset;
+            fleet_.across=std::clamp(pendingAcross_,0,screen_.acrossLimit(inner()));
             if(action==EndRosterPan){if(!screen_.table())snapRoster();input_.reset();}
             return {frame_.layout(size_).content,false,false};
         }
@@ -221,6 +250,7 @@ private:
     void clampPage(){
         if(fleet_.detail){fleet_.detailOffset=std::clamp(fleet_.detailOffset,0,screen_.detailLimit(size_));return;}
         fleet_.offset=fleet_.bridges?0:size_t(std::clamp(int(fleet_.offset),0,screen_.rosterLimit(inner())));
+        if(!fleet_.bridges)pendingAcross_=fleet_.across=std::clamp(fleet_.across,0,screen_.acrossLimit(inner()));
     }
     // A drag that ends between two grids settles on the nearer one, so a grid is never half seen.
     skateboard::Size inner() const {const auto c=frame_.layout(size_).content;return {c.w,c.h};}
@@ -249,9 +279,16 @@ private:
                 std::snprintf(values_[6],24,"%lu",static_cast<unsigned long>(d.handBluetooth));
                 std::snprintf(values_[7],24,"%u",unsigned(d.handAlerts));
                 std::snprintf(values_[8],24,"%u",unsigned(d.handNodes));
-                static constexpr const char* said[]={"KIND","LAST HEARD","LINK RSSI","GPS FIX","RECORDING","NETWORKS","BLUETOOTH","ALERTS","ITS NODES"};
-                for(size_t j=0;j<9;++j)facts_[j]={said[j],values_[j]};
-                fleet_.factCount=9;fleet_.channelState="ON ITS OWN PLAN";
+                if(d.handSaid) {
+                    std::snprintf(values_[9],24,"%u.%u.%u",unsigned(d.handVersion[0]),unsigned(d.handVersion[1]),unsigned(d.handVersion[2]));
+                    std::snprintf(values_[10],24,"%lum %lus",static_cast<unsigned long>(d.uptimeSeconds/60),static_cast<unsigned long>(d.uptimeSeconds%60));
+                    std::snprintf(values_[11],24,"%lu",static_cast<unsigned long>(d.sweeps));
+                    std::snprintf(values_[12],24,"%lu",static_cast<unsigned long>(d.retries));
+                } else for(size_t j=9;j<13;++j)std::snprintf(values_[j],24,"UNKNOWN");
+                d.chipFact(values_[13],24);
+                static constexpr const char* said[]={"KIND","LAST HEARD","LINK RSSI","GPS FIX","RECORDING","NETWORKS","BLUETOOTH","ALERTS","ITS NODES","VERSION","UPTIME","SWEEPS","RETRIES","CHIP TEMP"};
+                for(size_t j=0;j<14;++j)facts_[j]={said[j],values_[j]};
+                fleet_.factCount=14;fleet_.channelState="ON ITS OWN PLAN";
                 break;
             }
             std::snprintf(values_[0],24,"%u",unsigned(d.build));
@@ -329,11 +366,11 @@ private:
         ultraModel_={"",ultraFacts_.data(),ultraFacts_.size(),
             {{action,{"",0,skateboard::Availability::Hidden}}}};
     }
-    skateboard::Input& input_;skateboard::ScrollInput scrollInput_;int pendingOffset_=0;skateboard::Size size_;bool focusNodes_=true,dirty_=true;uint32_t signature_=~0u;char nodesText_[32]{};
+    skateboard::Input& input_;skateboard::ScrollInput scrollInput_;bool manages_=false;int pendingOffset_=0,pendingAcross_=0;skateboard::DragScroll acrossDrag_;bool acrossMoving_=false;skateboard::Size size_;bool focusNodes_=true,dirty_=true;uint32_t signature_=~0u;char nodesText_[32]{};
     skateboard::ConnectionsModel model_{};skateboard::FrameModel header_{};
     size_t count_=0,rosterOffset_=0;
     skateboard::DragScroll rosterDrag_;int panAnchor_=0;bool panMoving_=false;
-    uint8_t selected_[3]{};char nodeTitle_[20]{},values_[19][24]{};static constexpr size_t columnsMost=9;skateboard::FleetColumn columns_[columnsMost]{};NodeComings* comings_=nullptr;
+    uint8_t selected_[3]{};char nodeTitle_[20]{},values_[19][24]{};static constexpr size_t columnsMost=10;skateboard::FleetColumn columns_[columnsMost]{};NodeComings* comings_=nullptr;
     NodeChannels snapshot_;
     std::array<NodeDiagnostics,mostNodes> nodes_{};
     std::array<skateboard::FleetRow,mostNodes> rows_{};

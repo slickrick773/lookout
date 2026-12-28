@@ -21,6 +21,7 @@ int main() {
         assert(fileAddress(releaseAddress,boardManager43,true,upd) && fileAddress(releaseAddress,boardManager43,false,bin));
         assert(std::string(upd.host)==host && std::string(upd.path)=="/slickrick773/lookout/releases/latest/download/lookout_board_1.upd");
         assert(std::string(bin.path)=="/slickrick773/lookout/releases/latest/download/lookout_board_1.bin");
+        assert(fileAddress(releaseAddress,boardHandheld35,true,upd) && std::string(upd.path)=="/slickrick773/lookout/releases/latest/download/lookout_board_2.upd");   // The handheld's own.
         assert(!fileAddress("https://files.example/lookout",boardManager43,true,upd));     // A folder ends in a stroke.
         assert(!fileAddress("",boardManager43,true,upd));
     }
@@ -134,6 +135,7 @@ int main() {
         const auto yes=[&](const Image&){++asked;return true;};const auto no=[&](const Image&){++asked;return false;};
         assert(described(boardManager43,6000,true,text.data(),static_cast<int>(text.size()),yes,image)==Why::None && image.size==6000 && image.stamp.minor==4 && asked==1);
         assert(described(boardManager43,6000,true,text.data(),static_cast<int>(text.size()),no,image)==Why::NotSigned);
+        assert(described(boardHandheld35,6000,true,text.data(),static_cast<int>(text.size()),yes,image)==Why::WrongBoard);   // One board's is never the other's.
         asked=0;
         assert(described(boardManager43,6000,true,text.data(),-1,yes,image)==Why::NoImage);
         assert(described(boardManager43,6000,true,text.data(),0,yes,image)==Why::BadFile);

@@ -49,6 +49,7 @@ inline constexpr Allowed allowed[]={
     {"lookout_node_2.bin",imageMost},{"lookout_node_2.upd",descriptionMost},
     {"lookout_node_3.bin",imageMost},{"lookout_node_3.upd",descriptionMost},
     {"lookout_board_1.bin",boardMost},{"lookout_board_1.upd",descriptionMost},   // That board's update (tools/board_image.py).
+    {"lookout_board_2.bin",boardMost},{"lookout_board_2.upd",descriptionMost},   // The handheld's.
     {"lookout_card.json",textMost},{"vendors_notice.txt",textMost},     // The card pack's list and its notice (tools/card_pack.py).
 };
 constexpr std::size_t nameMost=24;                 // Longer than any name above.

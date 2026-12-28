@@ -146,6 +146,9 @@ public:
     void version(const char* text) {version_=text?text:"";rebuild();}
     // A board that takes a new image of its own firmware without the cable has a row for that page beside
     // NODE UPDATE (board_update_app.h). A handheld never says so, and has none.
+    // The 4.3" board, which is there to manage: its screen does not turn, it has no place of its own to share, so
+    // neither has a row; and NODES is on in its defaults, as on a new one.
+    void manages(bool on) {if(on==manages_)return;manages_=on;rebuild();}
     void boardUpdate(bool there) {if(there==boardUpdate_)return;boardUpdate_=there;rebuild();}
     // PAIRING (pairing_app.h), under that: `word` beside it, or null for a board without the page. `locked`: what SHARE POSITION sends is locked.
     void pairing(const char* word,bool locked) {if(word==pairing_ && locked==linkLocked_)return;pairing_=word;linkLocked_=locked;rebuild();}
@@ -235,7 +238,7 @@ public:
             if(action==Accept) {
                 // Defaults, but leave the screen the way up it is, the crew's themes open and the clock where the holder lives.
                 const bool wasPortrait=values_.portrait;const uint8_t crew=values_.crew,more=values_.crewMore,zone=values_.zone;
-                values_=Values{};values_.portrait=wasPortrait;values_.crew=crew;values_.crewMore=more;values_.zone=zone;++revision_;++restores_;
+                values_=Values{};values_.portrait=wasPortrait;values_.crew=crew;values_.crewMore=more;values_.zone=zone;values_.nodes=manages_;++revision_;++restores_;
             }
             if(action==Accept || action==Cancel || action==Navigate)asking_=false;
         } else if(action==Navigate) {
@@ -299,6 +302,7 @@ private:
         Values& v=values_;
         switch(page_) {
         case Display:
+            if(manages_ && index>=2)++index;                    // No ROTATION there: the rest are one up.
             if(index==0)do v.theme=static_cast<uint8_t>((v.theme+1)%themeChoices.size());while(!themeOpen(v.theme,v.opened()));
             else if(index==1)v.brightness=stepped(v.brightness,plus?10:-10,10,100);
             else if(index==2)v.portrait=!v.portrait;
@@ -332,6 +336,7 @@ private:
             break;
         case Nodes:
             index-=std::min<std::size_t>(index>2?index-2:0,(boardUpdate_?1:0)+(pairing_?1:0));   // BOARD UPDATE and PAIRING, on a board that has them, come third; the rest are so many down.
+            if(manages_ && index>=2)++index;                    // No SHARE POSITION there.
             if(index==2)v.sharePosition=!v.sharePosition;
             else if(index==3)v.listenOnly=!v.listenOnly;        // These two are SCANNING's as well: the same settings, in both places.
             else if(index==4)v.wifiDwell=static_cast<uint8_t>((v.wifiDwell+1)%wifidwell::Count);
@@ -395,7 +400,7 @@ private:
         case Display:
             add("THEME",K::Choice,themeLabel(v.theme),"COLORS OF EVERY PAGE");
             add("BRIGHTNESS",K::Step,text_[0].data(),"SCREEN BACKLIGHT");
-            add("ROTATION",K::Choice,v.portrait?"PORTRAIT":"LANDSCAPE","WHICH WAY UP");
+            if(!manages_)add("ROTATION",K::Choice,v.portrait?"PORTRAIT":"LANDSCAPE","WHICH WAY UP");
             add("TEXT SIZE",K::Choice,sizes[v.textSize],"SIZE OF BODY TEXT");
             add("DIM AFTER",K::Choice,idle[v.idle],"DIM WHEN NOT TOUCHED");
             add("TIME ZONE",K::Command,clocks::zone(v.zone).label,"FOR TIMES ON SCREEN");
@@ -440,7 +445,7 @@ private:
             items_[n-1].action=OpenNodeUpdate;
             if(boardUpdate_){add("BOARD UPDATE",K::Command,"OPEN","THIS BOARD'S OWN FIRMWARE");items_[n-1].action=OpenBoardUpdate;}
             if(pairing_){add("PAIRING",K::Command,pairing_,"THE KEY YOUR BOARDS SHARE");items_[n-1].action=OpenPairing;}
-            add("SHARE POSITION",K::Toggle,"",linkLocked_?"+ SCANS, TO PAIRED BOARDS":"+ SCANS, UNENCRYPTED",v.sharePosition);
+            if(!manages_)add("SHARE POSITION",K::Toggle,"",linkLocked_?"+ SCANS, TO PAIRED BOARDS":"+ SCANS, UNENCRYPTED",v.sharePosition);
             add("PASSIVE SCAN",K::Toggle,"","NODES TOO: LISTEN ONLY",v.listenOnly);
             add(wifidwell::heading,K::Choice,wifidwell::label(v.wifiDwell),v.nodes?wifidwell::nodesHint:wifidwell::hint(v.wifiDwell,false));
             add("TAKE ALL",K::Toggle,"","FROM OTHER BOARDS TOO",v.nodes && v.takeAll);
@@ -468,7 +473,7 @@ private:
         default: break;
         }
         listModel_={"",items_.data(),n,offsets_[page_],theme_.textScale};
-        dialogModel_={"RESTORE DEFAULTS?","NODES + PHONE GO OFF",{{{"RESTORE",Accept},{"CANCEL",Cancel}}}};
+        dialogModel_={"RESTORE DEFAULTS?",manages_?"PHONE BRIDGE GOES OFF":"NODES + PHONE GO OFF",{{{"RESTORE",Accept},{"CANCEL",Cancel}}}};
 
         frameModel_.title=titles[page_];
         frameModel_.back=asking_ || page_!=Top || hosted_;
@@ -486,7 +491,7 @@ private:
     const AboutLine* aboutLines_=nullptr;uint8_t aboutCount_=0,restoreRow_=1;
     skateboard::StatusItem shell_{};skateboard::Action shellAction_=0;
     std::array<std::array<char,12>,4> text_{};
-    bool boardUpdate_=false,linkLocked_=false;const char* pairing_=nullptr;
+    bool boardUpdate_=false,linkLocked_=false,manages_=false;const char* pairing_=nullptr;
     cardholds::Holds holds_{};char cardText_[1+cardholds::boards][20]{};
     std::array<skateboard::SettingItem,12> items_{};
     std::array<char,12> upload_{};skateboard::Role uploadRole_=skateboard::Role::Text;

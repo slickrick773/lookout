@@ -40,8 +40,8 @@ the factory and writes nothing over them until they read again; most settings yo
 
 **An ESP32-S31-Zero node** calls out over Bluetooth while SKIMMER SEARCH is on, whatever PASSIVE SCAN says: it asks every Bluetooth Classic
 device in range to answer, for about five seconds in every twelve, and then makes a short contact with each one that answered
-without its name, to ask for it. It does not pair with them or log in. SKIMMER SEARCH is on from the start and only a 4.3" board asks
-for it: SETTINGS, ALERTS there switches it off. The node then does as any other, and PASSIVE SCAN is heeded.
+without its name, to ask for it. It does not pair with them or log in. SKIMMER SEARCH is on from the start and only the board that has your nodes,
+the handheld or the 4.3" board, asks for it: SETTINGS, ALERTS there switches it off. The node then does as any other, and PASSIVE SCAN is heeded.
 
 **Until you pair your boards they do not check who is talking.** Pair them: [how](docs/PAIR_YOUR_BOARDS.md). Unpaired, with NODES on, another board near
 you, or somebody pretending to be one, can start or stop your handheld's recording. With SHARE POSITION on as well, another 4.3" board can take

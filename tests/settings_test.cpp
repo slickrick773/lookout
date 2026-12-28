@@ -528,6 +528,20 @@ int main() {
         // The list says what was chosen.
         app.perform(A::Navigate);
         assert(!std::strcmp(app.topModel().rows[1].value,"100%") && !std::strcmp(app.topModel().rows[3].value,"ACTIVE") && !std::strcmp(app.topModel().rows[4].value,"AUTO"));
+        {   // The 4.3" board, which manages: no ROTATION and no SHARE POSITION, each row left still does its own thing, and RESTORE leaves NODES on.
+            Input in;A board(in,size);board.manages(true);board.boardUpdate(true);board.pairing("PAIRED",true);
+            const auto at=[&](const char* label){for(std::size_t i=0;i<board.listModel().count;++i)if(!std::strcmp(board.listModel().items[i].label,label))return int(i);return -1;};
+            board.perform(A::PageBase+A::Display);assert(at("ROTATION")<0 && at("TEXT SIZE")>=0 && at("DIM AFTER")>=0);
+            const auto before=board.values();board.perform(A::actionFor(at("TEXT SIZE")));assert(board.values().textSize==(before.textSize+1)%3 && board.values().portrait==before.portrait);
+            board.perform(A::actionFor(at("DIM AFTER")));assert(board.values().idle==(before.idle+1)%4);
+            board.perform(A::Navigate);board.perform(A::PageBase+A::Nodes);assert(at("SHARE POSITION")<0 && at("PAIRING")>=0);
+            const bool passive=board.listenOnly();board.perform(A::actionFor(at("PASSIVE SCAN")));assert(board.listenOnly()==!passive && !board.sharePosition());
+            const auto plan=board.wifiDwell();board.perform(A::actionFor(at("SCAN PLAN")));assert(board.wifiDwell()==(plan+1)%lookout::wifidwell::Count);
+            board.perform(A::actionFor(at("TAKE ALL")));assert(board.takeAll());
+            board.setBridge(true);board.perform(A::Navigate);board.perform(A::PageBase+A::About);board.perform(A::actionFor(at("DEFAULTS")));assert(board.asking());
+            {Labels q;board.paint(q,size,board.theme());assert(q.cut==0 && q.has("PHONE BRIDGE GOES OFF") && !q.has("NODES + PHONE GO OFF"));}
+            board.perform(A::Accept);assert(board.nodes() && !board.takeAll() && !board.bridge() && board.restores()==1);
+        }
         // ABOUT: RESTORE asks first; CANCEL keeps everything, RESTORE resets all but the way up.
         {   // ABOUT shows the board's own address once it is known (a made-up one here), and RESTORE is still the row under it.
             uint8_t own[6];for(uint8_t i=0;i<6;++i)own[i]=static_cast<uint8_t>(2+i);

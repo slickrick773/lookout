@@ -37,7 +37,7 @@ constexpr bool namesReceiver(uint8_t kind) { return kind == Assign || kind == Up
 // What a board with the key says in the clear to one that has none, while its owner lets it: what deals a node and no more.
 constexpr bool openTo(uint8_t kind) { return kind == Assign || kind == Update || kind == Standing || kind == Lend; }
 // What it takes in the clear from one: what a node hands over. Never a place, an alert or a word to record.
-constexpr bool openFrom(uint8_t kind) { return kind >= Hello && kind <= lastKind && !namesReceiver(kind) && kind != Position && kind != Alerts; }
+constexpr bool openFrom(uint8_t kind) { return kind >= Hello && kind <= lastKind && !namesReceiver(kind) && kind != Position && kind != Alerts && kind != Handheld; }
 
 // The start number for a board switched on now, from the one it kept: written down before a frame goes out. Nought
 // when there are none left, and the board then says nothing locked.

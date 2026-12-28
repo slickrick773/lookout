@@ -25,6 +25,7 @@ test: public-export-test passive-start-test wifi-memory-test crew-scan-test flas
 .PHONY: air-wiring-test
 air-wiring-test:
 	python3 tests/air_wiring_test.py
+	python3 tests/self_update_wiring_test.py
 
 .PHONY: passive-start-test
 passive-start-test:
@@ -263,6 +264,13 @@ node-pack-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_pack_test.cpp -o build/node-pack-test
 	./build/node-pack-test
 	@python3 tests/node_pack_test.py
+
+.PHONY: classic-waiting-test
+test: classic-waiting-test
+classic-waiting-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/classic_waiting_test.cpp -o build/classic-waiting-test
+	./build/classic-waiting-test
 
 .PHONY: node-roles-test
 test: node-roles-test

@@ -10,6 +10,10 @@
 // nothing unfinished. Twenty-four sayings a second apart span nearly two of those passes. The listener tells
 // an alert by its sender and its number: the same one again is counted and let go.
 //
+// The same the other way: a handheld that is a node of the manager hands it what it hears, and what is told from the
+// air itself on another channel than the meeting one would stop at the handheld. So it says those two (handedOn) to
+// the manager and no other, which acknowledges, and the manager lists and tells them as its own.
+//
 // Pure: frames in and out. No radio, no clock, no allocation. One caller at a time for each class: the board
 // keeps its tasks apart.
 #include "air_alerts.h"
@@ -40,6 +44,13 @@ inline const char* radioWord(uint8_t radio) {
 inline const char* managerRadioWord(uint8_t radio) {
     return radio==link::AlertBluetooth?"MGR BLE":radio==link::AlertWifiClient?"MGR WIFI CLIENT":"MGR WIFI";
 }
+// And on the manager, of one a handheld told it.
+inline const char* handRadioWord(uint8_t radio) {
+    return radio==link::AlertBluetooth?"HAND BLE":radio==link::AlertWifiClient?"HAND WIFI CLIENT":"HAND WIFI";
+}
+// What a handheld says on to the manager it is a node of: the two found only in frames the radio itself hears. A twin
+// the manager finds itself in the networks it is handed, and a list's match in the devices.
+inline bool handedOn(const link::Alert& a) {return (a.marks&link::AlertOffList) && (a.entry==Pwnagotchi || a.entry==DeauthFlood);}
 // What a listener calls an alert it cannot name: its place in the sender's list means nothing here.
 inline constexpr const char* unnamedWord="MANAGER ALERT";
 // An ALERTS row's key for one of these: this, and the alert's number. No table's row and no air event has it.
@@ -130,6 +141,12 @@ public:
         if(lastCount_){--sequence_;--frames_;++refused_;}
         lastCount_=0;
     }
+    // The board it was for acknowledged that frame: what was in it has arrived, and is said twice more at the most, for
+    // a board that took it in the moment it was starting.
+    void arrived() {
+        for(std::size_t i=0;i<lastCount_;++i)if(slots_[last_[i]].left>2)slots_[last_[i]].left=2;
+        lastCount_=0;
+    }
     std::size_t unfinished() const {std::size_t n=0;for(const Slot& s:slots_)n+=s.left!=0;return n;}
     uint32_t told() const {return told_;}          // Alerts given to it.
     uint32_t frames() const {return frames_;}      // Frames made and taken by the radio.
@@ -218,13 +235,13 @@ private:
 // the manager says no place. A name is whole, with anything that would break a column made an underscore.
 // A Bluetooth device's maker number is not in the frame, so its column is empty. The line's length, or 0
 // if it would not fit.
-inline std::size_t matchRow(char* out,std::size_t cap,uint32_t ms,const link::Alert& a,const char* label,const char* where) {
+inline std::size_t matchRow(char* out,std::size_t cap,uint32_t ms,const link::Alert& a,const char* label,const char* where,bool hand=false) {
     char clean[link::alertNameMost+1];std::size_t n=0;
     for(;a.name[n] && n<sizeof clean-1;++n){const char c=a.name[n];clean[n]=c<32 || c>126 || c==',' || c=='"'?'_':c;}
     clean[n]=0;
     char detail[8]="";
     if(a.channel && a.radio!=link::AlertBluetooth)std::snprintf(detail,sizeof detail,"%u",static_cast<unsigned>(a.channel));
-    const int length=std::snprintf(out,cap,"%lu,%s,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",static_cast<unsigned long>(ms),a.marks&link::AlertClassic?"MGR BT CLASSIC":managerRadioWord(a.radio),
+    const int length=std::snprintf(out,cap,"%lu,%s,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",static_cast<unsigned long>(ms),hand?handRadioWord(a.radio):a.marks&link::AlertClassic?"MGR BT CLASSIC":managerRadioWord(a.radio),
                                    label && *label?label:unnamedWord,a.level>=link::AlertHigh?"ALERT":"WARN",
                                    a.address[0],a.address[1],a.address[2],a.address[3],a.address[4],a.address[5],clean,detail,static_cast<int>(a.signal),
                                    where && *where?where:",");

@@ -44,7 +44,7 @@ static void rowWhole() {
     bool arrived=false;
     for(int i=0;i<3 && !arrived;++i){if(i)again.fetch_add(1);arrived=c5::NodeRadio::deliver(to,frame,size,25);}
     (arrived?delivered:lost).fetch_add(1);
-    nodes::handOne(frame);                                    // And some of the Bluetooth waiting, whose way out, the Wi-Fi scan, is held.
+    nodes::handAlerts(frame);nodes::handOne(frame);                                    // And some of the Bluetooth waiting, whose way out, the Wi-Fi scan, is held.
     spectrumlive::air.store(false);
 }
 static void heard(void* buffer,int type) {
