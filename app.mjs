@@ -8,6 +8,7 @@ import { Rom, reach, restart, writeAndVerify, ESPRESSIF, BRIDGE } from './rom.mj
 import * as F from './flasher.mjs';
 import { md5 } from './md5.mjs';
 import { CardStep, cardOf, describe } from './card_step.mjs';
+import { PairStep } from './pair_step.mjs';
 
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(done => setTimeout(done, ms));
@@ -21,6 +22,8 @@ let cardInFolder = null;       // What the folder's index says of the card pack 
 let cardRun = null;            // The step, while it runs.
 let cardPort = null;           // The port a handheld was last read, written or answered on: asked first, without the list.
 let cardDoneOn = null;         // Which port and pack the files below went to.
+let pairRun = null;            // Pairing, while it runs.
+let pairPorts = 0;             // Boards this browser has been allowed to use and still sees.
 const cardDone = new Set();    // Files a run that did not finish put on the card: the next press carries on after them.
 
 function say(text) { $('status').textContent = text; }
@@ -57,6 +60,9 @@ function controls() {
   show('packwarn', [moved, said.warning].filter(Boolean).join(' '));
   $('cardput').disabled = !able || busy || !cardInFolder;
   $('cardstop').hidden = !cardRun;
+  $('pairadd').disabled = !able || busy;
+  $('pairgo').disabled = !able || busy || pairPorts < 2;
+  $('pairstop').hidden = !pairRun;
 }
 
 // The pack ages while the page is open, and the folder may be assembled again under it.
@@ -366,6 +372,40 @@ $('cardput').onclick = async () => {
   } finally { cardRun = null; busy = false; controls(); }
 };
 $('cardstop').onclick = () => cardRun?.stop();
+
+// ---- Pairing, through the cables of boards that are running Lookout (pair_step.mjs).
+async function countPorts() {
+  pairPorts = 'serial' in navigator ? (await granted()).length : 0;
+  $('paircount').textContent = pairPorts ? `${pairPorts} board${pairPorts === 1 ? '' : 's'} added and plugged in.${pairPorts < 2 ? ' Pairing takes two or more.' : ''}` : 'No board added yet.';
+  controls();
+}
+$('pairadd').onclick = async () => {
+  try { await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }, { usbVendorId: BRIDGE }] }); }
+  catch (problem) { if (problem?.name !== 'NotFoundError') $('pairstatus').textContent = `Stopped: ${problem.message}`; }
+  await countPorts();
+};
+$('pairgo').onclick = async () => {
+  const tell = text => { $('pairstatus').textContent = text; };
+  busy = true; controls(); show('pairlist', '');
+  try {
+    // The chip's loader, if Connect left it on a port, lets go: what was read of that board no longer holds.
+    if (loader) {
+      await letGo(); board = null; $('confirm').value = ''; $('thiskind').checked = false;
+      show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first';
+      say('The port went to step 4. Connect again before writing.');
+    }
+    pairRun = new PairStep({ say: tell, list: lines => show('pairlist', lines.join('\n')) });
+    controls();
+    const outcome = await pairRun.run((await granted()).map((chosen, i) => ({ name: `Board ${i + 1}`, port: chosen })));
+    tell(outcome.text);
+    log(`pairing: ${outcome.why}, ${outcome.paired} of ${outcome.of}`);      // Counts: no key and no digits.
+  } catch (problem) {
+    tell(`Stopped: ${problem.message}`);
+    log(String(problem?.stack || problem));
+  } finally { pairRun = null; busy = false; await countPorts(); }
+};
+$('pairstop').onclick = () => pairRun?.stop();
+if ('serial' in navigator) for (const change of ['connect', 'disconnect']) navigator.serial.addEventListener(change, () => { if (!busy) countPorts(); });
 $('kind').onchange = choose;
 setInterval(lookAgain, 30000);
 window.addEventListener('focus', lookAgain);
@@ -386,5 +426,6 @@ window.addEventListener('focus', lookAgain);
     // Such a folder may carry a list of its own boards; nothing else asks for one.
     if (bench) await fetch('bench_boards.json').then(got => got.ok ? got.json() : null).then(table => F.know(table)).catch(() => {});
   } catch { show('pack', 'No packs in this folder.'); }
+  await countPorts();
   controls();
 })();

@@ -22,7 +22,7 @@ T-Dongle, which link the same things as each other. The Arduino libraries a node
 | FreeRTOS kernel | Amazon.com and others | MIT | handheld and nodes |
 | lwIP | Swedish Institute of Computer Science | BSD | handheld and nodes |
 | wpa_supplicant | Jouni Malinen and contributors | BSD | handheld and nodes |
-| Mbed TLS | Arm and contributors | Apache 2.0 | handheld and nodes |
+| Mbed TLS; and three files of its 3.6.7, changed and made one, in `kit/include/skateboard/core/chachapoly.h` | Arm and contributors | [Apache 2.0](licenses/Apache-2.0.txt) | handheld and nodes |
 | newlib | Red Hat and others | BSD and alike | handheld and nodes |
 | FatFs | ChaN | FatFs licence (BSD style) | handheld |
 | TLSF allocator | Matthew Conte | BSD | handheld and nodes |
@@ -50,12 +50,29 @@ Read the same way from its own image. It is built with ESP-IDF alone: no Arduino
 | FreeRTOS kernel | Amazon.com and others | MIT |
 | lwIP | Swedish Institute of Computer Science | BSD |
 | wpa_supplicant | Jouni Malinen and contributors | BSD |
-| Mbed TLS 4.1 and TF-PSA-Crypto | Arm and contributors | Apache 2.0 |
+| Mbed TLS 4.1 and TF-PSA-Crypto; and `chachapoly.h` as above, from Mbed TLS 3.6.7 | Arm and contributors | [Apache 2.0](licenses/Apache-2.0.txt) |
 | picolibc, and the newlib it comes from | Keith Packard, Red Hat and others | BSD and alike |
 | FatFs | ChaN | FatFs licence (BSD style) |
 | TLSF allocator | Matthew Conte | BSD |
 | The undefined-behaviour checks' runtime | Linaro | BSD |
 | Mozilla's list of certificate authorities, for uploads and updates | Mozilla | [MPL 2.0](https://www.mozilla.org/MPL/2.0/); the list itself is in [ESP-IDF](https://github.com/espressif/esp-idf/tree/v6.1/components/mbedtls/esp_crt_bundle) |
+| GCC's support libraries, C++'s among them | Free Software Foundation | GPL 3 with the runtime exception, which allows this use |
+| Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` |
+
+### The ESP32-S31-Zero node
+
+Read the same way from its own image. It too is built with ESP-IDF alone, with nothing LGPL in it.
+
+| What | Whose | Licence |
+| --- | --- | --- |
+| ESP-IDF 6.1, with the Wi-Fi, Bluetooth and radio libraries that come as binaries | Espressif Systems | Apache 2.0 |
+| Bluedroid, the Bluetooth host | The Android Open Source Project, Broadcom and others, with Espressif's changes | [Apache 2.0](licenses/Apache-2.0.txt) |
+| FreeRTOS kernel | Amazon.com and others | MIT |
+| lwIP | Swedish Institute of Computer Science | BSD |
+| wpa_supplicant | Jouni Malinen and contributors | BSD |
+| Mbed TLS 4.1 and TF-PSA-Crypto; and `chachapoly.h` as above, from Mbed TLS 3.6.7 | Arm and contributors | [Apache 2.0](licenses/Apache-2.0.txt) |
+| picolibc, and the newlib it comes from | Keith Packard, Red Hat and others | BSD and alike |
+| TLSF allocator | Matthew Conte | BSD |
 | GCC's support libraries, C++'s among them | Free Software Foundation | GPL 3 with the runtime exception, which allows this use |
 | Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` |
 
@@ -68,6 +85,8 @@ Read the same way from its own image. It is built with ESP-IDF alone: no Arduino
   Wi-Fi.
 - [AirGuard](https://github.com/seemoo-lab/AirGuard) by SEEMOO Lab (Apache 2.0): which two bits tell an AirTag from an
   iPhone.
+- The Bluetana study, [*Please Pay Inside*](https://www.usenix.org/conference/usenixsecurity19/presentation/bhaskar) (Bhaskar and
+  others, USENIX Security 2019): which Bluetooth modules were found in fuel-pump skimmers, and how they show themselves.
 - [esp-sdr](https://github.com/ESPARGOS/esp-sdr) notes by ESPARGOS: the figures of the radio's filters.
 
 The rest of the watch list is from the IEEE and Bluetooth SIG registries and from what devices say of themselves in

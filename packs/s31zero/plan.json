@@ -1,0 +1,44 @@
+{
+  "chip": "esp32s31",
+  "kind": "s31zero",
+  "commit": "b6d62a45dba2a74d7f58ff6e476b9975fda7bec5",
+  "assembledAt": 1798492740,
+  "flashBytes": 33554432,
+  "parts": [
+    {
+      "file": "bootloader.bin",
+      "offset": 8192,
+      "bytes": 22448,
+      "sha256": "7b78b00cf6e155b4bf4159c08673b30af8ec6075ee67816b9825581d5b5dca4b",
+      "md5": "6edb9e8c9b25115f41ab5dadb4c678c4"
+    },
+    {
+      "file": "partitions.bin",
+      "offset": 32768,
+      "bytes": 3072,
+      "sha256": "89086da4046c29823a896806e558d1fc5289819080529bab8d3d0d4137327d5d",
+      "md5": "f94ef797325c2fe701f303db1db5a6e5"
+    },
+    {
+      "file": "otadata.bin",
+      "offset": 57344,
+      "bytes": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+      "md5": "84d04c9d6cc8ef35bf825d51a5277699"
+    },
+    {
+      "file": "firmware.bin",
+      "offset": 65536,
+      "bytes": 2169344,
+      "sha256": "8f76516ebc2b8bf43020e42b444e000c45b04cb17e73448198f9c800c22e5e52",
+      "md5": "d56314271555ba35b713bbdd23fca2f4"
+    }
+  ],
+  "nvs": {
+    "offset": 36864,
+    "size": 20480
+  },
+  "build": "0.5.0-B6D62A4",
+  "nodeBuild": 3110,
+  "nodeBoard": 3
+}

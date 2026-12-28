@@ -25,12 +25,12 @@ hobby project, not a safety device.
 **A handheld** only listens from the factory. It transmits when you turn PASSIVE SCAN off, turn on NODES, SHARE POSITION or the
 phone bridge, connect a Chameleon Ultra, or tap SEND to upload.
 
-- **SHARE POSITION** says where the handheld is, and hands a 4.3" board the networks and devices it hears, for as long as it is on. It is
-  not encrypted: anyone near with the right radio can read it.
+- **SHARE POSITION** says where the handheld is, and hands a 4.3" board the networks and devices it hears, for as long as it is on. Between
+  [paired boards](docs/PAIR_YOUR_BOARDS.md) it is encrypted. Without pairing, anyone near with the right radio can read it.
 
 **The 4.3" board** transmits from its first start, because NODES starts on there: it answers nodes and handhelds near it. It also
-says each alert out loud by radio for the handhelds beside it, up to 24 times, with the address and name of what it found. That
-is not encrypted either, and has no switch in this version.
+says each alert out loud by radio for the handhelds beside it, up to 24 times, with the address and name of what it found. Paired,
+only your own boards can read that. SEND ALERTS in SETTINGS, NODES + PHONE, PAIRING switches it off.
 
 **A powered node** calls for a handheld or a 4.3" board.
 It asks for scan responses only on that board's instruction. It returns to passive scanning after
@@ -38,15 +38,22 @@ It asks for scan responses only on that board's instruction. It returns to passi
 Powering off the handheld was desk-checked only. If its saved settings cannot be read at power-on it starts as from
 the factory and writes nothing over them until they read again; most settings you touch meanwhile are kept as you set them. It has no jamming, no password guessing and no fake networks.
 
-**Lookout boards do not check who is talking.** There is no pairing and no password between them. With NODES on, another board near
+**An ESP32-S31-Zero node** calls out over Bluetooth while SKIMMER SEARCH is on, whatever PASSIVE SCAN says: it asks every Bluetooth Classic
+device in range to answer, for about five seconds in every twelve, and then makes a short contact with each one that answered
+without its name, to ask for it. It does not pair with them or log in. SKIMMER SEARCH is on from the start and only a 4.3" board asks
+for it: SETTINGS, ALERTS there switches it off. The node then does as any other, and PASSIVE SCAN is heeded.
+
+**Until you pair your boards they do not check who is talking.** Pair them: [how](docs/PAIR_YOUR_BOARDS.md). Unpaired, with NODES on, another board near
 you, or somebody pretending to be one, can start or stop your handheld's recording. With SHARE POSITION on as well, another 4.3" board can take
-your handheld as its node. Near other people's Lookout boards, look at REC now and then, or turn both off.
+your handheld as its node. Paired boards take none of that from a stranger. Two limits: while PAIRED ONLY is off, a stranger's board can still pose as a
+node with no key and hand over made-up networks; and pairing does not hide that your boards are there, or stop jamming.
 
 ## What it keeps
 
 Nearly everything is on the microSD card, unencrypted. The rest is in the board's own memory, also unencrypted:
-your settings and the MINE list, up to 32 addresses of devices you marked as yours. The installer's backup file
-holds a copy of that memory, so treat the backup like the board.
+your settings, the pairing key and the MINE list, up to 32 addresses of devices you marked as yours. The installer's backup file
+holds a copy of that memory, so treat the backup like the board. Somebody who gets hold of a board can read the key out of it: make a
+new key and pair the rest again.
 
 - **Recordings** hold where you went, when, and the devices heard there. Uploads may become public.
 - **Captures** are off until you turn them on. They can include other people's traffic, so capture only where
