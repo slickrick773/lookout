@@ -3,6 +3,7 @@
 #include <cassert>
 #include <fstream>
 #include <iterator>
+#include <string>
 #include <vector>
 
 int main(int argc,char** argv) {

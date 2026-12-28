@@ -1,6 +1,7 @@
 // Writes the whole request WiGLE would get for a recording packed as a zip. Run by wigle_zip_test.py,
 // which packs the rows and reads the request back with its own zip reader.
 #include "upload_plan.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <fstream>

@@ -4,6 +4,7 @@
 #include "turn.h"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 using namespace lookout;
 

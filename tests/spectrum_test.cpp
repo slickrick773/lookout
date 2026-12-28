@@ -3,6 +3,7 @@
 #include "spectrum_page.h"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <complex>
 #include <memory>

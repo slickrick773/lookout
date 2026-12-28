@@ -2,6 +2,7 @@
 #include "../firmware/ws_c5_35/src/watchlist_data.h"
 #include "ble_watchlist.h"
 #include <cassert>
+#include <cstdio>
 #include <string>
 
 int main() {

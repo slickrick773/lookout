@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <initializer_list>
+#include <memory>
 #include <set>
 #include <thread>
 #include <tuple>

@@ -2,6 +2,7 @@
 // answers and a card of memory out. Made-up contents only.
 #include "card_put.h"
 #include "node_update_plan.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <map>
