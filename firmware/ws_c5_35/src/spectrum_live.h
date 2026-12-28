@@ -33,13 +33,23 @@ static uint16_t turnWithNodesMs=40,turnAloneMs=80,settleUs=2000;
 static uint16_t restLeastMs=60;
 static uint8_t burstsAStep=4,backWay=1;
 static bool pace=true;
+// Lent to a board that manages (lent_run.h): the same task sweeps 5 GHz for it, or sits on one channel and listens. Nothing
+// but that board is waited for on the meeting channel then and the Wi-Fi scan is held, so a turn follows the last one's
+// arithmetic at once. One burst a step, where a lent node takes two: a row in half the time, for about 0.4 dB more spread
+// a place (measured on a node). No settle to speak of, as on the node.
+static std::atomic<bool> lentSweep{false};static std::atomic<uint8_t> lentSit{0};
+static std::atomic<bool> air{false};                    // Whose the radio is while lent: a turn's, or a frame's on its way out. Never both.
+static void (*lentRow)()=nullptr;                   // A row is whole: hand it over, from this task.
+constexpr uint16_t lentTurnMs=60,lentRestMs=30,lentStayMs=120,lentSettleUs=250;constexpr uint8_t lentBursts=1;
+static void (*lentHeard)(void* packet,int type)=nullptr;static void (*lentStayed)(uint32_t ms)=nullptr;
+static bool takeAir(uint32_t waitMs) {for(uint32_t i=0;air.exchange(true);++i){if(i>=waitMs)return false;vTaskDelay(1);}return true;}
 
 struct Work {
     sp::Transform transform;
     sp::Sweep taking;
     sp::Gain gain;
     uint32_t kept[stepsMost*burstsMost][sp::burstSamples];
-    uint8_t got[stepsMost];                              // Bursts that arrived, step by step.
+    uint8_t got[stepsMost*burstsMost];                   // Bursts that arrived, step by step.
 };
 static Work* work=nullptr;static lookout::SpectrumRoom* room=nullptr;
 static SemaphoreHandle_t lock=nullptr;                   // Round `taking`: the task writes it, the run loop copies it.
@@ -76,23 +86,24 @@ static void reckon() {
 }
 // One turn on the radio: as many steps of the sweep as fit, and never more than one sweep.
 // Returns the milliseconds the radio was away from the scans.
-static uint32_t turn(bool withNodes) {
+static uint32_t turn(bool withNodes,bool lent) {
     static portMUX_TYPE shut=portMUX_INITIALIZER_UNLOCKED;
     auto& guest=c5::RadioGuest::shared();
     if(!guest.begin(c5::RadioTurns::shared(),1500,[]{vTaskDelay(1);})){refusedTurns.fetch_add(1);vTaskDelay(pdMS_TO_TICKS(20));return 0;}
-    const uint32_t from=millis(),budget=withNodes?turnWithNodesMs:turnAloneMs;
+    const uint32_t from=millis(),budget=lent?lentTurnMs:withNodes?turnWithNodesMs:turnAloneMs,settle=lent?lentSettleUs:settleUs;
+    const uint8_t each=lent?lentBursts:burstsAStep;
     uint8_t channel=0;wifi_second_chan_t second=WIFI_SECOND_CHAN_NONE;esp_wifi_get_channel(&channel,&second);
     const sp::Band& b=work->taking.band();
-    const size_t most=std::min<size_t>(stepsMost,b.steps());
+    const size_t most=std::min<size_t>(lent?stepsMost*burstsMost/each:stepsMost,b.steps());
     do {
         iq::tune(b.centerMHz(stepAt),work->gain.value());
         work->gain.limits(iq::gainMost());
         const uint32_t tuned=micros();
-        for(uint32_t gone=0;gone<settleUs;gone=micros()-tuned) {
-            if(settleUs-gone>=1500)vTaskDelay(1);else delayMicroseconds(settleUs-gone);
+        for(uint32_t gone=0;gone<settle;gone=micros()-tuned) {
+            if(settle-gone>=1500)vTaskDelay(1);else delayMicroseconds(settle-gone);
         }
         uint8_t got=0;
-        for(size_t i=0;i<burstsAStep;++i) {
+        for(size_t i=0;i<each;++i) {
             portENTER_CRITICAL(&shut);
             const uint32_t at=micros();const bool arrived=iq::take(sp::burstSamples);const uint32_t took=micros()-at;
             portEXIT_CRITICAL(&shut);
@@ -105,7 +116,7 @@ static uint32_t turn(bool withNodes) {
     } while(heldSteps<most && millis()-from<budget);
     // Back as it was found: the library's own gain, and the channel the scans left the radio on.
     iq::release();
-    const uint8_t home=channel?channel:1;
+    const uint8_t home=channel && !lent?channel:1;         // Lent: the meeting channel, whatever the scan was held on.
     if(backWay==2)esp_wifi_set_channel(home==1?6:1,WIFI_SECOND_CHAN_NONE);
     if(esp_wifi_set_channel(home,WIFI_SECOND_CHAN_NONE)!=ESP_OK)notBack.fetch_add(1);
     const uint32_t took=millis()-from;
@@ -114,25 +125,41 @@ static uint32_t turn(bool withNodes) {
     if(took>worstTurnMs.load())worstTurnMs.store(took);
     return took;
 }
+// One stay on another channel, listening, for the board this one is lent to.
+static void stay(uint8_t channel) {
+    auto& guest=c5::RadioGuest::shared();
+    if(!guest.begin(c5::RadioTurns::shared(),1500,[]{vTaskDelay(1);})){refusedTurns.fetch_add(1);vTaskDelay(pdMS_TO_TICKS(20));return;}
+    const uint32_t from=millis();
+    guest.hear(lentHeard);
+    if(esp_wifi_set_channel(channel,WIFI_SECOND_CHAN_NONE)==ESP_OK){vTaskDelay(pdMS_TO_TICKS(lentStayMs));if(lentStayed)lentStayed(lentStayMs);}
+    guest.hear(nullptr);
+    if(esp_wifi_set_channel(1,WIFI_SECOND_CHAN_NONE)!=ESP_OK)notBack.fetch_add(1);
+    guest.end(millis()-from);
+}
 static void task(void*) {
     bool was=false;uint32_t forgot=0;
     for(;;) {
-        const bool go=wanted.load() && !hold.load();
+        const uint8_t sit=lentSit.load();
+        const bool go=sit || (wanted.load() && !hold.load());
         if(go!=was){c5::RadioGuest::shared().open(go);was=go;}
         if(!go){vTaskDelay(pdMS_TO_TICKS(50));continue;}
+        if(sit){if(takeAir(60)){stay(sit);air.store(false);}vTaskDelay(pdMS_TO_TICKS(lentRestMs));continue;}
         if(const uint8_t b=band.load();b!=work->taking.bandIndex()) {
             xSemaphoreTake(lock,portMAX_DELAY);work->taking.start(b);xSemaphoreGive(lock);
             stepAt=0;
         }
         if(const uint32_t f=forgets.load();f!=forgot){forgot=f;xSemaphoreTake(lock,portMAX_DELAY);work->taking.forgetHeld();xSemaphoreGive(lock);}
-        const bool withNodes=nodes::on;
-        const uint32_t away=turn(withNodes),back=millis();
+        const bool withNodes=nodes::on,lent=lentSweep.load();
+        if(lent && !takeAir(60))continue;
+        const uint32_t away=turn(withNodes,lent),back=millis(),had=rows.load();
+        if(lent)air.store(false);
         reckon();
+        if(lent && rows.load()!=had){if(lentRow)lentRow();taken.store(rows.load());}
         stackLeft.store(uxTaskGetStackHighWaterMark(nullptr));
         // The scans' turn, the arithmetic above being part of it. With nodes the radio sits on
         // their channel between the scan's short passes, and they get twice as long there as the
         // sweep took; alone, the next channel scan is the rest, and it is let in first.
-        const uint32_t rest=withNodes?std::max<uint32_t>(restLeastMs,2*away):15,gone=millis()-back;
+        const uint32_t rest=lent?lentRestMs:withNodes?std::max<uint32_t>(restLeastMs,2*away):15,gone=millis()-back;
         vTaskDelay(pdMS_TO_TICKS(gone<rest?rest-gone:1));
         // No sweep is begun that the page could not draw: it waits here until the page has taken
         // the last one, so every sweep is seen, they come evenly, and the radio is left alone meanwhile.
@@ -220,15 +247,16 @@ static void step() {
     static bool was=false;static uint32_t shown=0,told=0;
     if(open && !was){shown=rows.load();taken.store(shown);}   // Sweeps from an earlier visit are not this one's.
     was=open;
+    const bool lent=!open && lentSweep.load();
     // The phone link first (see the top of this file).
     const auto link=c5::BleBridge::stats();
-    bridgeHeld=open;
+    bridgeHeld=open || lent;
     const bool clear=!link.connected && !link.enabled;
     if(open) {
         page.trouble(link.connected?"PHONE LINK CLOSING":nullptr);
         page.note(theScreen().settings().bridge()?"PHONE LINK PAUSED":"ALERTS STAY ON");
     }
-    band.store(page.band());hold.store(page.onHold());forgets.store(page.forgets());wanted.store(open && clear);
+    band.store(lent?1:page.band());hold.store(!lent && page.onHold());forgets.store(page.forgets());wanted.store((open || lent) && clear);
     if(!open)return;
     if(!page.onHold())backlight.wake(millis());          // It is there to be watched: the screen stays lit.
     if(const uint32_t now=rows.load();now!=shown && !theRuntime().busy()) {

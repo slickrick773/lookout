@@ -2,8 +2,6 @@
 
 Lookout sends its wardriving recordings (`lookout_wardrive_NNN.csv`) to WarDrift, WiGLE and WDG Wars from the FILES page. Nothing is sent by itself. This page is how to use it.
 
-WDG Wars has had one real recording (2026-12-16, 0.9 MB, from a handheld; it went up). It is in SEND ALL since the same day. `docs/WDGWARS-PLAN.md` has its public API summary and the plan.
-
 ## The keys file
 
 A plain text file named `lookout_upload.cfg` in the card's top folder, written on a computer or on the handheld (below). One `name=value` on each line; a line starting `#` is a comment.
@@ -48,7 +46,7 @@ The restart is for memory: with Lookout running there is not enough internal mem
 
 ## What counts as due
 
-Every closed recording in the card's top folder that a service has no mark for. To keep a recording from being sent, move it into a folder on the card; only the top folder is looked at.
+Every closed recording that a service has no mark for: each drive in `Lookout/Drives`, and older recordings in the card's top folder. **SEND ALL sends every one of them.** To keep a drive private, send only the drives you pick, or take its folder out of `Lookout/Drives` first, on a computer.
 
 Each recording has a marks file beside it, `lookout_wardrive_NNN.upl`, with a line for each thing a service answered for good:
 

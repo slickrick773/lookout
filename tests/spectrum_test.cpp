@@ -106,6 +106,39 @@ int main() {
         assert(w.sweeps()==2 && w.live(0)==Sweep::unheard);
     }
 
+    // Steps of a sweep's own, for a radio tuned to Wi-Fi channels alone: every other channel, 10 MHz apart. A
+    // tone is found where it is, the two ends of the band no step reaches are unheard, a sweep ends at the plan's
+    // last step, and with no plan the band's own steps are taken as before.
+    {
+        Sweep w(0);
+        assert(w.stepCount()==w.band().steps() && w.centerAt(0)==2406 && w.centerAt(6)==2478 && w.centerMHz()==2406);
+        w.plan({2412,10,7});
+        assert(w.stepCount()==7 && w.centerAt(0)==2412 && w.centerAt(3)==2442 && w.centerAt(6)==2472 && w.centerMHz()==2412);
+        std::size_t steps=0;
+        for(bool end=false;!end;++steps){const bool c=burst(t,w.centerMHz(),{{2437.3,30},{2456.2,30}});w.add(t,c);end=w.next();}
+        assert(steps==7 && w.sweeps()==1 && w.step()==0);
+        assert(w.live(cellOf(w.band(),2437.3))>=20 && w.live(cellOf(w.band(),2456.2))>=20 && w.live(cellOf(w.band(),2447.2))<6);
+        // Half the way to the next centre is kept either side, and no more: 5 MHz, so the band's ends are unheard.
+        assert(w.live(cellOf(w.band(),2406))==Sweep::unheard && w.live(cellOf(w.band(),2478))==Sweep::unheard && w.live(cellOf(w.band(),2407.5))!=Sweep::unheard && w.live(cellOf(w.band(),2476.2))!=Sweep::unheard);
+        // Every place is one step's: a tone 7 MHz over a centre is the next step's alone, heard where it is and once.
+        {Sweep one(0);one.plan({2412,10,7});
+         for(std::size_t s=0;s<7;++s){if(s==1){const bool c=burst(t,one.centerMHz(),{{2419.2,30}});one.add(t,c);}one.next();}
+         assert(one.live(cellOf(one.band(),2419.2))>=20 && one.live(cellOf(one.band(),2416.2))==Sweep::unheard && one.live(cellOf(one.band(),2427.5))==Sweep::unheard);}
+        w.start(0);assert(w.stepCount()==7 && w.sweeps()==0);                      // A plan outlives start().
+        Sweep copy=w;assert(copy.stepCount()==7 && copy.centerAt(1)==2422);        // And goes with a sweep handed to the page.
+        w.plan({2412,5,13});assert(w.stepCount()==13 && w.centerAt(12)==2472);
+        // The band's ends, for a radio whose filter passes more: heard to 9 MHz below the first centre and above the
+        // last and no further, and a tone 8 MHz under the first centre is found.
+        w.plan({2412,10,7,9});
+        for(bool end=false;!end;){const bool c=burst(t,w.centerMHz(),{{2404.2,30}});w.add(t,c);end=w.next();}
+        assert(w.live(cellOf(w.band(),2404.2))>=20 && w.live(cellOf(w.band(),2403.5))!=Sweep::unheard && w.live(cellOf(w.band(),2480.5))!=Sweep::unheard);
+        assert(w.live(cellOf(w.band(),2402))==Sweep::unheard && w.live(cellOf(w.band(),2482))==Sweep::unheard);
+        w.plan({2412,10,7,200});                                                    // Never past what the samples hold.
+        for(bool end=false;!end;){const bool c=burst(t,w.centerMHz(),{});w.add(t,c);end=w.next();}
+        assert(w.live(cellOf(w.band(),2402))==Sweep::unheard && w.live(cellOf(w.band(),2403.5))!=Sweep::unheard);
+        w.plan({});assert(w.stepCount()==w.band().steps() && w.centerAt(0)==2406);
+    }
+
     // The gain goes down when bursts hit the end stop and creeps back up.
     {
         Gain g;g.limits(80);assert(g.value()==60);

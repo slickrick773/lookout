@@ -38,6 +38,67 @@
 //   Updated  node to handheld: what came of an Update, step by step. A handheld from before
 //           this kind refuses it.
 //
+//   Radio   node to handheld, after a Hello: which board the node is, and what its radio has
+//           (Wi-Fi on 2.4, 5 and 6 GHz, Bluetooth LE and Classic, 802.15.4). Every node before
+//           this kind had Wi-Fi on 2.4 and 5 GHz and Bluetooth LE, and a node that never sends
+//           one is taken to have those (radioBefore). A handheld from before it refuses the
+//           frame and deals as it did, so a node without 5 GHz must go on leaving the channels
+//           it is given and has not got.
+//
+//   Chip    node to handheld, after a Hello: how the chip itself is. Its temperature, so far. A node
+//           from before this kind never sends one, and its temperature is then not said; a
+//           handheld from before it refuses the frame and deals as it did.
+//
+//   Position  handheld to whoever listens, addressed to no one: where it is, how fast and which
+//           way it is going, and a few counts of what it has. For a board that shows a ride
+//           as it happens and sends nothing itself. A node, or a handheld from before this
+//           kind, refuses it and carries on. It goes in the clear, as every frame here does:
+//           anyone in range who knows this form reads where the sender is, so a product sends
+//           it only where its owner has chosen to.
+//
+//   Alerts  a board that manages nodes to whoever listens, addressed to no one: what it has just told its
+//           holder of, a few at a time, each with a number of its own so that one heard twice is told once.
+//           For a handheld riding beside it whose nodes hand what they hear to that board and not to it.
+//           Nobody answers, so the sender says each one several times. A node, or a handheld from before
+//           this kind, refuses it and carries on. In the clear, as the rest: it names what was heard.
+//
+//   Standing  a board that manages to one node, with the Assign that answers its Hello: how much that
+//           board wants nodes. Off: it manages nothing, and a node that still says Hello to it is to look
+//           for another. On: it takes a node that has no one. Take all: it takes a node from a board that
+//           is only on. What a node does with it is the product's; the usual is to work for the higher
+//           standing and, between equals, to stay where it is. A board from before this kind never sends
+//           one and is taken to be on (standingBefore); a node from before it refuses the frame and works
+//           for whoever last sent it an Assign, as it did.
+//   Claim   a board that manages to one node: the number of the fleet the node is to belong to, 1 to 254,
+//           or 0 to let it go. That number is the network every frame starts with, so a node that has
+//           taken one speaks and listens on it alone, and is deaf to a board of another number and unseen
+//           by it. A claim goes on the network the node is on now: 0 to an open node, the fleet's own to
+//           let one go. It is an identifier and not a secret, and nothing here signs it. A node from
+//           before this kind refuses the frame and stays open.
+//   Looking  node to everyone, every so often while it works for a board: the standing of that board, so
+//           that a board of a higher standing may answer with its own and have the node. A board of the
+//           same standing or a lower one says nothing, and so does one from before this kind, which
+//           refuses the frame: a node that looks is no more seen by them than one that does not. The
+//           node's own board answers too if the node has its standing wrong. A node with no board does
+//           not look: it says its Hello to everyone, as it always has.
+//
+//   Lend    a board that manages to one node, with the Assign that answers its Hello: leave the round and sit
+//           on one channel for the board, which has no radio to spare for it or none that reaches it. What
+//           for (to follow one address's signal, so far), where, how long to stay away between two visits to
+//           the meeting channel, and for how many seconds this saying holds. The board says it again at every
+//           visit for as long as it wants the node; a node that hears no saying for that long goes back to
+//           its plan by itself. A saying that asks for nothing gives the node back at once. Each asking has a
+//           number: the same number again is the same asking. A node from before this kind refuses the frame
+//           and goes on with its round, and never sends a Lent: the board knows by that, and by the build in
+//           the node's Hello.
+//   Lent    node to the board it works for, at each visit while it is lent and once when that ends: which
+//           asking, and what came of it (sitting, ended and why, or refused and why). A board from before
+//           this kind refuses it.
+//   Readings  node to the board, at each visit while it follows an address: the frames that address sent
+//           while the node sat on its channel, each with its strength and how long before this frame it was
+//           heard, oldest first. The node's clock is not the board's, so a reading's time is an age; the
+//           board takes it off its own clock. A board from before this kind refuses it.
+//
 // A frame of another version, another network or another shape is refused whole. Numbers of
 // more than a byte go low byte first.
 #include "skateboard/core/ble_heard.h"
@@ -51,7 +112,8 @@ namespace skateboard::core::nodelink {
 constexpr uint8_t version = 2;            // 2: a Hello also says why and how often the node has started.
 constexpr std::size_t maxFrame = 250, headerSize = 8;
 constexpr uint8_t reportChannel = 1;       // Where a node and its handheld meet. The handheld stays here.
-enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10 };
+enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22 };
+constexpr uint8_t lastKind = Rows;         // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
 
 struct Header {
     uint8_t kind = 0, network = 0;
@@ -106,7 +168,7 @@ constexpr std::size_t fixedNetwork = 15;   // The bytes of a network before its 
 // frames, of this version, on this network.
 inline bool read(const uint8_t* frame, std::size_t length, uint8_t network, Header& out) {
     if (!frame || length < headerSize || length > maxFrame || frame[0] != 'S' || frame[1] != 'N' || frame[2] != version) return false;
-    if (frame[3] < Hello || frame[3] > Updated || frame[4] != network) return false;
+    if (frame[3] < Hello || frame[3] > lastKind || frame[4] != network) return false;
     out.kind = frame[3]; out.network = frame[4]; out.node[0] = frame[5]; out.node[1] = frame[6]; out.node[2] = frame[7];
     return true;
 }
@@ -574,6 +636,553 @@ inline bool readUpdated(const uint8_t* frame, std::size_t length, UpdateState& o
     const uint8_t* p = frame + headerSize;
     if (!p[0] || !updateStep(p[1])) return false;
     out.board = p[0]; out.step = p[1]; out.build = detail::get16(p + 2); out.received = detail::get32(p + 4);
+    return true;
+}
+
+// --- Radio: the board, then what its radio has. Two bytes, and no more or fewer.
+enum RadioMark : uint8_t {
+    Wifi24Ghz = 1, Wifi5Ghz = 2, Wifi6Ghz = 4,
+    BluetoothLe = 8, BluetoothClassic = 16,
+    Radio802154 = 32,
+};
+// What a node that has never said is taken to have: what every node had before this kind.
+constexpr uint8_t radioBefore = Wifi24Ghz | Wifi5Ghz | BluetoothLe;
+struct RadioHas {
+    uint8_t board = 0;                     // Which board this node is, by the product's own numbers, as an Update names it. Never 0.
+    uint8_t marks = radioBefore;           // RadioMark, added up. A mark with no meaning yet is kept, and neither refused nor acted on.
+};
+constexpr std::size_t radioSize = headerSize + 2;
+inline std::size_t writeRadio(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const RadioHas& r) {
+    if (room < radioSize || !r.board) return 0;
+    detail::header(out, Radio, network, node);
+    out[headerSize] = r.board; out[headerSize + 1] = r.marks;
+    return radioSize;
+}
+// False for a frame that is not this kind, is not this long, or names no board. Marks this
+// reader does not know come out as they went in: a handheld older than a node must not take
+// the node for one from before this kind because of them.
+inline bool readRadio(const uint8_t* frame, std::size_t length, RadioHas& out) {
+    if (!frame || length != radioSize || frame[3] != Radio || !frame[headerSize]) return false;
+    out.board = frame[headerSize]; out.marks = frame[headerSize + 1];
+    return true;
+}
+// Whether a radio with these marks can be on this Wi-Fi channel, as a plan names channels:
+// 1 to 14 are 2.4 GHz and 32 to 177 are 5 GHz. A plan has no way to name a 6 GHz channel yet.
+constexpr bool radioCovers(uint8_t marks, uint8_t channel) {
+    return channel >= 1 && channel <= 14 ? (marks & Wifi24Ghz) != 0 : channel >= 32 && channel <= 177 ? (marks & Wifi5Ghz) != 0 : false;
+}
+
+// --- Position: where the handheld is and what it has, in thirty-three bytes and no more or fewer.
+enum PositionMark : uint8_t {
+    HasFix = 1,                            // The latitude and longitude are a position, and `ageTenths` is its age.
+    HasTime = 2,                           // `utc` is the receiver's own time.
+    HasSpeed = 4, HasCourse = 8,           // The receiver said how fast and which way.
+    Recording = 16,                        // The sender is recording.
+};
+struct PositionNow {
+    uint8_t marks = 0;                     // PositionMark, added up. A mark with no meaning yet is kept, and neither refused nor acted on.
+    int32_t latitudeE7 = 0, longitudeE7 = 0;   // Degrees times ten million, north and east positive. Zero without a fix.
+    uint8_t ageTenths = 0;                 // How old the position is, in tenths of a second; 255 is that or more.
+    uint16_t speedCms = 0;                 // Over the ground, in centimetres a second.
+    uint16_t courseCdeg = 0;               // Over the ground, in hundredths of a degree from north, under 36000.
+    uint8_t satellites = 0, hdopTenths = 0;    // Used in the solution; its spread in tenths (0: not said, 255: that or more).
+    uint32_t utc = 0;                      // Seconds since 1970, UTC.
+    uint16_t sequence = 0;                 // One more with each frame, so a listener can count what it missed.
+    uint32_t networks = 0, bluetooth = 0;  // What the sender holds now: Wi-Fi networks and Bluetooth devices.
+    uint16_t alerts = 0;                   // Alerts it has told.
+    uint8_t nodes = 0;                     // Nodes working for it now.
+};
+constexpr std::size_t positionSize = headerSize + 33;
+constexpr int32_t latitudeMostE7 = 900000000, longitudeMostE7 = 1800000000;
+constexpr uint16_t courseEnd = 36000;
+// Degrees to and from the frame's whole numbers, to the nearest. Outside a half turn it is held at the end.
+inline int32_t degreesE7(double degrees) {
+    const double scaled = degrees * 1e7;
+    if (!(scaled > -1800000000.5)) return -longitudeMostE7;
+    if (!(scaled < 1800000000.5)) return longitudeMostE7;
+    return static_cast<int32_t>(scaled < 0 ? scaled - 0.5 : scaled + 0.5);
+}
+constexpr double degreesOf(int32_t e7) { return e7 / 1e7; }
+// Whether what is marked as present could be so: a place on the globe, a course under a full turn.
+constexpr bool positionHolds(const PositionNow& p) {
+    return (!(p.marks & HasFix) || (p.latitudeE7 >= -latitudeMostE7 && p.latitudeE7 <= latitudeMostE7
+                                    && p.longitudeE7 >= -longitudeMostE7 && p.longitudeE7 <= longitudeMostE7))
+        && (!(p.marks & HasCourse) || p.courseCdeg < courseEnd);
+}
+// Zero if there is no room or what is marked could not be so. What is not marked goes as zero,
+// whatever the sender left there: a place from before the fix was lost is not sent.
+inline std::size_t writePosition(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const PositionNow& p) {
+    if (room < positionSize || !positionHolds(p)) return 0;
+    detail::header(out, Position, network, node);
+    uint8_t* b = out + headerSize;
+    const bool fix = p.marks & HasFix;
+    b[0] = p.marks;
+    detail::put32(b + 1, fix ? static_cast<uint32_t>(p.latitudeE7) : 0); detail::put32(b + 5, fix ? static_cast<uint32_t>(p.longitudeE7) : 0);
+    b[9] = fix ? p.ageTenths : 0;
+    detail::put16(b + 10, p.marks & HasSpeed ? p.speedCms : 0); detail::put16(b + 12, p.marks & HasCourse ? p.courseCdeg : 0);
+    b[14] = p.satellites; b[15] = p.hdopTenths;
+    detail::put32(b + 16, p.marks & HasTime ? p.utc : 0);
+    detail::put16(b + 20, p.sequence);
+    detail::put32(b + 22, p.networks); detail::put32(b + 26, p.bluetooth);
+    detail::put16(b + 30, p.alerts); b[32] = p.nodes;
+    return positionSize;
+}
+// False for a frame that is not this kind, is not this long, or says what could not be so.
+// Marks this reader does not know come out as they went in.
+inline bool readPosition(const uint8_t* frame, std::size_t length, PositionNow& out) {
+    if (!frame || length != positionSize || frame[3] != Position) return false;
+    const uint8_t* b = frame + headerSize;
+    PositionNow p;
+    p.marks = b[0];
+    p.latitudeE7 = static_cast<int32_t>(detail::get32(b + 1)); p.longitudeE7 = static_cast<int32_t>(detail::get32(b + 5));
+    p.ageTenths = b[9];
+    p.speedCms = detail::get16(b + 10); p.courseCdeg = detail::get16(b + 12);
+    p.satellites = b[14]; p.hdopTenths = b[15];
+    p.utc = detail::get32(b + 16); p.sequence = detail::get16(b + 20);
+    p.networks = detail::get32(b + 22); p.bluetooth = detail::get32(b + 26);
+    p.alerts = detail::get16(b + 30); p.nodes = b[32];
+    if (!positionHolds(p)) return false;
+    // What is not marked is not there, whatever the bytes say.
+    if (!(p.marks & HasFix)) { p.latitudeE7 = p.longitudeE7 = 0; p.ageTenths = 0; }
+    if (!(p.marks & HasSpeed)) p.speedCms = 0;
+    if (!(p.marks & HasCourse)) p.courseCdeg = 0;
+    if (!(p.marks & HasTime)) p.utc = 0;
+    out = p;
+    return true;
+}
+// How many frames a listener missed between two it heard, by their numbers, which go round.
+constexpr uint16_t positionsMissed(uint16_t before, uint16_t now) { return static_cast<uint16_t>(now - before - 1); }
+
+// --- Drive: a manager asks one handheld to record or to stop, in three bytes. As an Assign does, the
+// header names the board it is for. The asker says it again until that board's Position shows it done, so
+// each asking carries a number: the same number again is the same asking, and is acted on once.
+enum DriveWant : uint8_t { DriveStop = 0, DriveRecord = 1 };
+struct DriveAsk {
+    uint8_t want = DriveStop;              // DriveWant. One with no meaning yet is read, and not acted on.
+    uint16_t asking = 0;                   // One more with each new asking, not with each saying of it.
+};
+constexpr std::size_t driveSize = headerSize + 3;
+inline std::size_t writeDrive(uint8_t* out, std::size_t room, uint8_t network, const uint8_t to[3], const DriveAsk& a) {
+    if (!out || room < driveSize) return 0;
+    detail::header(out, Drive, network, to);
+    out[headerSize] = a.want; detail::put16(out + headerSize + 1, a.asking);
+    return driveSize;
+}
+// False for a frame that is not this kind or not this long.
+inline bool readDrive(const uint8_t* frame, std::size_t length, DriveAsk& out) {
+    if (!frame || length != driveSize || frame[3] != Drive) return false;
+    out.want = frame[headerSize]; out.asking = detail::get16(frame + headerSize + 1);
+    return true;
+}
+
+// --- Chip: what is said, then the temperature. Two bytes, and a reader takes more: what follows them is
+// for a later reader, so that more can be said of the chip without a new kind and without a reader of
+// today losing the temperature.
+enum ChipMark : uint8_t {
+    HasTemperature = 1,                    // `celsius` is the chip's own sensor's reading.
+};
+struct ChipNow {
+    uint8_t marks = 0;                     // ChipMark, added up. A mark with no meaning yet is kept, and neither refused nor acted on.
+    int8_t celsius = 0;                    // Whole degrees Celsius, by the chip's own sensor: the silicon, not the air round it.
+};
+constexpr std::size_t chipSize = headerSize + 2;
+// A reading in degrees to the frame's whole number, to the nearest, held at what a byte holds.
+constexpr int8_t wholeCelsius(double degrees) {
+    return !(degrees > -127.5) ? int8_t(-128) : !(degrees < 126.5) ? int8_t(127) : static_cast<int8_t>(degrees < 0 ? degrees - 0.5 : degrees + 0.5);
+}
+// Zero if there is no room. What is not marked goes as zero, whatever the sender left there.
+inline std::size_t writeChip(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const ChipNow& c) {
+    if (!out || room < chipSize) return 0;
+    detail::header(out, Chip, network, node);
+    out[headerSize] = c.marks; out[headerSize + 1] = c.marks & HasTemperature ? static_cast<uint8_t>(c.celsius) : 0;
+    return chipSize;
+}
+// False for a frame that is not this kind or is shorter than this. A longer one is read as far as this
+// goes. Marks this reader does not know come out as they went in, and what is not marked is not there.
+inline bool readChip(const uint8_t* frame, std::size_t length, ChipNow& out) {
+    if (!frame || length < chipSize || length > maxFrame || frame[3] != Chip) return false;
+    out.marks = frame[headerSize];
+    out.celsius = out.marks & HasTemperature ? static_cast<int8_t>(frame[headerSize + 1]) : int8_t(0);
+    return true;
+}
+
+// --- Alerts: a sum of the sender's list, a number that is one more with each frame, a count, then each alert:
+// its own number, its level, which radio heard it, marks, which entry of the list it is, the address, signal
+// and channel as last heard, how long ago it was told, then the length of the thing's name and the name.
+enum AlertRadio : uint8_t { AlertWifi = 1, AlertBluetooth = 2, AlertWifiClient = 3 };   // A network; a Bluetooth device; a Wi-Fi device asking for a network.
+enum AlertLevel : uint8_t { AlertWarn = 1, AlertHigh = 2 };
+enum AlertMark : uint8_t {
+    AlertRandomAddress = 1,                // The address is one the device made up, as Bluetooth devices do.
+    AlertOffList = 2,                      // `entry` is no place in the list: it is the product's own number for something told from the air itself.
+};
+struct Alert {
+    uint16_t number = 0;                   // The telling's own: one more with each new alert, not with each saying of it.
+    uint8_t level = 0;                     // An AlertLevel, never 0. One with no meaning yet is read, and the reader's to leave alone.
+    uint8_t radio = 0;                     // An AlertRadio. Likewise.
+    uint8_t marks = 0;                     // AlertMark, added up. A mark with no meaning yet is kept, and neither refused nor acted on.
+    uint16_t entry = 0;                    // Which entry of the sender's list it matched, by the product's own numbering; 0: not said.
+    uint8_t address[6]{};
+    int8_t signal = 0;                     // As the sender last heard it.
+    uint8_t channel = 0;                   // Likewise; 0: not known.
+    uint8_t ageSeconds = 0;                // How long before this frame the sender told it; 255 is that or more.
+    char name[33]{};                       // The thing's own name, as much as the sender kept; empty: none.
+};
+constexpr std::size_t alertsFixed = headerSize + 5, alertFixed = 17, alertNameMost = 32;
+class AlertsWriter {
+public:
+    AlertsWriter(uint8_t* out, std::size_t room) : out_(out), room_(room < maxFrame ? room : maxFrame) {}
+    // Start a frame. `list` is the sender's sum of its own list, for a listener to know whether an entry's
+    // number means to it what it means to the sender; 0: not said. False if there is no room even for an empty one.
+    bool begin(uint8_t network, const uint8_t node[3], uint16_t list, uint16_t sequence) {
+        if (!out_ || room_ < alertsFixed) return false;
+        detail::header(out_, Alerts, network, node);
+        detail::put16(out_ + headerSize, list); detail::put16(out_ + headerSize + 2, sequence);
+        out_[headerSize + 4] = 0; used_ = alertsFixed; count_ = 0;
+        return true;
+    }
+    // Add one. False when it does not fit, or has no level: send what there is and begin another.
+    bool add(const Alert& a) {
+        const std::size_t name = strnlen(a.name, alertNameMost);
+        if (!used_ || !a.level || count_ == 255 || used_ + alertFixed + name > room_) return false;
+        uint8_t* p = out_ + used_;
+        detail::put16(p, a.number); p[2] = a.level; p[3] = a.radio; p[4] = a.marks; detail::put16(p + 5, a.entry);
+        memcpy(p + 7, a.address, 6); p[13] = static_cast<uint8_t>(a.signal); p[14] = a.channel; p[15] = a.ageSeconds;
+        p[16] = static_cast<uint8_t>(name); memcpy(p + 17, a.name, name);
+        used_ += alertFixed + name; out_[headerSize + 4] = ++count_;
+        return true;
+    }
+    uint8_t count() const { return count_; }
+    std::size_t size() const { return used_; }          // The frame's length, to send.
+private:
+    uint8_t* out_; std::size_t room_, used_ = 0; uint8_t count_ = 0;
+};
+class AlertsReader {
+public:
+    // False for a frame that is not this kind or lies about itself anywhere: every alert is looked over
+    // before the first is given, so a frame is taken whole or not at all. An alert with no level, a name
+    // longer than a name can be or with a nought inside it, and bytes left over are each a lie.
+    bool begin(const uint8_t* frame, std::size_t length) {
+        left_ = 0;
+        if (!frame || length < alertsFixed || length > maxFrame || frame[3] != Alerts) return false;
+        std::size_t at = alertsFixed;
+        for (std::size_t i = 0; i < frame[headerSize + 4]; ++i) {
+            if (at + alertFixed > length) return false;
+            const uint8_t* p = frame + at;
+            const std::size_t name = p[16];
+            if (!p[2] || name > alertNameMost || at + alertFixed + name > length || memchr(p + 17, 0, name)) return false;
+            at += alertFixed + name;
+        }
+        if (at != length) return false;
+        frame_ = frame; at_ = alertsFixed; left_ = frame[headerSize + 4];
+        list_ = detail::get16(frame + headerSize); sequence_ = detail::get16(frame + headerSize + 2);
+        return true;
+    }
+    uint16_t list() const { return list_; }
+    uint16_t sequence() const { return sequence_; }
+    uint8_t remaining() const { return left_; }
+    // The next alert. False at the end.
+    bool next(Alert& out) {
+        if (!left_) return false;
+        const uint8_t* p = frame_ + at_;
+        const std::size_t name = p[16];
+        out = Alert{};
+        out.number = detail::get16(p); out.level = p[2]; out.radio = p[3]; out.marks = p[4]; out.entry = detail::get16(p + 5);
+        memcpy(out.address, p + 7, 6); out.signal = static_cast<int8_t>(p[13]); out.channel = p[14]; out.ageSeconds = p[15];
+        memcpy(out.name, p + 17, name);
+        at_ += alertFixed + name; --left_;
+        return true;
+    }
+private:
+    const uint8_t* frame_ = nullptr; std::size_t at_ = 0; uint8_t left_ = 0; uint16_t list_ = 0, sequence_ = 0;
+};
+// How many frames a listener missed between two it heard, by their numbers, which go round. The sender is
+// silent when it has nothing unfinished to say, so this counts frames and not time.
+constexpr uint16_t alertsMissed(uint16_t before, uint16_t now) { return static_cast<uint16_t>(now - before - 1); }
+
+// --- Standing: one byte, and a reader takes more: what follows it is for a later reader. As an Assign does,
+// the header names the node it is for, and the node knows the sender by the address the frame came from.
+enum StandingIs : uint8_t {
+    StandingOff = 0,                       // It manages nothing. A node that hears this from the board it works for lets go.
+    StandingOn = 1,                        // It takes a node that has no one, and keeps what it has.
+    StandingTakeAll = 2,                   // It takes a node from a board that is only on.
+};
+constexpr uint8_t standingBefore = StandingOn;   // A board that never says its standing: one from before this kind.
+struct StandingNow {
+    uint8_t standing = StandingOn;         // StandingIs. A number with no meaning yet is read as it came: weighing it is the reader's.
+};
+constexpr std::size_t standingSize = headerSize + 1;
+// Which of two standings a node goes by: the higher. One with no meaning yet weighs as on, so that a board
+// of a later day is neither obeyed above take all nor dropped below a board that says nothing.
+constexpr uint8_t standingWeight(uint8_t standing) { return standing <= StandingTakeAll ? standing : uint8_t(StandingOn); }
+// Zero if there is no room.
+inline std::size_t writeStanding(uint8_t* out, std::size_t room, uint8_t network, const uint8_t to[3], const StandingNow& s) {
+    if (!out || room < standingSize) return 0;
+    detail::header(out, Standing, network, to);
+    out[headerSize] = s.standing;
+    return standingSize;
+}
+// False for a frame that is not this kind or is shorter than this. A longer one is read as far as this goes.
+inline bool readStanding(const uint8_t* frame, std::size_t length, StandingNow& out) {
+    if (!frame || length < standingSize || length > maxFrame || frame[3] != Standing) return false;
+    out.standing = frame[headerSize];
+    return true;
+}
+
+// --- Claim: one byte, the fleet's number, and a reader takes more: a later day may sign it. The header
+// names the node it is for and carries the network that node is on now.
+constexpr uint8_t openNetwork = 0;         // No fleet: any node and any board that manages.
+constexpr bool fleetNumber(uint8_t network) { return network >= 1 && network <= 254; }   // 255 is no fleet's, and not open.
+struct ClaimNow {
+    uint8_t fleet = openNetwork;           // The fleet the node is to belong to, or openNetwork to let it go.
+};
+constexpr std::size_t claimSize = headerSize + 1;
+// Zero if there is no room, or for a number that is neither a fleet's nor open.
+inline std::size_t writeClaim(uint8_t* out, std::size_t room, uint8_t network, const uint8_t to[3], const ClaimNow& c) {
+    if (!out || room < claimSize || (c.fleet != openNetwork && !fleetNumber(c.fleet))) return 0;
+    detail::header(out, Claim, network, to);
+    out[headerSize] = c.fleet;
+    return claimSize;
+}
+// False for a frame that is not this kind, is shorter than this, or names what is neither a fleet nor open.
+// A longer one is read as far as this goes.
+inline bool readClaim(const uint8_t* frame, std::size_t length, ClaimNow& out) {
+    if (!frame || length < claimSize || length > maxFrame || frame[3] != Claim) return false;
+    if (frame[headerSize] != openNetwork && !fleetNumber(frame[headerSize])) return false;
+    out.fleet = frame[headerSize];
+    return true;
+}
+
+// --- Looking: one byte, the standing of the board the node works for, and a reader takes more. The header
+// names the node, as every frame a node sends does.
+struct LookingNow {
+    uint8_t standing = StandingOn;         // StandingIs, of the board it works for. Read as it came; weighed with standingWeight().
+};
+constexpr std::size_t lookingSize = headerSize + 1;
+// Whether a board of standing `mine` answers a node that works for one of standing `theirs`: only if it
+// manages at all and stands higher. The node's own board answers whenever the node has its standing wrong.
+constexpr bool answersLooking(uint8_t mine, uint8_t theirs, bool ownNode) {
+    return standingWeight(mine) != StandingOff && (ownNode ? standingWeight(mine) != standingWeight(theirs) : standingWeight(mine) > standingWeight(theirs));
+}
+// Zero if there is no room.
+inline std::size_t writeLooking(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const LookingNow& l) {
+    if (!out || room < lookingSize) return 0;
+    detail::header(out, Looking, network, node);
+    out[headerSize] = l.standing;
+    return lookingSize;
+}
+// False for a frame that is not this kind or is shorter than this. A longer one is read as far as this goes.
+inline bool readLooking(const uint8_t* frame, std::size_t length, LookingNow& out) {
+    if (!frame || length < lookingSize || length > maxFrame || frame[3] != Looking) return false;
+    out.standing = frame[headerSize];
+    return true;
+}
+
+// --- Lend: the asking's number, what for, the channel, how long away between two visits, for how many
+// seconds this saying holds, and whose frames are wanted. Thirteen bytes, and a reader takes more: what
+// follows is for a purpose of a later day. As an Assign does, the header names the node it is for.
+enum LendPurpose : uint8_t {
+    LendStop = 0,                          // Nothing more is wanted: back to the plan at once.
+    LendFind = 1,                          // Follow one address on one channel: every frame it sends is a reading.
+    LendSpectrum = 2,                      // Sweep the band `channel` lies in and hand each sweep over as a row (Rows). Nowhere to sit: the node tunes as it sweeps.
+    LendCapture = 3,                       // Kept for frames handed over. No node takes it yet.
+};
+constexpr uint16_t lendSitLeastMs = 100, lendSitMostMs = 5000;   // Away from the meeting channel between two visits.
+constexpr uint8_t lendLeaseMost = 120;     // Seconds a saying may hold. With the board silent, the longest a node stays lent.
+struct LendAsk {
+    uint16_t asking = 0;                   // One more with each new asking, not with each saying of it.
+    uint8_t purpose = LendStop;            // LendPurpose. One with no meaning yet is read as it came: the node says it does not know it.
+    uint8_t channel = 0;                   // Where to sit, as a plan names channels. 0: the purpose names none.
+    uint16_t sitMs = 500;                  // How long there before each visit to the meeting channel.
+    uint8_t leaseSeconds = 10;             // How long this saying holds, from when the node hears it.
+    uint8_t target[6]{};                   // LendFind: the address whose frames are readings.
+};
+constexpr std::size_t lendSize = headerSize + 13;
+// Whether an asking could be acted on as it stands. A stop needs nothing. Anything else needs a stay and a
+// lease within their ends; following an address needs a channel a plan can name and an address that is one.
+constexpr bool lendHolds(const LendAsk& a) {
+    if (a.purpose == LendStop) return true;
+    if (a.sitMs < lendSitLeastMs || a.sitMs > lendSitMostMs || !a.leaseSeconds || a.leaseSeconds > lendLeaseMost) return false;
+    if (a.purpose != LendFind) return true;
+    const bool channel = (a.channel >= 1 && a.channel <= 14) || (a.channel >= 32 && a.channel <= 177);
+    return channel && (a.target[0] | a.target[1] | a.target[2] | a.target[3] | a.target[4] | a.target[5]) != 0;
+}
+// Zero if there is no room or the asking could not be acted on.
+inline std::size_t writeLend(uint8_t* out, std::size_t room, uint8_t network, const uint8_t to[3], const LendAsk& a) {
+    if (!out || room < lendSize || !lendHolds(a)) return 0;
+    detail::header(out, Lend, network, to);
+    uint8_t* p = out + headerSize;
+    detail::put16(p, a.asking); p[2] = a.purpose; p[3] = a.channel; detail::put16(p + 4, a.sitMs); p[6] = a.leaseSeconds; memcpy(p + 7, a.target, 6);
+    return lendSize;
+}
+// False for a frame that is not this kind, is shorter than this, or asks what could not be acted on. A longer
+// one is read as far as this goes.
+inline bool readLend(const uint8_t* frame, std::size_t length, LendAsk& out) {
+    if (!frame || length < lendSize || length > maxFrame || frame[3] != Lend) return false;
+    const uint8_t* p = frame + headerSize;
+    LendAsk a;
+    a.asking = detail::get16(p); a.purpose = p[2]; a.channel = p[3]; a.sitMs = detail::get16(p + 4); a.leaseSeconds = p[6]; memcpy(a.target, p + 7, 6);
+    if (!lendHolds(a)) return false;
+    out = a;
+    return true;
+}
+
+// --- Lent: the asking's number, what came of it, and the purpose and channel the node has it as. Five bytes,
+// and a reader takes more.
+enum LentState : uint8_t {
+    LentSitting = 1,                       // Taken: the node is off its round and sitting where it was asked.
+    // Over. The node is back at its plan.
+    LentStopped = 8,                       // By the board's word.
+    LentExpired = 9,                       // By the node's own clock: no saying heard for as long as the last one held.
+    // Refused. Nothing changed, and the node is at its plan.
+    LentNotKnown = 16,                     // A purpose this node's firmware has not got.
+    LentNoChannel = 17,                    // A channel this node's radio has not got.
+    LentBusy = 18,                         // Not now: it is taking an image, or one it took is on trial.
+};
+constexpr bool lentState(uint8_t state) { return state == LentSitting || state == LentStopped || state == LentExpired || (state >= LentNotKnown && state <= LentBusy); }
+constexpr bool lentOver(uint8_t state) { return state != LentSitting; }
+struct LentNow {
+    uint16_t asking = 0;                   // The asking it answers.
+    uint8_t state = 0;                     // A LentState, never 0. One with no meaning yet is read as it came, and counts as over.
+    uint8_t purpose = 0, channel = 0;      // As the node has them.
+};
+constexpr std::size_t lentSize = headerSize + 5;
+// Zero if there is no room or no state.
+inline std::size_t writeLent(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const LentNow& l) {
+    if (!out || room < lentSize || !l.state) return 0;
+    detail::header(out, Lent, network, node);
+    uint8_t* p = out + headerSize;
+    detail::put16(p, l.asking); p[2] = l.state; p[3] = l.purpose; p[4] = l.channel;
+    return lentSize;
+}
+// False for a frame that is not this kind, is shorter than this, or says no state. A longer one is read as
+// far as this goes.
+inline bool readLent(const uint8_t* frame, std::size_t length, LentNow& out) {
+    if (!frame || length < lentSize || length > maxFrame || frame[3] != Lent || !frame[headerSize + 2]) return false;
+    const uint8_t* p = frame + headerSize;
+    out.asking = detail::get16(p); out.state = p[2]; out.purpose = p[3]; out.channel = p[4];
+    return true;
+}
+
+// --- Readings: the asking's number, a number that is one more with each frame, the channel, how long the
+// node listened there and how many of the address's frames it heard since the frame before this one (heard,
+// whether or not each is carried here), a count, then each reading in three bytes: its age in milliseconds
+// with the top bit set for a beacon or an answer to a probe (sent at one strength), and its strength.
+struct Reading {
+    uint16_t ageMs = 0;                    // How long before this frame was written it was heard; readingAgeMost is that or more.
+    int8_t dbm = 0;                        // Below zero, always: nought and above is not a reading.
+    bool steady = false;                   // A beacon or an answer to a probe.
+};
+constexpr uint16_t readingAgeMost = 0x7FFF;
+constexpr std::size_t readingsFixed = headerSize + 10, readingEach = 3, readingsMost = (maxFrame - readingsFixed) / readingEach;
+struct ReadingsHead {
+    uint16_t asking = 0, sequence = 0;
+    uint8_t channel = 0;
+    uint16_t listenedMs = 0;               // 65535 is that or more.
+    uint16_t heard = 0;                    // Likewise.
+};
+class ReadingsWriter {
+public:
+    ReadingsWriter(uint8_t* out, std::size_t room) : out_(out), room_(room < maxFrame ? room : maxFrame) {}
+    // Start a frame. False if there is no room even for an empty one. An empty one is worth sending: it says
+    // the node listened and the address sent nothing.
+    bool begin(uint8_t network, const uint8_t node[3], const ReadingsHead& h) {
+        if (!out_ || room_ < readingsFixed) return false;
+        detail::header(out_, Readings, network, node);
+        uint8_t* p = out_ + headerSize;
+        detail::put16(p, h.asking); detail::put16(p + 2, h.sequence); p[4] = h.channel; detail::put16(p + 5, h.listenedMs); detail::put16(p + 7, h.heard);
+        p[9] = 0; used_ = readingsFixed; count_ = 0; last_ = readingAgeMost;
+        return true;
+    }
+    // Add one, oldest first. False when it does not fit, is not a reading, or is older than the one before it.
+    bool add(const Reading& r) {
+        const uint16_t age = r.ageMs < readingAgeMost ? r.ageMs : readingAgeMost;
+        if (!used_ || r.dbm >= 0 || age > last_ || used_ + readingEach > room_) return false;
+        uint8_t* p = out_ + used_;
+        detail::put16(p, static_cast<uint16_t>(age | (r.steady ? 0x8000u : 0u))); p[2] = static_cast<uint8_t>(r.dbm);
+        used_ += readingEach; last_ = age; out_[headerSize + 9] = ++count_;
+        return true;
+    }
+    uint8_t count() const { return count_; }
+    std::size_t size() const { return used_; }          // The frame's length, to send.
+private:
+    uint8_t* out_; std::size_t room_, used_ = 0; uint8_t count_ = 0; uint16_t last_ = readingAgeMost;
+};
+class ReadingsReader {
+public:
+    // False for a frame that is not this kind or lies about itself anywhere: every reading is looked over
+    // before the first is given, so a frame is taken whole or not at all. A strength of nought or more, an
+    // age above the one before it, and bytes left over or missing are each a lie.
+    bool begin(const uint8_t* frame, std::size_t length) {
+        left_ = 0;
+        if (!frame || length < readingsFixed || length > maxFrame || frame[3] != Readings) return false;
+        const std::size_t count = frame[headerSize + 9];
+        if (count > readingsMost || length != readingsFixed + count * readingEach) return false;
+        uint16_t last = readingAgeMost;
+        for (std::size_t i = 0; i < count; ++i) {
+            const uint8_t* p = frame + readingsFixed + i * readingEach;
+            const uint16_t age = detail::get16(p) & readingAgeMost;
+            if (static_cast<int8_t>(p[2]) >= 0 || age > last) return false;
+            last = age;
+        }
+        const uint8_t* p = frame + headerSize;
+        head_.asking = detail::get16(p); head_.sequence = detail::get16(p + 2); head_.channel = p[4]; head_.listenedMs = detail::get16(p + 5); head_.heard = detail::get16(p + 7);
+        frame_ = frame; at_ = readingsFixed; left_ = static_cast<uint8_t>(count);
+        return true;
+    }
+    const ReadingsHead& head() const { return head_; }
+    uint8_t remaining() const { return left_; }
+    // The next reading, oldest first. False at the end.
+    bool next(Reading& out) {
+        if (!left_) return false;
+        const uint8_t* p = frame_ + at_;
+        const uint16_t word = detail::get16(p);
+        out.ageMs = word & readingAgeMost; out.steady = (word & 0x8000u) != 0; out.dbm = static_cast<int8_t>(p[2]);
+        at_ += readingEach; --left_;
+        return true;
+    }
+private:
+    const uint8_t* frame_ = nullptr; std::size_t at_ = 0; uint8_t left_ = 0; ReadingsHead head_{};
+};
+// How many frames the board missed between two it heard, by their numbers, which go round.
+constexpr uint16_t readingsMissed(uint16_t before, uint16_t now) { return static_cast<uint16_t>(now - before - 1); }
+
+// --- Rows: one sweep of a band as a lent node worked it out (LendSpectrum), a frame a sweep. The asking's
+// number, a number that is one more with each frame (readingsMissed counts those between two), which band,
+// the first place across it that is carried and how many, the sweep's own quiet in tenths of a decibel, the
+// gain it was taken at, how many bursts it was made of and how many of those hit the converter's end stop
+// (each 255 for that or more), then a byte a place: decibels over that quiet, 0 to 99, or 255 for a place
+// nothing was heard at. What a place across a band is, is the product's to say; this carries the bytes.
+constexpr uint8_t rowUnheard = 255, rowLevelMost = 99;
+constexpr std::size_t rowsFixed = headerSize + 12, rowPlacesMost = maxFrame - rowsFixed;
+struct RowHead {
+    uint16_t asking = 0, sequence = 0;
+    uint8_t band = 0;                      // The product's number for the band.
+    uint8_t first = 0, count = 0;          // The places carried: `count` of them from `first`.
+    int16_t quietTenths = 0;
+    uint8_t gain = 0, bursts = 0, clipped = 0;
+};
+// Zero if there is no room, more places than a frame holds, or a level that is none.
+inline std::size_t writeRows(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const RowHead& h, const uint8_t* levels) {
+    if (!out || h.count > rowPlacesMost || room < rowsFixed + h.count || (h.count && !levels)) return 0;
+    for (std::size_t i = 0; i < h.count; ++i) if (levels[i] > rowLevelMost && levels[i] != rowUnheard) return 0;
+    detail::header(out, Rows, network, node);
+    uint8_t* p = out + headerSize;
+    detail::put16(p, h.asking); detail::put16(p + 2, h.sequence); p[4] = h.band; p[5] = h.first; p[6] = h.count;
+    detail::put16(p + 7, static_cast<uint16_t>(h.quietTenths)); p[9] = h.gain; p[10] = h.bursts; p[11] = h.clipped;
+    if (h.count) memcpy(out + rowsFixed, levels, h.count);
+    return rowsFixed + h.count;
+}
+// False for a frame that is not this kind or lies about itself: bytes left over or missing, or a level that
+// is none. `levels` is left pointing into the frame, `out.count` of them.
+inline bool readRows(const uint8_t* frame, std::size_t length, RowHead& out, const uint8_t*& levels) {
+    if (!frame || length < rowsFixed || length > maxFrame || frame[3] != Rows) return false;
+    const uint8_t* p = frame + headerSize;
+    const std::size_t count = p[6];
+    if (count > rowPlacesMost || length != rowsFixed + count) return false;
+    for (std::size_t i = 0; i < count; ++i) if (frame[rowsFixed + i] > rowLevelMost && frame[rowsFixed + i] != rowUnheard) return false;
+    out.asking = detail::get16(p); out.sequence = detail::get16(p + 2); out.band = p[4]; out.first = p[5]; out.count = static_cast<uint8_t>(count);
+    out.quietTenths = static_cast<int16_t>(detail::get16(p + 7)); out.gain = p[9]; out.bursts = p[10]; out.clipped = p[11];
+    levels = frame + rowsFixed;
     return true;
 }
 

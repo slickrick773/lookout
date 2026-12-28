@@ -8,10 +8,19 @@
 #include <array>
 #include <cstdint>
 
+// The picture's most across: a handheld's long side. A wider board's build says its own (LOOKOUT_SPECTRUM_WIDE).
+#ifndef LOOKOUT_SPECTRUM_WIDE
+#define LOOKOUT_SPECTRUM_WIDE 480
+#endif
+// And its most high, likewise: a build whose hills are never that tall may say less and keep the room.
+#ifndef LOOKOUT_SPECTRUM_HIGH
+#define LOOKOUT_SPECTRUM_HIGH 240
+#endif
+
 namespace lookout {
 class SpectrumTerrain {
 public:
-    static constexpr int mostWide=480,mostHigh=240,ridges=44,topDb=60;
+    static constexpr int mostWide=LOOKOUT_SPECTRUM_WIDE,mostHigh=LOOKOUT_SPECTRUM_HIGH,ridges=44,topDb=60;
     static constexpr int tallPart=80;                   // Of the picture, for a signal at the top of the scale in front.
     // `lift` is how far up the picture the last ridge's foot is.
     void make(const spectrum::Sweep& sweep,int wide,int high,const skateboard::Theme& t,const skateboard::Ramp& ramp) {

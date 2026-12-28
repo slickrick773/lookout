@@ -36,13 +36,20 @@ int main() {
             for(unsigned i=0;i<2;++i){auto& d=nodes[i];d.id[0]=2;d.id[1]=0xa1;d.id[2]=i+1;d.build=7-i;d.ageMs=1000+2000*i;}
             auto& d=nodes[0];d.uptimeSeconds=1440;d.detailed=true;d.askedChannels=d.appliedChannels=3;
             d.askedDwellMs=d.appliedDwellMs=110;d.held=4;d.heldMost=160;d.retries=2;d.sweeps=180;d.delivered=420;d.signal=-52;
+            d.chipSaid=true;d.chipCelsius=47;                         // The first says how warm its chip is; the second, on older firmware, does not.
             fleet.nodeDiagnostics(nodes,2);fleet.ultraStatus({});
             if(!save(fleet,size,o,"fleet"))return 1;
             {   // Seven nodes, then sixteen: the grid, and more than one grid.
                 lookout::NodeDiagnostics many[16]{};
-                for(unsigned i=0;i<16;++i){auto& m=many[i];m.id[0]=2;m.id[1]=0xb0;m.id[2]=i+1;m.build=7;m.ageMs=1000*(i%4);}
+                for(unsigned i=0;i<16;++i){auto& m=many[i];m.id[0]=2;m.id[1]=0xb0;m.id[2]=i+1;m.build=i%5==2?20:21;m.ageMs=1000*(i%4);m.signal=int8_t(-44-int(i*3));
+                                           m.chipSaid=m.build>=21;m.chipCelsius=int8_t(41+int(i*7%13));}   // Build 21 says how warm its chip is; the ones before it do not.
                 many[3].ageMs=40000;                                  // One gone quiet, to see its colour.
                 fleet.nodeDiagnostics(many,12);if(!save(fleet,size,o,"fleet-12"))return 1;
+                {   // A loss to accept: the strip's seventh switch.
+                    K::Power lost=power;lost.nodes=1;lost.nodesMissing=true;fleet.power(lost);
+                    if(!save(fleet,size,o,"fleet-loss"))return 1;
+                    fleet.power(power);
+                }
                 fleet.nodeDiagnostics(many,16);if(!save(fleet,size,o,"fleet-16"))return 1;
                 fleet.nodeDiagnostics(nodes,2);
             }

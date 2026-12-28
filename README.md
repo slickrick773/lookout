@@ -8,7 +8,7 @@ A handheld detector on the Waveshare ESP32-C5-Touch-LCD-3.5. It listens to Wi-Fi
 Bluetooth, checks what it picks up against a watch list, and tells you what is near: HIGH, MED or LOW. Scanning is
 passive by default.
 
-**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.3.0](../../releases/latest) · [Release notes](docs/releases/v0.3.0.md)
+**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.4.0](../../releases/latest) · [Release notes](docs/releases/v0.4.0.md)
 
 ## What it looks for
 
@@ -32,7 +32,11 @@ Switch any family off.
 
 ![ALERTS, and two told from the air: an evil twin and a Pwnagotchi](docs/releases/v0.3.0/sheet-3.png)
 
-Desk drawings, made-up devices. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no
+On the 4.3" board:
+
+![HOME, DRIVE on a map, NODES and RADAR on the 4.3" board](docs/releases/v0.4.0/board-sheet.png)
+
+Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. The film: [watch it](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no
 sound, upright for a phone).
 
 - **Alerts.** Alerts first, the rest under them. Each says what it is, why it matched and which radio heard it. ACK
@@ -51,7 +55,10 @@ sound, upright for a phone).
 - **Phone.** Shows up to WarDriveGo or Biscuit over Bluetooth and streams what it hears.
 - **Radio nodes.** Seeed XIAO ESP32-C5 boards and the LilyGO T-Dongle C5 sweep the Wi-Fi channels for the handheld
   and can listen for Bluetooth. A node only listens until its handheld says otherwise. It does call out for a
-  handheld by radio whenever it has power. The handheld updates them by radio from a signed file on the card.
+  handheld by radio whenever it has power. The handheld updates them by radio with the signed images it carries.
+- **A bigger screen, if you want one.** Lookout also runs on a 4.3" board, the Waveshare ESP32-S31-Touch-LCD-4.3C. It manages the radio nodes,
+  shows the same pages with room to read them and draws your drive on a map. It has no GPS and no 5 GHz of its own: a
+  handheld close by gives it both. [What it needs and how to set it up](docs/BOARD_43.md).
 - **Scan plan.** BALANCE, EVEN, LINGER, or CUSTOM, where you choose how often each group of channels is visited
   and the page says what a pass then costs. Left on EVEN or LINGER, a recording at car speed goes to BALANCE by
   itself. CUSTOM stays as you set it.
@@ -64,14 +71,15 @@ sound, upright for a phone).
 - A microSD card to record.
 - A Quectel LC76G GPS on the board's I2C header, for places and the clock.
 - Optional: radio nodes, a battery.
+- Optional: a Waveshare ESP32-S31-Touch-LCD-4.3C, for the bigger screen. It works beside a handheld and does not replace one.
 - Optional: a printed case with room for a battery and GPS: [GitHub](https://github.com/slickrick773/waveshare-c5-35-battery-case), [MakerWorld](https://makerworld.com/en/models/3871491-battery-case-for-waveshare-esp32-c5-touch-lcd-3-5).
 
 ## The flasher
 
 One click, nothing to install: **[slickrick773.github.io/lookout](https://slickrick773.github.io/lookout/)**
 
-Open it in desktop Chrome or Edge, plug the board in, write. It flashes the handheld and the radio nodes over USB,
-through the chip's own loader.
+Open it in desktop Chrome or Edge, plug the board in, write. It flashes the handheld, the radio nodes and the 4.3"
+board over USB, through the chip's own loader.
 
 - **Reads first.** Connect and it shows the chip and the end of the board's address. Reading changes nothing on
   the board.
@@ -82,16 +90,16 @@ through the chip's own loader.
   to yourself.
 - **Checks its work.** The bootloader, the table and the program are each read back and compared. Saved settings
   are not written over.
-- **Three packs.** Handheld, XIAO node, T-Dongle node.
+- **Four packs.** Handheld, XIAO node, T-Dongle node, 4.3" board.
 - **RESTORE.** Puts a saved file back on the board it came from: bootloader, table, start-up choice and saved
   settings.
 - **Stays with you.** Nothing read from a board leaves your browser.
 
 When it says done, press RST on the board once. If the board does not answer, put it in download mode by hand: hold BOOT, tap RST, release BOOT, then connect.
 
-Optional vendor names are a separate SD card step. Put `vendors.bin` at the card root; the flasher does not write the card. Without it, VENDOR shows UNKNOWN and scans and alerts still work. See [Vendor names from the card](docs/VENDOR_NAMES.md) to make the file.
+A handheld's SD card takes a few files from the release: the vendor names (`vendors.bin`) and the radio nodes' update files. The flasher can put them on the card through the cable: step 3 on the page, with the handheld running Lookout and its card in. A card reader works too: unzip the release's card pack (`lookout-VERSION-card.zip`) on the computer and copy the files inside its folder, not the folder, to the card's top folder. Without the names, VENDOR shows UNKNOWN and scans and alerts still work. To make the names file yourself, see [Vendor names from the card](docs/VENDOR_NAMES.md).
 
-Offline, the same page is in `lookout-0.3.0-installer.zip` from [the release](../../releases/latest): unzip it, run
+Offline, the same page is in `lookout-0.4.0-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
 
@@ -101,15 +109,19 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 | File | What |
 | --- | --- |
-| `lookout-0.3.0-installer.zip` | The flasher and its images, to run offline |
-| `lookout-0.3.0-papers.zip` | The disclaimer, the credits and the licences' texts |
-| `lookout-0.3.0-handheld-relink.zip` `lookout-0.3.0-node-xiao-relink.zip` `lookout-0.3.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
+| `lookout-0.4.0-installer.zip` | The flasher and its images, to run offline |
+| `lookout-0.4.0-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
+| `lookout-0.4.0-nodes.bin` | The node images as the handheld's own flash carries them |
+| `lookout_board_1.bin` `lookout_board_1.upd` | The 4.3" board's own update and its signed description, for its card or for CHECK ONLINE |
+| `lookout-0.4.0-papers.zip` | The disclaimer, the credits and the licences' texts |
+| `lookout-0.4.0-handheld-relink.zip` `lookout-0.4.0-node-xiao-relink.zip` `lookout-0.4.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
 ## How it was checked
 
 - Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
-  matched here. What came since is in the release notes: [v0.2.0](docs/releases/v0.2.0.md), [v0.3.0](docs/releases/v0.3.0.md).
+  matched here. What came since is in the release notes: [v0.2.0](docs/releases/v0.2.0.md), [v0.3.0](docs/releases/v0.3.0.md),
+  [v0.4.0](docs/releases/v0.4.0.md).
 - On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
   minutes, no card error.
 
@@ -132,16 +144,17 @@ make test                                        # desk tests, no board needed
 pio run -d firmware/ws_c5_35 -e lookout          # the handheld
 pio run -d firmware/xiao_c5_node -e node         # a node on a XIAO ESP32-C5
 pio run -d firmware/xiao_c5_node -e node_tdongle # a node on a T-Dongle-C5
+idf.py --preview -C firmware/s31_43c_manager -B $PWD/build/s31_43c build  # the 4.3" board: ESP-IDF 6.1
 ```
 
 | Path | What |
 | --- | --- |
 | `src/` | The pages and the detector, with no board in them |
-| `firmware/` | The board builds: the handheld and the nodes |
+| `firmware/` | The board builds: the handheld, the nodes and the 4.3" board |
 | `kit/` | Skateboard: screens, tables, matching and the radio code for the chip |
 | `tests/` | Desk tests |
 | `web/flasher/` | The flasher page |
-| `docs/` | What each part does and what was measured |
+| `docs/` | What each part does |
 
 ## Send a change
 

@@ -1,0 +1,4 @@
+# The board's sound chip (ES8389) is driven through Espressif's own codec component. Pinned at 1.5.10,
+# which is Apache 2.0: from 2.0.0 its licence is for use with Espressif's products only, which Lookout's GPL 3 cannot pass on.
+dependencies:
+  espressif/esp_codec_dev: "==1.5.10"

@@ -1,5 +1,16 @@
 # Vendor names from the card
 
+`vendors.bin` is a phone book for devices. The first part of a device's address says which company made it; the file turns that number
+into a name. With it on the card, VENDOR says a company. Without it, VENDOR says UNKNOWN, and scans and alerts work the same.
+
+**The easy way:** get `lookout-VERSION-card.zip` from the release and unzip it on the computer. Copy the files inside its folder, not the
+folder, to the card's top folder, put the card back and restart.
+Do it for each board that has a card. A phone usually makes up its address, so it stays UNKNOWN: there is no company to look up.
+
+The rest of this page is for making the file yourself.
+
+A release's card pack (`tools/card_pack.py`, `lookout-VERSION-card.zip`) ships `vendors.bin` ready made with `vendors_notice.txt` beside it saying where the names come from; unzip it and copy the files inside its folder to the card's top folder, or have the flasher page put it there through the cable (its step 3, `docs/CARD_OVER_USB.md`). What follows is how to make the file yourself, for a newer registry.
+
 From the Lookout checkout, export Wireshark's manufacturer table on the host
 and build the card index:
 

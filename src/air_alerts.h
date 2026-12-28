@@ -37,6 +37,14 @@ inline bool throwsOff(const uint8_t* frame,std::size_t length) {
     const uint8_t kind=frame[0]&0xFC;
     return kind==0xC0 || kind==0xA0;
 }
+// The sender's own retry of a frame nobody acknowledged. A router telling one device that is gone, or that it never
+// let on, sends each such frame up to seven times over: a run told as a flood on 2026-12-27 was seven frames to
+// one device in ten seconds and fifty retries of them.
+inline bool again(const uint8_t* frame) {return frame[1]&0x08;}
+// An air event's key on the pages: the Pwnagotchi's, the twin's, then one for each flood slot. Under them, the
+// keys the pages give an event that is over when another of the same key begins (src/lookout_app.h).
+inline constexpr uint32_t keySpace=0xA1000000u,pastKeys=0xA1800000u;
+inline constexpr bool keyed(uint32_t key) {return (key&0xFF000000u)==keySpace;}
 // One network of a pass, as much as the twin rule needs.
 struct Net {const char* name;const uint8_t* address;bool open;};
 // A fix copied when an air episode begins. Keeping six decimal places as integers avoids formatting a
@@ -65,6 +73,13 @@ inline std::size_t openTwin(const Net* nets,std::size_t count,std::size_t from=0
 }
 // Whether an open network at another address than `address` has this name in the pass.
 inline bool openElsewhere(const Net* nets,std::size_t count,const char* name,uint64_t address);
+// How long ago a stamp was, by a clock read on another task. A frame is stamped on the radio's task with the
+// time of that moment; the pages ask with a clock they read at the start of their tick, which can be the older
+// of the two. Taken away unsigned, a stamp a few milliseconds ahead read as forty-nine days old, and a flood
+// still running left the list for a tick. A stamp ahead of the clock is no age at all. Only by up to a minute,
+// though: further than that it is a stamp from more than forty-eight days back, and stays old.
+inline constexpr uint32_t aheadMs=60000;
+inline constexpr uint32_t since(uint32_t now,uint32_t stamp) {return stamp-now<=aheadMs?0:now-stamp;}
 inline uint64_t packed(const uint8_t a[6]) {uint64_t v=0;for(int i=0;i<6;++i)v=v<<8|a[i];return v;}
 inline void unpack(uint64_t v,uint8_t a[6]) {for(int i=0;i<6;++i)a[i]=static_cast<uint8_t>(v>>(8*(5-i)));}
 inline bool openElsewhere(const Net* nets,std::size_t count,const char* name,uint64_t address) {
@@ -106,7 +121,7 @@ public:
     void frame(const uint8_t* f,std::size_t length,int8_t signal,uint8_t channel,uint32_t ms) {
         if(pwnagotchi(f,length)) {
             const uint32_t last=pwnAtMs_.load(std::memory_order_relaxed);
-            if(pwn_.load(std::memory_order_relaxed)==0 || ms-last>=listMs) { // A beacon after a long quiet is a fresh sighting.
+            if(pwn_.load(std::memory_order_relaxed)==0 || since(ms,last)>=listMs) { // A beacon after a long quiet is a fresh sighting.
                 const uint32_t r=pwnRaised_.fetch_add(1,std::memory_order_relaxed)+1;
                 logEpisode(0xA1000001u,r,pwnagotchiSender,signal,channel,pwnagotchiLevel,pwnagotchiWord,ms);
             }
@@ -114,14 +129,15 @@ public:
             pwnAtMs_.store(ms,std::memory_order_relaxed);pwn_.fetch_add(1,std::memory_order_relaxed);
         } else if(throwsOff(f,length)) {
             kicks_.fetch_add(1,std::memory_order_relaxed);
+            if(again(f))return;                         // The same frame sent once more is not one more: counted above, and in no run.
             Slot* s=slotFor(packed(f+16),ms);
             if(!s)return;                               // Every slot is busy with another network: this one is counted, not separately told.
             // The slot's own network, back after the quiet: a fresh window and a fresh episode, not the old one.
-            if(s->count && ms-s->lastKick.load(std::memory_order_relaxed)>=quietMs){s->count=0;s->episode.store(0,std::memory_order_release);}
+            if(s->count && since(ms,s->lastKick.load(std::memory_order_relaxed))>=quietMs){s->count=0;s->episode.store(0,std::memory_order_release);}
             s->times[s->count%least]=ms;++s->count;
             // The oldest of the last `least` frames, once there are that many, is the one about to be overwritten.
-            const bool full=s->count>=least && ms-s->times[s->count%least]<=windowMs;
-            const bool live=s->episode.load(std::memory_order_acquire)!=0 && ms-s->lastKick.load(std::memory_order_relaxed)<quietMs;
+            const bool full=s->count>=least && since(ms,s->times[s->count%least])<=windowMs;
+            const bool live=s->episode.load(std::memory_order_acquire)!=0 && since(ms,s->lastKick.load(std::memory_order_relaxed))<quietMs;
             s->signal.store(signal,std::memory_order_relaxed);s->channel.store(channel,std::memory_order_relaxed);
             s->lastKick.store(ms,std::memory_order_relaxed);   // Every frame keeps the slot this network's and extends a running flood.
             // episode is the gate events() reads first; writing it last (release), after the address and time,
@@ -140,7 +156,7 @@ public:
     // Called on the scan's task alone, which is the one reader and writer of what is held and of the common
     // names; what events() reads is atomic, as before.
     void networks(const Net* nets,std::size_t count,const int8_t* signals,const uint8_t* channels,uint32_t ms) {
-        const bool live=twinSeen_.load(std::memory_order_relaxed)!=0 && ms-twinAtMs_.load(std::memory_order_relaxed)<listMs;
+        const bool live=twinSeen_.load(std::memory_order_relaxed)!=0 && since(ms,twinAtMs_.load(std::memory_order_relaxed))<listMs;
         const uint64_t liveAddr=twinAddr_.load(std::memory_order_relaxed);
         if(held_ && openElsewhere(nets,count,heldName_,heldAddr_)) {
             common(heldName_,ms);held_=false;twinDropped_.fetch_add(1,std::memory_order_relaxed);
@@ -169,7 +185,7 @@ public:
             heldWhere_=location_?location_():Location{};
             twinHeld_.fetch_add(1,std::memory_order_relaxed);
         }
-        if(!held_ || ms-heldSinceMs_<holdMs)return;
+        if(!held_ || since(ms,heldSinceMs_)<holdMs)return;
         // Held its time and nothing spoke against it: told now, whether or not it is still heard, as where and
         // when it was first found.
         held_=false;
@@ -200,7 +216,7 @@ public:
             const Slot& s=slots_[i];
             const uint32_t ep=s.episode.load(std::memory_order_acquire);   // The gate: a non-zero value means the address below is this flood's.
             const uint32_t last=s.lastKick.load(std::memory_order_relaxed);
-            if(!ep || ms-last>=quietMs)continue;
+            if(!ep || since(ms,last)>=quietMs)continue;
             const uint64_t net=s.net.load(std::memory_order_acquire);
             const int8_t sig=s.signal.load(std::memory_order_relaxed);const uint8_t ch=s.channel.load(std::memory_order_relaxed);
             // If the slot was made over to another network between reading the episode and its fields, episode
@@ -212,13 +228,13 @@ public:
                       sig,ch,0xA1000003u+static_cast<uint32_t>(i),ep,last};
         }
         const uint32_t pwnAt=pwnAtMs_.load(std::memory_order_relaxed);
-        if(pwn_.load(std::memory_order_relaxed) && ms-pwnAt<listMs && n<cap)
+        if(pwn_.load(std::memory_order_relaxed) && since(ms,pwnAt)<listMs && n<cap)
             out[n++]={pwnagotchiWord,"ITS BEACON",pwnagotchiLevel,
                       {pwnagotchiSender[0],pwnagotchiSender[1],pwnagotchiSender[2],pwnagotchiSender[3],pwnagotchiSender[4],pwnagotchiSender[5]},
                       pwnSignal_.load(std::memory_order_relaxed),pwnChannel_.load(std::memory_order_relaxed),
                       0xA1000001u,pwnRaised_.load(std::memory_order_relaxed),pwnAt};
         const uint32_t twinAt=twinAtMs_.load(std::memory_order_relaxed);
-        if(twinSeen_.load(std::memory_order_relaxed) && ms-twinAt<listMs && n<cap) {
+        if(twinSeen_.load(std::memory_order_relaxed) && since(ms,twinAt)<listMs && n<cap) {
             uint8_t addr[6];unpack(twinAddr_.load(std::memory_order_relaxed),addr);
             out[n]={twinWord,"OPEN COPY",twinLevel,{addr[0],addr[1],addr[2],addr[3],addr[4],addr[5]},
                     twinSignal_.load(std::memory_order_relaxed),twinChannel_.load(std::memory_order_relaxed),
@@ -336,7 +352,7 @@ private:
         for(auto& s:slots_)if(s.count && s.net.load(std::memory_order_relaxed)==net)return &s;
         Slot* pick=nullptr;
         for(auto& s:slots_) {
-            const bool busy=s.count && ms-s.lastKick.load(std::memory_order_relaxed)<quietMs;
+            const bool busy=s.count && since(ms,s.lastKick.load(std::memory_order_relaxed))<quietMs;
             if(busy)continue;                                // Leave a network that is still sending its frames.
             if(!s.count){pick=&s;break;}                     // A slot never used wins outright.
             if(!pick || int32_t(s.lastKick.load(std::memory_order_relaxed)-pick->lastKick.load(std::memory_order_relaxed))<0)pick=&s;
@@ -365,15 +381,15 @@ private:
     static uint32_t nameKey(const char* name) {uint32_t h=2166136261u;for(;*name;++name)h=(h^static_cast<uint8_t>(*name))*16777619u;return h;}
     bool isCommon(const char* name,uint32_t ms) const {
         const uint32_t key=nameKey(name);
-        for(const Common& c:common_)if(c.used && c.name==key && ms-c.atMs<commonMs)return true;
+        for(const Common& c:common_)if(c.used && c.name==key && since(ms,c.atMs)<commonMs)return true;
         return false;
     }
     // Kept in the place it has, or an empty one, or the one longest unseen.
     void common(const char* name,uint32_t ms) {
         const uint32_t key=nameKey(name);Common* pick=nullptr;
         for(Common& c:common_)if(c.used && c.name==key){c.atMs=ms;return;}
-        for(Common& c:common_)if(!c.used || ms-c.atMs>=commonMs){pick=&c;break;}
-        if(!pick){pick=&common_[0];for(Common& c:common_)if(ms-c.atMs>ms-pick->atMs)pick=&c;}
+        for(Common& c:common_)if(!c.used || since(ms,c.atMs)>=commonMs){pick=&c;break;}
+        if(!pick){pick=&common_[0];for(Common& c:common_)if(since(ms,c.atMs)>since(ms,pick->atMs))pick=&c;}
         *pick={key,ms,true};
     }
     Logged ring_[logCap];

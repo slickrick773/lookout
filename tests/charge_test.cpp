@@ -1,6 +1,7 @@
 // CHARGE MODE's page at the desk: what it says for each thing the power chip can report, that
 // nothing on it is cut off, and that BACK TO LOOKOUT is asked for once a tap.
 #include "charge_app.h"
+#include "charge_hold.h"
 #include "skateboard/navbar.h"
 #include <cassert>
 #include <cstdio>
@@ -21,8 +22,26 @@ struct Labels final : Painter {
     bool has(const char* l) const {for(int i=0;i<count && i<64;++i)if(!std::strcmp(seen[i],l))return true;return false;}
 };
 }
+// The 4.3" board's button: three seconds, then only on letting go; refused, once a hold, while it is working.
+void held() {
+    using H=charge::Hold;using S=H::Say;
+    H h;uint32_t at=1000;
+    assert(h.step(false,at,false)==S::Nothing && h.step(true,at,false)==S::Nothing);
+    assert(h.step(true,at+2999,false)==S::Nothing && h.step(false,at+2999,false)==S::Nothing);        // Short of it: nothing, and from nothing again.
+    assert(h.step(true,at+3100,false)==S::Nothing && h.step(true,at+6000,false)==S::Nothing);
+    assert(h.step(true,at+6101,false)==S::LetGo && h.step(true,at+60000,false)==S::Nothing);          // Held on for a minute: no restart.
+    assert(h.step(false,at+60100,false)==S::Nothing && h.step(true,at+60110,false)==S::Nothing);      // A bounce is not letting go.
+    assert(h.step(false,at+60120,false)==S::Nothing && h.step(false,at+60160,false)==S::Nothing && h.step(false,at+60171,false)==S::Restart);
+    H busy;assert(busy.step(true,at,true)==S::Nothing && busy.step(true,at+3001,true)==S::Refused && busy.step(true,at+9000,false)==S::Nothing);
+    assert(busy.step(false,at+9100,false)==S::Nothing && busy.step(true,at+9200,false)==S::Nothing && busy.step(true,at+12300,false)==S::LetGo);
+    assert(busy.step(false,at+12400,true)==S::Nothing && busy.step(false,at+12500,true)==S::Refused);  // Something began before it was let go.
+    H round;const uint32_t late=0xFFFFFF00u;                                                           // Through the clock's own turn.
+    assert(round.step(true,late,false)==S::Nothing && round.step(true,late+3001,false)==S::LetGo);
+    assert(charge::cableIn(305) && charge::cableIn(0) && charge::cableIn(-39) && !charge::cableIn(-46));
+}
 int main() {
-    for(Size size:{Size{480,320},Size{320,480}}) {
+    held();
+    for(Size size:{Size{480,320},Size{320,480},Size{800,480}}) {
         Input input;C app(input,size);
         assert(app.valid() && app.check());
         // Before the first reading: said so, no figure made up.

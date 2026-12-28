@@ -156,7 +156,15 @@ inline void drawSymbol(Painter& painter, Rect box, Symbol symbol, uint16_t color
     };
     const uint32_t* rows = art[symbol == Symbol::Pin ? 0 : symbol == Symbol::Card ? 1 : symbol == Symbol::Nodes ? 2 : symbol == Symbol::Phone ? 3 : 4];
     auto on = [&](int col, int row) { return (rows[row] >> (23 - col)) & 1u; };
-    if (scale >= 2) {
+    if (scale >= 3 && scale % 2) {
+        // Half as large again, and so on: each pixel takes the art's nearest, a row's lit runs filled whole.
+        for (int row = 0; row < height; ++row)
+            for (int col = 0, from = -1; col <= height; ++col) {
+                const bool lit = col < height && on(col * 24 / height, row * 24 / height);
+                if (lit && from < 0) from = col;
+                if (!lit && from >= 0) { painter.fill({box.x + from, top + row, col - from, 1}, color); from = -1; }
+            }
+    } else if (scale >= 2) {
         const int block = scale / 2;
         for (int row = 0; row < 24; ++row)
             for (int col = 0; col < 24; ++col)
@@ -255,6 +263,9 @@ template <std::size_t N>
 void paintItems(Painter& p, Rect room, const std::array<StatusItem, N>& items, const Theme& t) {
     const int scale = t.textScale;
     int x = room.x;
+    // Beside large text every symbol leaves the line a word takes under any one of them, so they stand level.
+    bool anyWord = false;
+    for (const StatusItem& item : items) anyWord = anyWord || (item.symbol != Symbol::None && item.under && item.under[0]);
     for (const StatusItem& item : items) {
         const int left = room.x + room.w - x;
         if (!item.present() || left <= 0) continue;
@@ -263,9 +274,11 @@ void paintItems(Painter& p, Rect room, const std::array<StatusItem, N>& items, c
         const int mark = markWidth(item, scale);
         if (item.symbol != Symbol::None) {
             // With a word beneath it the symbol moves up to leave a line for the word.
-            const bool word = item.under && item.under[0] && room.h >= frame_detail::units(24, scale) / 2 + 20;
-            drawSymbol(p, {x, room.y, mark, word ? room.h - 9 : room.h}, item.symbol, ink, scale, item.level, t.panel);
-            if (word) p.text({x - 4, room.y + room.h - 11, mark + 8, 9}, item.under, ink, 1);
+            const int small = captionScale(scale), line = 7 * small + 2;
+            const bool word = item.under && item.under[0] && room.h >= frame_detail::units(24, scale) / 2 + 11 + line;
+            const bool raised = word || (small > 1 && anyWord && room.h >= frame_detail::units(24, scale) / 2 + 11 + line);
+            drawSymbol(p, {x, room.y, mark, raised ? room.h - line : room.h}, item.symbol, ink, scale, item.level, t.panel);
+            if (word) p.text({x - 4, room.y + room.h - line - 2, mark + 8, line}, item.under, ink, small);
         }
         else if (mark) drawGlyph(p, {x, room.y, mark < width ? mark : width, room.h}, item.glyph, ink, scale);
         const int textX = x + (mark ? mark + 2 * scale : 0);
@@ -324,9 +337,11 @@ inline FrameLayout frameLayout(Size size, const FrameModel& model, int textScale
     if (footer) {
         l.footer = {0, size.height - band, size.width, band};
         const bool standard = model.primary.label && size.width >= 300 && band >= buttonHeight;      // The same button as on any page.
-        const int primaryWidth = !model.primary.label ? 0 : standard ? buttonWidth(model.primary.label)
+        const bool large = standard && largePage(size) && band >= 56;                                // Half as large again, as the page's text is.
+        const int high = large ? buttonHeight * 4 / 3 : buttonHeight;
+        const int primaryWidth = !model.primary.label ? 0 : standard ? buttonWidth(model.primary.label) * (large ? 3 : 2) / 2
                                : size.width > size.height ? size.width * 2 / 5 : size.width / 3;
-        if (primaryWidth) l.primary = {size.width - primaryWidth - gap, l.footer.y + (standard ? (band - buttonHeight) / 2 : 3), primaryWidth, standard ? buttonHeight : band - 6};
+        if (primaryWidth) l.primary = {size.width - primaryWidth - gap, l.footer.y + (standard ? (band - high) / 2 : 3), primaryWidth, standard ? high : band - 6};
         l.status = {gap, l.footer.y, (primaryWidth ? l.primary.x : size.width) - 2 * gap, band};
     }
     return l;
@@ -369,9 +384,13 @@ public:
         if(model_.back) {p.fill(l.chip, t.background);p.outline(l.chip, t.accentHigh);}
         drawGlyph(p, l.chip, model_.back ? Glyph::Back : Glyph::Menu,
                   model_.navigate ? t.bright : t.disabled, model_.chipScale ? model_.chipScale : t.textScale);
-        if (model_.titleMark && model_.titleMark->pixels)
-            drawMark(p, {l.chip.x + l.chip.w - 2, l.title.y + 2, l.title.x + l.title.w - (l.chip.x + l.chip.w - 2), l.title.h - 5},
-                     *model_.titleMark, t.panel, t.accentHigh, MarkFit::Own, Align::Left);
+        if (model_.titleMark && model_.titleMark->pixels) {
+            const Rect box{l.chip.x + l.chip.w - 2, l.title.y + 2, l.title.x + l.title.w - (l.chip.x + l.chip.w - 2), l.title.h - 5};
+            if (captionScale(t.textScale) > 1) {              // Beside large text the name is half as large again, where it fits.
+                const int most = model_.titleMark->h * 3 / 2, high = most < box.h ? most : box.h, wide = model_.titleMark->w * 3 / 2;
+                drawMark(p, {box.x, box.y + (box.h - high) / 2, wide < box.w ? wide : box.w, high}, *model_.titleMark, t.panel, t.accentHigh, MarkFit::Fill, Align::Left);
+            } else drawMark(p, box, *model_.titleMark, t.panel, t.accentHigh, MarkFit::Own, Align::Left);
+        }
         else p.label(l.title, model_.title, t.accentHigh, Align::Left, t.textScale);
         frame_detail::paintItems(p, l.indicators, model_.indicators, t);
 

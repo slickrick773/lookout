@@ -7,6 +7,7 @@
 #include "connections_app.h"
 #include "upload_settings_app.h"
 #include "node_update_app.h"
+#include "board_update_app.h"
 #include "crew_app.h"
 #include "glossary_app.h"
 #include "spectrum_app.h"
@@ -17,6 +18,7 @@
 #include "lookout_marks.h"
 #include "recon_app.h"
 #include "air_alerts.h"
+#include "told_alerts.h"
 #include "settings_app.h"
 #include "status_app.h"
 #include "skateboard/frame.h"
@@ -65,7 +67,7 @@ struct LookoutFeeds {
 class LookoutApp final : public skateboard::Application {
 public:
     enum Page : uint8_t {Home=1,Nearby,Menu};
-    enum Child : uint8_t {None=0,Recon,Settings,Alerts,Status,Files,Connections,Drive,Uploads,NodeUpdate,Crew,Glossary,Spectrum};
+    enum Child : uint8_t {None=0,Recon,Settings,Alerts,Status,Files,Connections,Drive,Uploads,NodeUpdate,Crew,Glossary,Spectrum,BoardUpdate};
     enum : skateboard::Action {Navigate=1,OpenMenu=2,WifiBase=50,BleBase=58,MenuBase=70,DismissAlert=0xFFFFFFE1u,
                                BarHome=0xFFFFFFD1u,BarAlerts,BarNearby,BarDrive,OldHighHistory,OpenNodes,OpenFiles,OpenStatus,OpenGps,HomeMatch,HomeSecondMatch,DismissNodeJoins,OpenChecks,OpenNoticeMatch,OpenCrew,
                                HomePoi=0xFFFFFFC1u,HomeDrive,HomeAck};
@@ -96,8 +98,16 @@ public:
         uint8_t bridge=0;        // The phone bridge: 0 off, 1 waiting for a phone, 2 a phone connected, 3 streaming to it.
         // Radio nodes: whether this board is leaving the Wi-Fi sweep to them, and how many are reporting now.
         bool nodesOn=false;uint8_t nodes=0;
+        bool managerNear=false;  // Another board has been heard managing nodes lately (src/manager_near.h): this board's having none is then no fault.
         NodeScanState nodeScan=NodeScanState::Unknown; // Successful sweep progress, not Hello liveness.
         bool nodesMissing=false,wifiFailed=false,bleFailed=false;
+        // A board with no Wi-Fi scan of its own, holding no node: there is then no scan to be starting, failed or
+        // stalled, and STATUS and Home say NO NODES. Never set by a handheld, which sweeps for itself. `nodes`
+        // on such a board counts every board reporting, a handheld among them: with this set none of them is a
+        // radio node, and with NODES on that is the nodes' wait, a warning, as a handheld's NODES on with none.
+        bool wifiNone=false;
+        // Such a board scanning for itself while it holds no node: 2.4 GHz alone. No node is then no fault, unless one was lost.
+        bool wifiOwn=false;
         bool gpsDated=false;double latitude=0,longitude=0;
         bool cardError=false; // Confirmed storage failure, separate from absence/unknown.
     };
@@ -129,12 +139,25 @@ public:
     // is set to stay on (zero: it sweeps them all). For STATUS and the no-nodes warning.
     void wifiPass(uint32_t atMs,uint8_t fixedChannel) {wifiChannel_=fixedChannel;status_.wifiPass(atMs,fixedChannel);}
     // The live radio nodes, for Fleet: what each reported and what was asked of it.
-    void nodeDiagnostics(const NodeDiagnostics* list,std::size_t count) {connections_.diagnostics(list,count);}
+    void nodeDiagnostics(const NodeDiagnostics* list,std::size_t count) {
+        connections_.diagnostics(list,count);
+        uint16_t builds[NodeUpdateApp::mostLive];std::size_t nodes=0;                      // NODE UPDATE sets their builds beside the card's image.
+        for(std::size_t i=0;i<count && nodes<NodeUpdateApp::mostLive;++i)if(!list[i].handheld)builds[nodes++]=list[i].build;
+        nodeUpdate_.live(builds,nodes);
+    }
+    // What the card holds that no flasher wrote (card_holds.h), for ABOUT and NODE UPDATE.
+    void cardHolds(const cardholds::Holds& now) {settings_.cardHolds(now);nodeUpdate_.card(now);}
+    // The way driven as the board draws it (drive_way.h), for DRIVE's live page. None: that page is as it was.
+    void driveWay(DriveWay* way) {drive_.way(way);driveWay_=way;}
+    int homeScale() const {return homeScale_;}       // The text scale Home is painted at: the theme's, or larger on a large screen.
     static constexpr uint32_t noNodesWarnMs=30000;   // Design policy, not measured: how long NODES may be on with none live before it is said.
     // Board observations use the board clock even when UI ticks wait for touch/redraw.
     void power(Power now,uint32_t observedAtMs) {
         nowMs_=observedAtMs;
-        if(now.wifiPasses!=power_.wifiPasses)wifiAt_=nowMs_;
+        // A node newly held has the stall's time to say something, if none was held for longer than that: one
+        // that comes and goes faster would otherwise never be told as stalled.
+        if(now.wifiNone && !power_.wifiNone)wifiNoneAt_=nowMs_;
+        if(now.wifiPasses!=power_.wifiPasses || (power_.wifiNone && !now.wifiNone && uint32_t(nowMs_-wifiNoneAt_)>StatusApp::stallMs))wifiAt_=nowMs_;
         if(now.blePasses!=power_.blePasses)bleAt_=nowMs_;
         // So is a node.
         if(now.nodesOn && now.nodes>power_.nodes)notices_.post("NODE","JOINED",skateboard::Role::Success);
@@ -142,18 +165,18 @@ public:
         // A phone coming and going is told once each way.
         // NODES on and nobody reporting: say so once, after a node has had time to arrive. With
         // the switch on this board hears one Wi-Fi channel only, so nothing covers the others.
-        if(now.nodesOn && !now.nodes) {
+        if(now.nodesOn && !now.nodes && !now.managerNear) {   // With another board dealing the nodes, none here is as it should be.
             if(!noNodesTimed_){noNodesTimed_=true;noNodesTold_=false;noNodesSince_=nowMs_;}
             else if(!noNodesTold_ && uint32_t(nowMs_-noNodesSince_)>=noNodesWarnMs) {
                 noNodesTold_=true;
                 if(wifiChannel_)std::snprintf(noNodesText_,sizeof noNodesText_,"WIFI CH %u ONLY",static_cast<unsigned>(wifiChannel_));
-                else std::snprintf(noNodesText_,sizeof noNodesText_,"NONE REPORTING");
+                else std::snprintf(noNodesText_,sizeof noNodesText_,now.wifiOwn?"2.4 GHZ WIFI ONLY":"NONE REPORTING");
                 notices_.post("NO NODES",noNodesText_,skateboard::Role::Warning,OpenNodes);
             }
         } else noNodesTimed_=false;
         if(now.bridge>=2 && power_.bridge<2)notices_.post("PHONE","CONNECTED",skateboard::Role::Success);
         else if(now.bridge<2 && power_.bridge>=2)notices_.post("PHONE",now.bridge?"GONE, WAITING":"BRIDGE OFF",skateboard::Role::Warning);
-        const bool changed=now.nodes!=power_.nodes || now.nodesOn!=power_.nodesOn || now.nodeScan!=power_.nodeScan || now.nodesMissing!=power_.nodesMissing || now.bridge!=power_.bridge || now.battery!=power_.battery || now.charging!=power_.charging || now.external!=power_.external || now.card!=power_.card || now.cardError!=power_.cardError || now.fix!=power_.fix ||
+        const bool changed=now.nodes!=power_.nodes || now.nodesOn!=power_.nodesOn || now.nodeScan!=power_.nodeScan || now.nodesMissing!=power_.nodesMissing || now.managerNear!=power_.managerNear || now.bridge!=power_.bridge || now.battery!=power_.battery || now.charging!=power_.charging || now.external!=power_.external || now.card!=power_.card || now.cardError!=power_.cardError || now.fix!=power_.fix ||
                            now.gps!=power_.gps || now.satellites!=power_.satellites || now.inView!=power_.inView;
         power_=now;
         alerts_.here(now.fix==1 && now.gps,now.latitude,now.longitude);
@@ -177,6 +200,7 @@ public:
     Child child() const {return child_;}
     bool alertShowing() const {return !notices_.empty();}
     bool bannerShown() const {return bannerModel_.visible;}      // Whether the bar under the header is drawn now.
+    const char* bannerSays() const {return bannerModel_.visible?bannerModel_.message:"";}   // Its second line, for the desk.
     const Notices& notices() const {return notices_;}
     // What the firmware acts on, chosen in SETTINGS.
     uint8_t brightness() const {return settings_.brightness();}
@@ -217,6 +241,19 @@ public:
     // Held there: nothing that leads away is taken, so no other page is half drawn before the
     // firmware brings this one back. STOP is the page's own and still counted.
     void holdNodeUpdate(bool held) {nodeUpdateHeld_=held;}
+    // BOARD UPDATE (board_update_app.h): a board that takes a new image of its own firmware gives the page,
+    // and SETTINGS then has its row beside NODE UPDATE. A handheld gives none: no row, and nothing opens it.
+    // Shown, known to be showing and held as NODE UPDATE is.
+    void boardUpdate(BoardUpdateApp* page) {if(child_==BoardUpdate)leave();boardUpdate_=page;if(page)page->hosted(true);settings_.boardUpdate(page!=nullptr);rebuild();}
+    BoardUpdateApp* boardUpdate() {return boardUpdate_;}
+    void showBoardUpdate() {if(!boardUpdate_)return;leave();current_=Menu;boardUpdate_->open();child_=BoardUpdate;}
+    bool onBoardUpdate() const {return current_==Menu && child_==BoardUpdate;}
+    void holdBoardUpdate(bool held) {boardUpdateHeld_=held;}
+    // FILES > UPLOAD the same way, for a board that stays up while it sends a drive (the 4.3" board): its
+    // node link is put aside meanwhile, so nothing that leads away is taken until the run is over. CANCEL
+    // is the page's own.
+    bool onUploads() const {return child_==Files && files_.page()==FilesApp::Upload;}
+    void holdUploads(bool held) {uploadsHeld_=held;}
     bool wantsUltra() const{return child_==Connections && connections_.ultraWanted();}
     void ultraStatus(ConnectionsApp::UltraStatus status){connections_.ultraStatus(status);}
     const StatusApp& status() const {return status_;}
@@ -255,9 +292,84 @@ public:
     // For CHARGE MODE, held on BOOT: the drive is ended as STOP ends it, and the bar says what
     // happens next.
     void stopDrive() {drive_.stop();rebuild();}
+    // A manager asks this board to record or to stop (the node link's Drive frame): as REC and STOP here do
+    // it, with no question asked. False if there was nothing to do, or a recording cannot start now.
+    bool driveAsked(bool record) {
+        if(record?!drive_.startDrive(false):!drive_.requested())return false;
+        if(!record)drive_.stop();
+        rebuild();driveMoved_=true;
+        return true;
+    }
+    // On a board whose DRIVE asks another to record: what that board says it is doing (DriveApp::followed).
+    void driveFollows(bool recording) {if(drive_.followed(recording)){rebuild();driveMoved_=true;}}
+    // On such a board that writes files of its own beside that recording: the recording has ended and the page
+    // waits to be told what the board's files came to (DriveApp::finishing), by a finished driveReport.
+    void driveFinishing() {if(drive_.finishing()){rebuild();driveMoved_=true;}}
+    // A board with nothing to send a drive over: its finished drive's page offers no SEND.
+    void driveSends(bool on) {drive_.sends(on);rebuild();}
+    // --- A manager's alerts, both ways (src/told_alerts.h; Skateboard's Alerts frame).
+    // On a board that manages nodes: called for each alert as this board comes to it, the list's or the
+    // air's, whatever TELL ME lets it say aloud here, to be said on to the handhelds beside it.
+    using ToldOn=void(*)(void* context,const skateboard::core::nodelink::Alert& alert);
+    void onTold(ToldOn call,void* context) {toldOn_=call;toldContext_=context;}
+    // This board's sum of its list, for the frame. A listener whose own differs cannot name an entry by its number.
+    uint16_t listSum() {if(!listSum_ && feeds_.watchlist)listSum_=told::listSum(*feeds_.watchlist);return listSum_;}
+    // This board's word for one of those: its own label for the entry when the two lists have the same sum,
+    // the air's word for what the air told, or that it cannot name it.
+    const char* toldLabel(const skateboard::core::nodelink::Alert& in,uint16_t list) {
+        namespace link=skateboard::core::nodelink;
+        if(in.marks&link::AlertOffList){const char* word=told::airWord(in.entry);return word?word:told::unnamedWord;}
+        const uint16_t watch=toldEntry(in,list);
+        return watch?feeds_.watchlist->label(watch):told::unnamedWord;
+    }
+    // On a handheld beside one: an alert the manager told at `toldMs` by this board's clock. It is listed and
+    // told as this board's own would be, at this board's TELL ME, its row saying the manager heard it. False,
+    // and nothing done, when this board alerts on that address already by its own hearing, when it is the
+    // holder's own, when its family is switched off here, or when its level or radio is one this build does
+    // not know. The level, the name and the address are the manager's word, not this board's hearing.
+    bool managerTold(const skateboard::core::nodelink::Alert& in,uint16_t list,uint32_t toldMs) {
+        namespace link=skateboard::core::nodelink;
+        using A=AlertsApp::LiveAlert;
+        const char* radio=told::radioWord(in.radio);
+        if(!feeds_.watchlist || !radio || (in.level!=link::AlertWarn && in.level!=link::AlertHigh))return false;
+        const auto& w=*feeds_.watchlist;
+        const bool air=in.marks&link::AlertOffList;
+        const char* word=air?told::airWord(in.entry):nullptr;
+        const uint16_t watch=toldEntry(in,list);
+        if(air?!settings_.values().gear:!familyOn(watch))return false;
+        const uint8_t evidence=in.level>=link::AlertHigh?2:1;
+        if(alerts_.mine().has(in.address) || heardHere(in.address,evidence,word))return false;
+        if(int32_t(nowMs_-toldMs)<0)toldMs=nowMs_;                   // Told since this board's last pass: now.
+        A a{};
+        a.key=told::keySpace|in.number;a.raised=in.number;a.relayed=true;a.evidence=evidence;
+        a.kind=word?word:radio;
+        std::snprintf(a.why,sizeof a.why,"%s",toldLabel(in,list));
+        std::snprintf(a.name,sizeof a.name,"%s",word?word:in.name[0]?in.name:in.radio==link::AlertBluetooth?"UNNAMED":in.radio==link::AlertWifiClient?"ASKS FOR ANY":"HIDDEN");
+        if(watch) {
+            a.matched=matchedBy(watch);a.stayMinutes=w.alertAfterMinutes(watch);a.persistence=evidence>=2 && a.stayMinutes!=0;
+            if(feeds_.kinds && watch<=feeds_.familyCount)a.what=family::kindWord(feeds_.kinds[watch-1]);
+        } else if(word)a.matched=AlertsApp::ByAir;
+        a.signal=in.signal;a.channel=in.channel;a.heardAtMs=toldMs;
+        std::copy(in.address,in.address+6,a.address);a.ble=in.radio==link::AlertBluetooth;a.randomAddress=in.marks&link::AlertRandomAddress;
+        if(word && in.name[0])alerts_.airNamed(a.key,in.name);
+        std::bitset<heldCap> none;hold(a,watch,none);
+        Relayed& kept=relayed_[relayedAt_];relayedAt_=(relayedAt_+1)%relayed_.size();
+        std::copy(in.address,in.address+6,kept.address);kept.evidence=evidence;kept.atMs=toldMs;kept.used=true;
+        alertsListed_=false;                                          // The list is made again at the next pass.
+        const uint8_t minimum=settings_.alertMinimum();const bool warn=evidence<2;
+        if(minimum>=2 || (warn && minimum>=1))return true;            // TELL ME: listed, and not said aloud.
+        if(warn){++warnsTold_;notices_.post(a.why,"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,a.key);}
+        else {++alertsTold_;notices_.post(a.why,a.persistence?"NEAR AGAIN":"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,a.key);}
+        return true;
+    }
     // SPECTRUM (spectrum_app.h): the firmware gives the page its room once the radio side is ready,
     // and its tile is on the menu only then. While the page is open the firmware sweeps.
-    void spectrumRoom(SpectrumRoom* room) {spectrum_.room(room);rebuild();}
+    // A press in hand is let go only if it is on that page: a press on another page is not this room's.
+    void spectrumRoom(SpectrumRoom* room) {spectrum_.room(room);if(child_==Spectrum && spectrum_.later())input_.reset();rebuild();}
+    // A board whose radio cannot sweep gives SPECTRUM a page of its own instead (manager_spectrum.h): shown,
+    // ticked and drawn in SpectrumApp's place. A handheld gives none.
+    void spectrumGuest(SpectrumGuest* guest) {spectrumGuest_=guest;rebuild();}
+    bool spectrumThere() const {return spectrumGuest_ || spectrum_.there();}
     bool spectrumOpen() const {return child_==Spectrum;}
     SpectrumApp& spectrum() {return spectrum_;}
     const SpectrumApp& spectrum() const {return spectrum_;}
@@ -273,6 +385,8 @@ public:
     // Settings saved by the product go back in here, and what VERSION shows.
     void loadSettings(const SettingsApp::Values& saved) {settings_.load(saved);rebuild();}
     void version(const char* text) {settings_.version(text);}
+    void mapCredit(const char* text) {settings_.mapCredit(text);}
+    void aboutLines(const SettingsApp::AboutLine* lines,std::size_t count) {settings_.aboutLines(lines,count);}
     void deviceAddress(const uint8_t wifi[6],const uint8_t ble[6]) {settings_.deviceAddress(wifi,ble);}
     // The level being hunted, 0 to 100, while the HUNT page is showing something still heard; else -1.
     int huntLevel() const {return child_==Alerts?alerts_.huntLevel():-1;}
@@ -280,6 +394,11 @@ public:
     // fresher signal it gets by doing so.
     bool huntTarget(uint8_t address[6]) const {return child_==Alerts && alerts_.huntTarget(address);}
     bool findWifiTarget(uint8_t address[6],uint8_t& channel) const {return child_==Alerts && alerts_.findWifiTarget(address,channel);}
+    // A product whose own radio has 2.4 GHz alone: FIND gives it no target on 5 GHz to follow, and says so.
+    void findNo5Ghz(bool none) {alerts_.findNo5Ghz(none);}
+    // For a product that asks another radio to follow such a target (a lent node): the target, and what to say of the asking.
+    bool findBeyondTarget(uint8_t address[6],uint8_t& channel) const {return child_==Alerts && alerts_.findBeyondTarget(address,channel);}
+    void findLend(AlertsApp::FindLend now) {alerts_.findLend(now);}
     uint32_t huntTableAgeMs() const {return alerts_.huntTableAgeMs();}
     void huntSignal(int8_t dbm) {huntSignal(dbm,nowMs_);}
     void huntSignal(int8_t dbm,uint32_t heardAtMs,bool steady=true,int8_t own=0) {if(child_==Alerts && alerts_.huntSignal(dbm,heardAtMs,steady,own))huntMoved_=true;}
@@ -291,6 +410,7 @@ public:
     void huntClock(uint32_t nowMs) {if(alerts_.huntClock(nowMs))huntMoved_=true;}
     // RADAR, a tab of ALERTS (radar.h): the room for it, whether it is open, and every reading while it is.
     void radarRoom(Radar* room) {alerts_.radarRoom(room);}
+    void radarManyRadios(bool many) {alerts_.radarManyRadios(many);}   // Its readings are many radios': the page says whose level a mark lies by.
     bool radarOpen() const {return child_==Alerts && alerts_.radarOpen();}
     uint32_t radarFrames() const {return alerts_.radarFrames();}
     const RadarView& radarView() const {return alerts_.radarView();}
@@ -303,12 +423,17 @@ public:
     // Alerts and warns told so far (a bar raised for each): the firmware gives each its sound.
     uint32_t alertsTold() const {return alertsTold_;}
     uint32_t warnsTold() const {return warnsTold_;}
+    // What Home's tiles say now, for whoever is told of them elsewhere: networks and Bluetooth devices heard in
+    // the last minute, and alerts of every level heard in it.
+    uint32_t wifiNow() const {return near_[0].count;}
+    uint32_t bluetoothNow() const {return near_[1].count;}
+    uint32_t alertsNow() const {return nowLevel_[0]+nowLevel_[1]+nowLevel_[2];}
     bool recording() const {return drive_.requested();}
     const skateboard::MenuModel& sectionMenuModel() const {return sectionMenuModel_;}
 
     // --- skateboard::Application
     void paint(skateboard::Painter& p,skateboard::Size s,const skateboard::Theme& t) const override {banner_.paint(p,s,t);}
-    void beginFrame() override {if(child_==Spectrum)spectrum_.beginFrame();}
+    void beginFrame() override {if(child_==Spectrum)open()->beginFrame();}
     skateboard::Repaint refreshed() override {
         if(radarOnly_ && child_==Alerts && alerts_.radarOpen()) {      // Only what the beam crossed.
             skateboard::Repaint r=alerts_.radarRepaint();r.thenHeader=radarHeader_;radarHeader_=false;
@@ -316,7 +441,7 @@ public:
         }
         radarHeader_=false;
         alerts_.radarWhole(true);
-        return plotsOnly_ && child_==Spectrum?spectrum_.refreshed():skateboard::Repaint{};
+        return plotsOnly_ && child_==Spectrum?open()->refreshed():skateboard::Repaint{};
     }
     skateboard::HitList hits(skateboard::Size s) const override {return banner_.hits(s);}
     const skateboard::Theme& theme() const override {return settings_.theme();}       // One theme for all of it: the one chosen in SETTINGS.
@@ -339,14 +464,20 @@ public:
             // Six quick taps on the name open the crew's number pad. Nothing on the page says so.
             if(!child_ && current_==Home && !onBanner_ && skateboard::contains(frame_.layout(size_).title,event.point.x,event.point.y)) {
                 nameTaps_=nameTaps_ && uint32_t(nowMs_-nameTapAt_)<=nameTapGapMs?nameTaps_+1:1;nameTapAt_=nowMs_;
-                if(nameTaps_>=6 && event.generation==input_.generation()){nameTaps_=0;return OpenCrew;}
-            } else nameTaps_=0;
+                crewPress_=nameTaps_>=6;if(crewPress_)nameTaps_=0;
+            } else {nameTaps_=0;crewPress_=false;}
             if(!child_ && current_==Home && !onBanner_ && !onBar_) {
                 const auto action=hits(size_).at(event.point);
                 if(action==HomeAck)alerts_.press();
                 if(action==HomeMatch && topCount_)tappedMatch_=top_[0];
                 if(action==HomeSecondMatch && topCount_>1)tappedMatch_=top_[1];
             }
+        }
+        // It opens as the sixth tap is let go. A tap made while the page is being drawn is held by the kit and given
+        // back when the frame is done, and then only what the letting go returns is acted on, never the press.
+        if(crewPress_ && (event.phase==skateboard::PointerPhase::Up || event.phase==skateboard::PointerPhase::Cancel)) {
+            crewPress_=false;
+            if(event.phase==skateboard::PointerPhase::Up && event.generation==input_.generation() && !child_ && current_==Home)return OpenCrew;
         }
         if(joinPress_) {
             if(event.phase==skateboard::PointerPhase::Up || event.phase==skateboard::PointerPhase::Cancel)joinPress_=false;
@@ -371,6 +502,10 @@ public:
     skateboard::Repaint perform(skateboard::Action action) override {
         alerts_.radarWhole();radarOnly_=false;
         if(nodeUpdateHeld_ && onNodeUpdate() && (action==skateboard::exitAction || skateboard::isNavigate(action) || action>=BarHome))
+            return {{},true,false};
+        if(uploadsHeld_ && onUploads() && (action==skateboard::exitAction || skateboard::isNavigate(action) || action>=BarHome))
+            return {{},true,false};
+        if(boardUpdateHeld_ && onBoardUpdate() && (action==skateboard::exitAction || skateboard::isNavigate(action) || action>=BarHome))
             return {{},true,false};
         if(child_==Uploads && uploads_.leaving() && action==SectionApp::No) {
             uploads_.closed();
@@ -405,6 +540,7 @@ public:
         }
         else if(action==OpenCrew){leave();current_=Home;crew_.open();child_=Crew;}
         else if(action==SettingsApp::OpenNodeUpdate){if(enterShortcut(NodeUpdate))nodeUpdate_.open();}
+        else if(action==SettingsApp::OpenBoardUpdate){if(boardUpdate_ && enterShortcut(BoardUpdate))boardUpdate_->open();}
         else if(action==OpenFiles || action==OpenStatus || action==OpenGps || action==OpenChecks) {
             const Child destination=action==OpenFiles?Files:Status;
             const auto statusPage=action==OpenGps?StatusApp::Gps:action==OpenChecks?StatusApp::Diagnostics:StatusApp::Status;
@@ -415,7 +551,18 @@ public:
         else if(child_==Connections && action==ConnectionsApp::OpenUltra)connections_.showUltra(true);
         else if(child_==Connections && action==ConnectionsApp::BackToFleet)connections_.showUltra(false);
         else if(child_==Connections && action==ConnectionsApp::ToggleUltra)connections_.toggleUltra();
-        else if(child_==Connections && action==ConnectionsApp::ToggleNodes)settings_.setNodes(!settings_.nodes());
+        else if(child_==Connections && action==ConnectionsApp::ToggleNodes) {
+            // Off with nodes held is asked first (NODES OFF?): one tap astray must not let a fleet go. On, and off with none held, are at once.
+            if(settings_.nodes() && connections_.nodesHeld())connections_.askNodesOff();else settings_.setNodes(!settings_.nodes());
+        }
+        else if(child_==Connections && action==ConnectionsApp::LetNodesGo){if(connections_.asking()){connections_.answered();settings_.setNodes(false);}}
+        else if(child_==Connections && action==ConnectionsApp::KeepNodes)connections_.answered();
+        else if(child_==Connections && action==ConnectionsApp::ToggleTakeAll)settings_.setTakeAll(!settings_.takeAll());
+        else if(child_==Connections && action==ConnectionsApp::ToggleShare)settings_.setSharePosition(!settings_.sharePosition());
+        else if(child_==Connections && action==ConnectionsApp::TogglePassive)settings_.setListenOnly(!settings_.listenOnly());
+        else if(child_==Connections && action==ConnectionsApp::NextPlan)settings_.nextWifiDwell();
+        else if(child_==Connections && action==ConnectionsApp::OpenBridges)connections_.showBridges(true);
+        else if(child_==Connections && action==ConnectionsApp::OpenUpdate){if(enterShortcut(NodeUpdate))nodeUpdate_.open();}
         else if(child_==Connections && action==ConnectionsApp::OpenBridgeSelector)connections_.focus(false);
         else if(child_==Connections && (action==ConnectionsApp::BridgeOff || action==ConnectionsApp::BridgeWarDriveGo ||
                                          action==ConnectionsApp::BridgeBiscuit)) {
@@ -538,9 +685,10 @@ public:
         else if(action==MenuBase+2){files_.open();child_=Files;}
         else if(action==MenuBase+4){glossary_.open();child_=Glossary;}
         else if(action==MenuBase+5 && alerts_.radarThere()){alerts_.openRadar();child_=Alerts;}
-        else if(action==MenuBase+3 && spectrum_.there()) {
+        else if(action==MenuBase+3 && spectrumThere()) {
             const auto& heat=heatChoices[settings_.values().theme%heatChoices.size()];
-            spectrum_.open(settings_.theme(),heat);child_=Spectrum;
+            if(spectrumGuest_)spectrumGuest_->open(settings_.theme(),heat);else spectrum_.open(settings_.theme(),heat);
+            child_=Spectrum;
         }
         else if(action>=WifiBase && action<WifiBase+wifiPages && (action!=WifiBase+1 || feeds_.probes) && (action!=WifiBase+6 || feeds_.clients) && (action!=WifiBase+7 || recon_.capturesForReal())){recon_.open(wifiPage[action-WifiBase]);child_=Recon;}
         else if(action>=BleBase && action<BleBase+blePages){recon_.open(blePage[action-BleBase]);child_=Recon;}
@@ -550,6 +698,7 @@ public:
     void resized(skateboard::Size size) override {
         size_=size;
         for(skateboard::Application* app:everyone())app->resized(skateboard::navBarContent(size));
+        if(boardUpdate_)boardUpdate_->resized(skateboard::navBarContent(size));
         settings_.screen(size);files_.screen(size);glossary_.screen(size);
         rebuild();input_.reset();
     }
@@ -559,11 +708,13 @@ public:
         nowMs_=nowMs;huntClock(nowMs);
         const bool beamOnly=child_==Alerts && alerts_.radarClockFrame();radarOnly_=false;   // RADAR's clock asked for a frame of the beam's.
         if(child_==Drive && drive_.refreshChannels(nowMs))driveMoved_=true;
+        if(driveWay_){driveWay_->room(drive_.wayRoom(),theme().textScale);if(driveWay_->moved(nowMs) && child_==Drive)driveMoved_=true;}
         const uint32_t seenNotices=notices_.revision();
         bool inner=vendorMoved_;vendorMoved_=false;
         // A new sweep on SPECTRUM, and nothing else: only its plots are drawn again (refreshed()).
         bool sweepOnly=child_==Spectrum && !inner;plotsOnly_=false;
         for(skateboard::Application* app:everyone()){const bool changed=app->tick(nowMs);if(app==open())inner|=changed;}
+        if(boardUpdate_){const bool changed=boardUpdate_->tick(nowMs);if(child_==BoardUpdate)inner|=changed;}
         sweepOnly=sweepOnly && inner;
         if(feeds_.networks)noticeWatched(*feeds_.networks,networkWatch_,0);
         if(feeds_.devices)noticeWatched(*feeds_.devices,deviceWatch_,0x80000000u);
@@ -592,8 +743,8 @@ public:
             else if(!barShowing_ || front!=barFront_){barShowing_=true;barFront_=front;barSince_=nowMs;}
             else if(nowMs-barSince_>=(notices_.front().role==skateboard::Role::Danger?alertBarMs:noteBarMs)){notices_.pop();barShowing_=false;}
         }
-        const uint32_t homeState=nowMs/60000*256+scanHealth()+(starting()?16:0)+
-            (power_.nodesOn?uint32_t(power_.nodeScan)*32+(power_.nodesMissing?128:0):0);
+        const uint32_t homeState=(nowMs/60000*256+scanHealth()+(starting()?16:0)+
+            (power_.nodesOn?uint32_t(power_.nodeScan)*32+(power_.nodesMissing?128:0):0))^(wifiState()==ScanState::None?0x80000000u:0)^(power_.wifiOwn?0x40000000u:0);
         const bool homeMoved=homeState!=homeShown_ && !child_ && current_==Home;
         homeShown_=homeState;
         const bool noticesChanged=notices_.revision()!=seenNotices;
@@ -625,11 +776,14 @@ private:
     // Product health policy: each local scan must advance independently. Nodes
     // are required only while enabled, including every previously observed identity.
     using ScanState=StatusApp::ScanState;
-    ScanState wifiState() const {return StatusApp::scanState(power_.wifiPasses,power_.wifiFailed,wifiAt_,nowMs_);}
+    ScanState wifiState() const {return StatusApp::scanState(power_.wifiPasses,power_.wifiFailed,wifiAt_,nowMs_,power_.wifiNone);}
     ScanState bleState() const {return StatusApp::scanState(power_.blePasses,power_.bleFailed,bleAt_,nowMs_);}
+    // Radio nodes held: on a board whose Wi-Fi is theirs alone and that holds none (wifiNone), none, whoever else reports.
+    unsigned radioNodes() const {return power_.wifiNone || power_.wifiOwn?0:power_.nodes;}
     uint8_t scanHealth() const {
-        return (wifiState()!=ScanState::Healthy?1:0) | (bleState()!=ScanState::Healthy?2:0) |
-               ((power_.nodesOn && (!power_.nodes || power_.nodesMissing || power_.nodeScan!=NodeScanState::Healthy))?4:0) |
+        const auto wifi=wifiState();   // No Wi-Fi scan to have (ScanState::None) is no fault of Wi-Fi's: NODES on with none is the nodes' to say.
+        return (wifi!=ScanState::Healthy && wifi!=ScanState::None?1:0) | (bleState()!=ScanState::Healthy?2:0) |
+               ((power_.nodesOn && (power_.nodesMissing || (!power_.wifiOwn && (!radioNodes() || power_.nodeScan!=NodeScanState::Healthy))))?4:0) |
                (!feeds_.watchlist?8:0);
     }
     // Acknowledged: its notice has been read too, and the list and the landing page are made again.
@@ -646,14 +800,17 @@ private:
     bool joinBanner() const {return bannerModel_.visible && joinNoticeAtFront();}
     bool starting() const {
         const auto wifi=wifiState(),ble=bleState();
-        return (wifi==ScanState::Starting || ble==ScanState::Starting || (power_.nodesOn && power_.nodes && power_.nodeScan==NodeScanState::Starting)) &&
+        return (wifi==ScanState::Starting || ble==ScanState::Starting || (power_.nodesOn && radioNodes() && power_.nodeScan==NodeScanState::Starting)) &&
             feeds_.watchlist && !(power_.nodesOn && (power_.nodesMissing || power_.nodeScan==NodeScanState::Stalled)) &&
             wifi!=ScanState::Failed && ble!=ScanState::Failed && wifi!=ScanState::Stalled && ble!=ScanState::Stalled;
     }
     // The page inside this application's own frame.
     struct PageScreen final : skateboard::Screen {
         explicit PageScreen(const LookoutApp& app):app_(app){}
-        void paint(skateboard::Painter& p,skateboard::Size s,const skateboard::Theme& t) const override {current().paint(p,s,t);}
+        void paint(skateboard::Painter& p,skateboard::Size s,const skateboard::Theme& t) const override {
+            if(app_.current_==Home && app_.homeScale_>t.textScale){skateboard::Theme large=t;large.textScale=static_cast<uint8_t>(app_.homeScale_);current().paint(p,s,large);}
+            else current().paint(p,s,t);
+        }
         skateboard::HitList hits(skateboard::Size s) const override {return current().hits(s);}
         const skateboard::Screen& current() const {return app_.current_==Home?static_cast<const skateboard::Screen&>(app_.overview_):app_.sectionMenu_;}
         const LookoutApp& app_;
@@ -666,8 +823,8 @@ private:
         const skateboard::Screen& current() const {return app_.child_?static_cast<const skateboard::Screen&>(*app_.open()):app_.frame_;}
         const LookoutApp& app_;
     };
-    std::array<skateboard::Application*,12> everyone() {return {{&recon_,&settings_,&alerts_,&status_,&files_,&connections_,&drive_,&uploads_,&nodeUpdate_,&crew_,&glossary_,&spectrum_}};}   // In the order of Child.
-    skateboard::Application* open() {return child_?everyone()[child_-1]:nullptr;}
+    std::array<skateboard::Application*,12> everyone() {return {{&recon_,&settings_,&alerts_,&status_,&files_,&connections_,&drive_,&uploads_,&nodeUpdate_,&crew_,&glossary_,spectrumGuest_?static_cast<skateboard::Application*>(spectrumGuest_):&spectrum_}};}   // In the order of Child.
+    skateboard::Application* open() {return child_==BoardUpdate?boardUpdate_:child_?everyone()[child_-1]:nullptr;}   // BOARD UPDATE is a board's own page, not one of everyone's.
     const skateboard::Application* open() const {return const_cast<LookoutApp*>(this)->open();}
     // One of the four destinations on the bar.
     void bar(skateboard::Action action) {
@@ -767,11 +924,12 @@ private:
                 !power_.gps?-1:power_.fix>0?1:0,power_.satellites,power_.inView,
                 power_.nodesOn && power_.nodesMissing && power_.nodes>0,
                 power_.nodesOn,power_.nodes,power_.nodesMissing,power_.nodeScan,power_.gpsDated,power_.latitude,power_.longitude,
-                power_.wifiFailed,power_.bleFailed,wifiAt_,bleAt_};
+                power_.wifiFailed,power_.bleFailed,wifiAt_,bleAt_,power_.wifiNone};
     }
     // The header symbols, from what the board reports. Radio nodes and the phone bridge show
     // only while switched on: amber while nothing is connected, green once something is (the
-    // node count under the nodes). Then the position symbol grey until
+    // node count under the nodes). The nodes with none of this board's own are cyan while another
+    // board is heard managing them, which is as it should be, and amber again once it is not. Then the position symbol grey until
     // there is a fix, the card by its state once something has tried it, the battery filled and
     // coloured by its level, with a bolt through it while the power chip says it is charging.
     static void symbols(const Power& now) {
@@ -782,7 +940,7 @@ private:
         // The percentage sits under the battery, in the smallest text; nothing when there is no reading.
         static char percent[6],sats[4],nodeCount[4];
         std::snprintf(nodeCount,sizeof nodeCount,"%u",static_cast<unsigned>(now.nodes));
-        const skateboard::StatusItem nodes{none,nullptr,!now.nodesOn?R::Muted:!now.nodes || now.nodesMissing?R::Warning:now.nodeScan==NodeScanState::Healthy?R::Success:now.nodeScan==NodeScanState::Stalled?R::Warning:R::Muted,skateboard::Symbol::Nodes,100,now.nodesOn?nodeCount:"OFF",OpenNodes};
+        const skateboard::StatusItem nodes{none,nullptr,!now.nodesOn?R::Muted:!now.nodes && now.managerNear?R::Accent:!now.nodes || now.nodesMissing?R::Warning:now.nodeScan==NodeScanState::Healthy?R::Success:now.nodeScan==NodeScanState::Stalled?R::Warning:R::Muted,skateboard::Symbol::Nodes,100,now.nodesOn?nodeCount:"OFF",OpenNodes};
         if(known)std::snprintf(percent,sizeof percent,"%d%%",now.battery);else percent[0]=0;
         // The position ring: grey with no GPS heard, amber while it looks for a fix, green with one. Under it,
         // the satellites in the fix, or in view while there is none.
@@ -804,8 +962,10 @@ private:
     }
     void rebuild() {
         files_.timeZone(settings_.zone());
+        if(child_!=Connections)connections_.answered();   // NODES OFF? left unanswered is a NO: it is not there to come back to.
         connections_.state(settings_.nodes(),settings_.bridge(),power_.nodes,power_.nodesMissing,power_.bridge,
-                           settings_.nodes() && power_.nodesOn && power_.nodesMissing && power_.nodes>0 && !connectionAcceptPending_,power_.nodeScan,settings_.bridgeApp()==SettingsApp::BridgeApp::Biscuit);
+                           settings_.nodes() && power_.nodesOn && power_.nodesMissing && power_.nodes>0 && !connectionAcceptPending_,power_.nodeScan,settings_.bridgeApp()==SettingsApp::BridgeApp::Biscuit,
+                           settings_.sharePosition(),settings_.listenOnly(),wifidwell::label(settings_.wifiDwell()),settings_.takeAll());
         uploadRow();
         // The open section draws the header's symbols as they were when it was last made: make it
         // again when it is opened and when they have changed.
@@ -834,7 +994,7 @@ private:
             auto& m=overviewModel_;m.fullWidthDetail=true;
             char ago[12];
             const uint8_t health=scanHealth();
-            const bool unknownNode=health==4 && power_.nodesOn && power_.nodes && !power_.nodesMissing && power_.nodeScan==NodeScanState::Unknown;
+            const bool unknownNode=health==4 && power_.nodesOn && radioNodes() && !power_.nodesMissing && power_.nodeScan==NodeScanState::Unknown;
             const char* healthDetail=(health&8)?"NO WATCHLIST":
                 (health&7)==7?"WIFI / BLE / NODES":(health&7)==3?"WIFI / BLE":
                 (health&7)==5?"WIFI / NODES":(health&7)==6?"BLE / NODES":
@@ -880,10 +1040,13 @@ private:
                 nodeTile?"NODES":(health&8)?"WATCHLIST":"SCAN";
             const bool lostRadio=((health&1) && (power_.wifiPasses || power_.wifiFailed)) || ((health&2) && (power_.blePasses || power_.bleFailed));
             const char* scanIssue=(health&3)?(lostRadio?"LOST":"WAIT"):
-                (health&4)?(power_.nodesMissing?"LOST":!power_.nodes?"WAIT":power_.nodeScan==NodeScanState::Unknown?"UNKNOWN":
+                (health&4)?(power_.nodesMissing?"LOST":!radioNodes()?"WAIT":power_.nodeScan==NodeScanState::Unknown?"UNKNOWN":
                     power_.nodeScan==NodeScanState::Starting?"STARTING":power_.nodeScan==NodeScanState::Stalled?"STALLED":"WAIT"):"NONE";
-            m.tiles={{{scanLabel,health?scanIssue:power_.nodesOn?nodeText_.data():"OK",
-                       starting() || unknownNode?R::Muted:health?R::Warning:R::Success,nodeTile?OpenNodes:(health&3)?OpenChecks:MenuBase+0},
+            // Nothing wrong and no Wi-Fi scan to have: the tile says which, in place of OK or a count of none.
+            const bool noWifi=!health && wifiState()==ScanState::None;
+            const bool ownWifi=!health && power_.wifiOwn;     // Its own scan, which has not the other band.
+            m.tiles={{{noWifi || ownWifi?"WIFI":scanLabel,noWifi?"NO NODES":ownWifi?"2.4 ONLY":health?scanIssue:power_.nodesOn?nodeText_.data():"OK",
+                       noWifi || starting() || unknownNode?R::Muted:health?R::Warning:R::Success,noWifi || nodeTile?OpenNodes:(health&3)?OpenChecks:MenuBase+0},
                       {"DRIVE",drive_.live().label(),writing?R::Danger:driveBusy || drive_.live().card==0?R::Warning:R::Muted,BarDrive}}};
             // With the phone bridge switched on, whether a phone is there and being sent to: on a
             // ride that is asked at a glance, and no other page says it without a tap.
@@ -923,7 +1086,18 @@ private:
                         {drive_.requested()?"STOP":"REC",HomeDrive,drive_.requested() || drive_.canStart()?V::Available:V::Disabled},
                         {"POI",HomePoi,drive_.canPoi()?V::Available:V::Disabled}}};
             m.rows=nullptr;m.rowCount=0;m.empty="";
-            overview_.textScale(settings_.theme().textScale);
+            // On a screen larger than the handheld's the page is drawn in the largest text that still fits it whole,
+            // so it fills the screen and not its top two thirds. The handheld's own sizes are as they were.
+            homeScale_=settings_.theme().textScale;
+            if(size_.width>=largeScreen) {
+                const auto room=frame_.contentSize(skateboard::navBarContent(size_));
+                const bool tiles=overview_.layout(room,homeScale_).tile[0].h>0;        // Larger only while nothing is given up for it.
+                for(;homeScale_<mostHomeScale;++homeScale_) {
+                    const auto next=overview_.layout(room,homeScale_+1);
+                    if(next.rows.h<=0 || (tiles && next.tile[0].h<=0))break;
+                }
+            }
+            overview_.textScale(homeScale_);
         }
         // The two tile pages.
         if(current_==Menu) {
@@ -932,7 +1106,7 @@ private:
             sectionTiles_={{{12,"RADAR",MenuBase+5},{5,"CHANNELS",WifiBase+2},{10,"SPECTRUM",MenuBase+3},{9,"CAPTURE",WifiBase+7},{7,"FIND",BarNearby},
                             {8,"HISTORY",BleBase+2},{3,"FILES",MenuBase+2},{1,"STATUS",MenuBase+0},{2,"SETTINGS",MenuBase+1},{11,"GLOSSARY",MenuBase+4}}};
             std::size_t tiles=10;
-            if(!spectrum_.there()){std::copy(sectionTiles_.begin()+3,sectionTiles_.end(),sectionTiles_.begin()+2);--tiles;}
+            if(!spectrumThere()){std::copy(sectionTiles_.begin()+3,sectionTiles_.end(),sectionTiles_.begin()+2);--tiles;}
             if(!alerts_.radarThere()){std::copy(sectionTiles_.begin()+1,sectionTiles_.end(),sectionTiles_.begin());--tiles;}
             sectionMenuModel_={"",sectionTiles_.data(),tiles};
         } else {
@@ -963,7 +1137,14 @@ private:
                         age=uint32_t(nowMs_-stamped)/1000+lease->rows[i].lastSeconds;found=true;break;
                     }
                 };
-                if(n.tag&0x80000000u)find(feeds_.devices,alertDeviceAt_);
+                if(told::keyed(n.tag) || airalert::keyed(n.tag)) {
+                    // What a manager told: as old as its telling. What the air told: as old as its last frame. Neither
+                    // is a table's row; an air key has the Bluetooth table's bit set, and looked for there it was
+                    // never found, so a flood still running was painted NOT RECENT.
+                    for(std::size_t i=0;i<heldCount_ && !found;++i)if(held_[i].alert.key==n.tag){age=airalert::since(nowMs_,held_[i].alert.heardAtMs)/1000;found=true;}
+                    if(const auto* row=found?nullptr:alerts_.findMatch(n.tag)){age=airalert::since(nowMs_,row->heardAtMs)/1000;found=true;}   // Told this tick, listed before it is kept.
+                }
+                else if(n.tag&0x80000000u)find(feeds_.devices,alertDeviceAt_);
                 else if(n.tag&0x40000000u)find(feeds_.probes,alertProbeAt_);
                 else find(feeds_.networks,alertNetworkAt_);
                 if(!found || age>=AlertsApp::recentMs/1000) {
@@ -980,7 +1161,7 @@ private:
         static constexpr const char* titles[]={"","LOOKOUT","NEARBY","MENU"};
         frameModel_.title=titles[current_];
         frameModel_.titleMark=current_==Home?&marks::name:nullptr;   // The landing page carries the drawn name,
-        frameModel_.chipScale=current_==Home?3:0;                    // and a larger menu mark beside it.
+        frameModel_.chipScale=current_==Home?static_cast<uint8_t>(std::max(3,settings_.theme().textScale+1)):0;   // and a larger menu mark beside it.
         frameModel_.tabCount=0;
         frameModel_.back=current_!=Home;                         // On the landing page the button is the menu.
         frameModel_.navigate=current_==Home?OpenMenu:Navigate;
@@ -1005,6 +1186,8 @@ private:
             if(r.hit>seen.hit && familyOn(r.watch) && !alerts_.mine().has(addressOf(r))) {
                 // Every new one is counted for the trip, whatever TELL ME lets through.
                 const bool warn=feeds_.watchlist->tier(r.watch)==recon::watchWarn;
+                if(toldOn_)sayOn(r,keySpace,warn);                             // A board that manages says it on (told_alerts.h).
+                if(managerToldLately(addressOf(r),warn?1:2))continue;          // A manager told of it already: once is enough.
                 if(minimum>=2 || (warn && minimum>=1))continue;
                 if(!which || (chosenWarn && !warn) || (chosenWarn==warn && r.hit>told)) {
                     told=r.hit;which=r.watch;chosenWarn=warn;
@@ -1032,6 +1215,8 @@ private:
         for(std::size_t i=0;i<m;++i) {
             const auto& e=ev[i];
             if(alerts_.mine().has(e.address))continue;
+            if(toldOn_ && airSaidOn_.fresh(e.key,e.raised))toldOn_(toldContext_,told::fromAir(e));   // A board that manages says it on, once.
+            if(managerToldLately(e.address,e.evidence)){airTold_.fresh(e.key,e.raised);continue;}    // A manager told of it already.
             const bool warn=e.evidence<2;                  // A medium (Pwnagotchi, twin) warns; a high (flood) alerts.
             if(minimum>=2 || (warn && minimum>=1))continue; // TELL ME: alerts only, or nothing.
             if(!airTold_.fresh(e.key,e.raised))continue;     // Told once per episode, not every frame.
@@ -1055,6 +1240,68 @@ private:
         default: return true;
         }
     }
+    // What an entry of the list goes by, from its place in it.
+    uint8_t matchedBy(uint16_t watch) const {
+        const auto& w=*feeds_.watchlist;const std::size_t n=watch;
+        uint8_t matched=n<=w.count?AlertsApp::ByMaker:n-w.count<=w.bleCount?AlertsApp::ByBluetooth:
+                        n-w.count-w.bleCount<=w.nameCount?(w.names[n-w.count-w.bleCount-1].flag?AlertsApp::ByBroadcast:AlertsApp::ByNetworkName):AlertsApp::ByUnknown;
+        if(matched==AlertsApp::ByBluetooth) {
+            const auto& rule=w.ble[n-w.count-1];
+            if((rule.nameStarts[0] || rule.nameShape) && rule.company==recon::noCompany && !rule.service && rule.makerData==0xffff)
+                matched=AlertsApp::ByBleName;
+        }
+        return matched;
+    }
+    // --- A manager's alerts (told_alerts.h).
+    // Which entry of this board's list one of them is: its place in the sender's list means here what it
+    // meant there only when the two lists have the same sum. 0: none this board can name.
+    uint16_t toldEntry(const skateboard::core::nodelink::Alert& in,uint16_t list) {
+        if(!feeds_.watchlist || (in.marks&skateboard::core::nodelink::AlertOffList) || !list || list!=listSum())return 0;
+        const auto& w=*feeds_.watchlist;
+        return in.entry && in.entry<=w.count+w.bleCount+w.nameCount?in.entry:0;
+    }
+    // A list's row as the frame has it, handed to whoever says it on.
+    template<class Row> void sayOn(const Row& r,uint32_t keySpace,bool warn) {
+        namespace link=skateboard::core::nodelink;
+        link::Alert a;
+        a.level=warn?link::AlertWarn:link::AlertHigh;
+        a.radio=keySpace==0x80000000u?link::AlertBluetooth:keySpace==0x40000000u?link::AlertWifiClient:link::AlertWifi;
+        a.marks=randomAddress(r)?link::AlertRandomAddress:0;a.entry=r.watch;
+        std::copy(addressOf(r),addressOf(r)+6,a.address);a.signal=r.signal;a.channel=channelOf(r);
+        std::snprintf(a.name,sizeof a.name,"%s",r.name);
+        toldOn_(toldContext_,a);
+    }
+    // Whether this board alerts on that address already by its own hearing, at that level or above, and
+    // heard it within the time an acknowledgement lasts: a list's row, held or live, or the air's.
+    // What the air told counts only while the air itself still lists it (a flood ten seconds after its last
+    // frame, the other two a minute), and only against a telling of that same thing, `word` being the air's
+    // word for what the manager told and null for a list's match. The row kept of it does not count: the
+    // list's detector waits two minutes before it warns again, but a flood's next time can begin ten seconds
+    // after the last, and with the kept row counted a handheld was not told of one only the manager heard.
+    // Nor does a flood heard here say anything of a camera the manager matched at that network's address.
+    bool heardHere(const uint8_t address[6],uint8_t evidence,const char* word) const {
+        for(std::size_t i=0;i<heldCount_;++i) {
+            const auto& h=held_[i].alert;
+            if(!h.relayed && h.matched!=AlertsApp::ByAir && h.evidence>=evidence && familyOn(held_[i].watch) && std::equal(address,address+6,h.address) &&
+               int32_t(nowMs_-h.heardAtMs)<int32_t(AlertsApp::ackEndsMs))return true;
+        }
+        if(word && feeds_.air && settings_.values().gear) {
+            airalert::Findings::Event ev[airalert::Findings::maxEvents];
+            const std::size_t m=feeds_.air->events(ev,airalert::Findings::maxEvents,nowMs_);
+            for(std::size_t i=0;i<m;++i)if(ev[i].evidence>=evidence && !std::strcmp(ev[i].label,word) && std::equal(address,address+6,ev[i].address))return true;
+        }
+        return false;
+    }
+    // The last few a manager told, so that this board's own hearing of one soon after is not told again.
+    struct Relayed {uint8_t address[6]{};uint8_t evidence=0;uint32_t atMs=0;bool used=false;};
+    std::array<Relayed,8> relayed_{};std::size_t relayedAt_=0;
+    bool managerToldLately(const uint8_t address[6],uint8_t evidence) const {
+        for(const Relayed& r:relayed_)
+            if(r.used && r.evidence>=evidence && std::equal(address,address+6,r.address) && int32_t(nowMs_-r.atMs)<int32_t(AlertsApp::ackEndsMs))return true;
+        return false;
+    }
+    ToldOn toldOn_=nullptr;void* toldContext_=nullptr;uint16_t listSum_=0;
+    airalert::AirEpisodes airSaidOn_{};                 // So what the air tells is said on once for each time, whatever TELL ME is.
     static bool randomAddress(const recon::NetworkRow&) {return false;}
     static bool randomAddress(const recon::DeviceRow& row) {return row.random;}
     static const uint8_t* addressOf(const recon::NetworkRow& r) {return r.bssid;}
@@ -1067,25 +1314,56 @@ private:
     static constexpr std::size_t heldCap=128;
     struct HeldAlert {AlertsApp::LiveAlert alert;uint16_t watch=0;};
     std::array<HeldAlert,heldCap> held_{};std::size_t heldCount_=0;
-    void hold(const AlertsApp::LiveAlert& a,uint16_t watch,std::bitset<heldCap>& heardNow) {
+    // A new one does not take the place of a more serious one: it is on the list from its table while it is
+    // heard, and a marked row coming by must not cost the page a kept alert. `evenHeard` is the air's: see holdAir.
+    // What a manager told does, whatever its level: it is on the list from nowhere but here, and unkept it was
+    // said aloud with a notice that opened nothing. The least serious, longest unheard kept row makes way for it.
+    void hold(const AlertsApp::LiveAlert& a,uint16_t watch,std::bitset<heldCap>& heardNow,bool evenHeard=false) {
         std::size_t at=0;
-        while(at<heldCount_ && !(held_[at].alert.ble==a.ble && !std::strcmp(held_[at].alert.kind,a.kind) &&
+        while(at<heldCount_ && !(held_[at].alert.ble==a.ble && held_[at].alert.relayed==a.relayed && !std::strcmp(held_[at].alert.kind,a.kind) &&
                                  std::equal(a.address,a.address+6,held_[at].alert.address)))++at;
         if(at==heldCount_) {
             if(heldCount_<heldCap)++heldCount_;
             else {
                 std::size_t least=heldCap;
-                for(std::size_t i=0;i<heldCap;++i) {
-                    if(heardNow[i])continue;
+                for(int heard=0;heard<(evenHeard?2:1) && least==heldCap;++heard)for(std::size_t i=0;i<heldCap;++i) {
                     const auto& h=held_[i].alert;
+                    if(heardNow[i]!=(heard==1) || (h.evidence>a.evidence && !a.relayed))continue;
                     if(least==heldCap || h.evidence<held_[least].alert.evidence ||
                        (h.evidence==held_[least].alert.evidence && int32_t(h.heardAtMs-held_[least].alert.heardAtMs)<0))least=i;
                 }
-                if(least==heldCap)return;                         // All heard this pass: the live list has them.
+                if(least==heldCap)return;                         // All heard this pass, or more serious: the live list has them.
                 at=least;
             }
         }
         held_[at]={a,watch};heardNow.set(at);
+    }
+    // What the air told is listed only with RADIOS + TOOLS on, kept or live, this board's or a manager's.
+    bool airOn(const AlertsApp::LiveAlert& a) const {return a.matched!=AlertsApp::ByAir || settings_.values().gear;}
+    // An air event's key is its place in air_alerts.h (the twin's, a flood slot's), and that place is given to
+    // another network once the first is over. The one kept from before then takes a key of its own, so that a
+    // tap, an acknowledgement and an open page still mean one row; a page open on it goes with it.
+    // The other way too: one heard again is given whatever place is free, and its kept row, by word and address
+    // the same row, takes that place's key; a page left open on it under its past key goes there with it. The
+    // key's last holder is moved off first, or the page of the one would be handed to the other.
+    // With the store full of rows heard this pass (128 watched rows live at once) it takes the place of the
+    // least serious of them that is no more serious than it, the longest unheard first. That row is on the list
+    // from its table for as long as it is heard and asks for a place again at every list; what the air told is
+    // HIGH or MED, was said aloud, and the air lets go of it in ten seconds or a minute, so unkept it was gone
+    // from the page for good. Against that many live rows all more serious than it, it is still not kept.
+    uint32_t pastAir_=0;
+    void holdAir(const AlertsApp::LiveAlert& a,std::bitset<heldCap>& heardNow) {
+        for(std::size_t i=0;i<heldCount_;++i) {
+            auto& h=held_[i].alert;
+            if(h.key!=a.key || h.relayed || std::equal(a.address,a.address+6,h.address))continue;
+            h.key=airalert::pastKeys|(++pastAir_&0x7FFFFFu);alerts_.keyMoved(a.key,h.key);
+        }
+        for(std::size_t i=0;i<heldCount_;++i) {
+            const auto& h=held_[i].alert;
+            if(h.relayed || h.ble!=a.ble || h.key==a.key || std::strcmp(h.kind,a.kind) || !std::equal(a.address,a.address+6,h.address))continue;
+            alerts_.keyMoved(h.key,a.key);break;
+        }
+        hold(a,0,heardNow,true);
     }
     // True when the list was made again.
     bool listAlerts() {
@@ -1113,7 +1391,7 @@ private:
         };
         std::array<A,4> homeList{};std::size_t homeCount=0;uint32_t level[3]{},seenNear=0;
         uint32_t recentHighs=0,oldHighs=0,nextExpiry=0;bool expiryPending=false;
-        const uint32_t focused=child_==Alerts?alerts_.focusKey():0;
+        uint32_t focused=child_==Alerts?alerts_.focusKey():0;
         auto retainedFirst=[&](const A& a,const A& b){
             return (a.key==focused)!=(b.key==focused)?a.key==focused:worse(a,b);
         };
@@ -1154,16 +1432,7 @@ private:
                 a.evidence=!r.hit?0:feeds_.watchlist->tier(r.watch)==recon::watchWarn?1:2;
                 a.persistence=a.evidence>=2 && feeds_.watchlist->alertAfterMinutes(r.watch)!=0;
                 a.stayMinutes=feeds_.watchlist->alertAfterMinutes(r.watch);
-                {
-                    const auto& w=*feeds_.watchlist;const std::size_t n=r.watch;
-                    a.matched=n<=w.count?AlertsApp::ByMaker:n-w.count<=w.bleCount?AlertsApp::ByBluetooth:
-                              n-w.count-w.bleCount<=w.nameCount?(w.names[n-w.count-w.bleCount-1].flag?AlertsApp::ByBroadcast:AlertsApp::ByNetworkName):AlertsApp::ByUnknown;
-                    if(a.matched==AlertsApp::ByBluetooth) {
-                        const auto& rule=w.ble[n-w.count-1];
-                        if((rule.nameStarts[0] || rule.nameShape) && rule.company==recon::noCompany && !rule.service && rule.makerData==0xffff)
-                            a.matched=AlertsApp::ByBleName;
-                    }
-                }
+                a.matched=matchedBy(r.watch);
                 a.heardAtMs=stamped-uint32_t(r.lastSeconds)*1000;
                 a.signal=r.signal;a.firstMinutes=r.firstMinutes;a.lastSeconds=r.lastSeconds;
                 std::copy(addressOf(r),addressOf(r)+6,a.address);a.ble=ble;a.randomAddress=randomAddress(r);a.channel=channelOf(r);
@@ -1190,15 +1459,43 @@ private:
                 A a{};a.key=ev[i].key;a.kind=ev[i].label;a.raised=static_cast<uint16_t>(ev[i].raised);a.evidence=ev[i].evidence;
                 std::snprintf(a.name,sizeof a.name,"%s",ev[i].label);
                 std::snprintf(a.why,sizeof a.why,"%s",ev[i].label);   // The row's title: the thing's own word, as a table match's label is.
-                a.signal=ev[i].signal;a.channel=ev[i].channel;a.heardAtMs=ev[i].heardAtMs;
+                a.signal=ev[i].signal;a.channel=ev[i].channel;
+                // A frame stamped on the radio's task since this tick's clock was read is heard now, not in the
+                // future: every age on the pages is this clock less the stamp, unsigned.
+                a.heardAtMs=int32_t(nowMs_-ev[i].heardAtMs)<0?nowMs_:ev[i].heardAtMs;
                 std::copy(ev[i].address,ev[i].address+6,a.address);a.matched=AlertsApp::ByAir;
+                // Kept as a table's match is. The air lets go of a flood ten seconds after its last frame and of
+                // the other two after a minute; unkept, the row left ALERTS with it and nothing but the card's
+                // line said it had been. Kept by word and address: a row for each flooded network.
+                // Kept before it is listed or named: keeping can move keys, and the list holds on to the row of
+                // the open page, and the name goes to the key, as they stand after that.
+                holdAir(a,heardNow);focused=child_==Alerts?alerts_.focusKey():0;
                 if(ev[i].name[0])alerts_.airNamed(ev[i].key,ev[i].name);
                 add(a);
             }
         }
-        // What a live table has let go of since it matched stays listed, as last heard.
-        for(std::size_t i=0;i<heldCount_;++i) {
-            if(heardNow[i] || !familyOn(held_[i].watch))continue;
+        // What a live table, or the air, has let go of since it matched stays listed, as last heard. This board's
+        // own first, so that what a manager told is weighed against all of them.
+        for(int turn=0;turn<2;++turn)for(std::size_t i=0;i<heldCount_;++i) {
+            if(heardNow[i] || held_[i].alert.relayed!=(turn==1) || !familyOn(held_[i].watch) || !airOn(held_[i].alert))continue;
+            const A& h=held_[i].alert;
+            if(h.relayed) {
+                // What a manager told is left out once this board's own radio has heard the same thing since.
+                bool own=false;
+                for(std::size_t j=0;j<count && !own;++j)
+                    own=!list[j].relayed && !std::strcmp(list[j].kind,h.kind) && std::equal(h.address,h.address+6,list[j].address) && int32_t(list[j].heardAtMs-h.heardAtMs)>=0;
+                if(own)continue;
+            } else if(h.matched==AlertsApp::ByAir) {
+                // And the other way: this board's kept row of what the air told is left out while a manager has
+                // told the same thing since. The same word at the same address is one alert whoever heard it, so
+                // one row, the later hearing's: two were counted twice, and ACK could not hold for both.
+                bool since=false;
+                for(std::size_t j=0;j<heldCount_ && !since;++j) {
+                    const A& m=held_[j].alert;
+                    since=m.relayed && !std::strcmp(m.kind,h.kind) && std::equal(h.address,h.address+6,m.address) && int32_t(m.heardAtMs-h.heardAtMs)>0;
+                }
+                if(since)continue;
+            }
             A a=held_[i].alert;
             const uint32_t seconds=(nowMs_-a.heardAtMs)/1000;
             a.lastSeconds=static_cast<uint16_t>(seconds>0xFFFF?0xFFFF:seconds);
@@ -1217,15 +1514,16 @@ private:
         return true;
     }
 
-    skateboard::Size size_;skateboard::Input& input_;Feeds feeds_;
+    skateboard::Size size_;skateboard::Input& input_;Feeds feeds_;DriveWay* driveWay_=nullptr;
+    static constexpr int largeScreen=640,mostHomeScale=4;int homeScale_=1;
     // The recon pages still ask for a radio to tell and a recorder, from when they were a
     // demonstration; Lookout's scans run without being told, so these stand in and do nothing.
     hal_wifi::Radio noWifi_;hal_ble::Radio noBle_;recon::NetworkStore noNetworks_;
     recon::DeviceStore emptyDevices_,noClients_;
     Notices notices_;RecorderJob recorder_;
-    ReconApp recon_;SettingsApp settings_;AlertsApp alerts_;StatusApp status_;FilesApp files_;ConnectionsApp connections_;DriveApp drive_;UploadSettingsApp uploads_;NodeUpdateApp nodeUpdate_;CrewApp crew_;GlossaryApp glossary_;SpectrumApp spectrum_;unsigned nameTaps_=0;uint32_t nameTapAt_=0;
+    ReconApp recon_;SettingsApp settings_;AlertsApp alerts_;StatusApp status_;FilesApp files_;ConnectionsApp connections_;DriveApp drive_;UploadSettingsApp uploads_;NodeUpdateApp nodeUpdate_;CrewApp crew_;GlossaryApp glossary_;SpectrumApp spectrum_;SpectrumGuest* spectrumGuest_=nullptr;unsigned nameTaps_=0;uint32_t nameTapAt_=0;bool crewPress_=false;
     uint32_t connectionAccepts_=0;bool connectionAcceptPending_=false;
-    Page current_=Home;Child child_=None;bool nodeUpdateHeld_=false;
+    Page current_=Home;Child child_=None;bool nodeUpdateHeld_=false,uploadsHeld_=false,boardUpdateHeld_=false;BoardUpdateApp* boardUpdate_=nullptr;
     std::array<char,12> oldHighText_{};uint32_t oldHighs_=0;bool historyOnly_=false;
     // NOW on the landing page: how many networks, Bluetooth devices, clients and askers were heard
     // in the last minute, counted from the live lists. A list that stops being renewed runs down
@@ -1249,13 +1547,13 @@ private:
     std::array<char,20> phoneLine_{};
     char bannerAge_[24]{};bool bannerOld_=false;
     bool alertExpiryPending_=false;uint32_t alertExpiryAt_=0;
-    uint32_t nowMs_=0,wifiAt_=0,bleAt_=0,homeShown_=0;
+    uint32_t nowMs_=0,wifiAt_=0,bleAt_=0,wifiNoneAt_=0,homeShown_=0;
     std::array<char,10> nodeText_{};std::array<char,24> nowLine_{};char nowText_[7][6]{};
     uint32_t settingsListed_=0,mineListed_=0;bool vendorMoved_=false,autoStarted_=false,huntMoved_=false,filesMoved_=false,driveMoved_=false;
     ReconApp::Page nearbyList_=ReconApp::Networks;
     // Origins are unique: one per non-Status Child (including None), plus
     // one per Status tab. No screen models are copied here.
-    std::array<ShortcutOrigin,size_t(NodeUpdate)+size_t(StatusApp::Gps)> origins_{};
+    std::array<ShortcutOrigin,size_t(NodeUpdate)+size_t(StatusApp::Gps)+1> origins_{};
     size_t returnCount_=0;
     bool nearbyOpen_=false,fromDrive_=false,barShowing_=false;
     bool shortcutMatch_=false;

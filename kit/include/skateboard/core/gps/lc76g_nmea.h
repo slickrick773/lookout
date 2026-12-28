@@ -3,6 +3,10 @@
 // author on November 12, 2026, where it was written and tested. The
 // code is unchanged but for its namespace. It knows no serial port and no board: the caller
 // feeds it bytes and receive times.
+//
+// It reads one receiver family at a time, the LC76G unless told otherwise. The ATGM336H (AT6558,
+// the CASIC protocol) was added from its maker's documents and one published capture, with no
+// module on the bench: what differs for it is marked `atgm` below, and nothing is looser for the LC76G.
 
 // Host-only LC76G NMEA 4.10 subset. No I/O, allocation, sentence joining or clock mapping.
 #include <cmath>
@@ -20,6 +24,9 @@ enum class Reason { None, Framing, Interrupted, TooLong, Checksum, FieldCount,
     DateWindowRequired, DateOutsideWindow, InvalidPolicy, LeapSecondNotRepresentable };
 enum class Solution { Unknown, NoFix, Autonomous, Differential, Estimated };
 enum class LeapPolicy { PreserveWithoutUnix };
+// Whose sentences these are. Atgm336h: NMEA 4.0 as that module sends it unless told otherwise (an RMC
+// that ends at its mode, with no navigational status) or 4.1 (with it), the talker BD, and the mode M.
+enum class Receiver { Lc76g, Atgm336h };
 struct Policy {
     // Inclusive, explicit window of at most 100 years; false never guesses a century.
     bool year_window_known;
@@ -29,7 +36,7 @@ struct Policy {
 struct TimeOfDay { unsigned hour=0, minute=0, second=0, microsecond=0, decimal_digits=0; };
 struct Date { unsigned day=0, month=0, two_digit_year=0; Field<unsigned> year; };
 struct Rmc {
-    char status=0, mode=0, navigation_status=0;
+    char status=0, mode=0, navigation_status=0;   // navigation_status is 0 where the sentence has no such field.
     Field<double> speed_knots, course_degrees;
     Field<Date> date;
     // Reported receiver epoch only, NOT a valid association anchor or time guarantee.
@@ -161,7 +168,9 @@ inline Sentence fail(Sentence s, Outcome outcome, Reason reason) {
     clean.first_byte_received_us=s.first_byte_received_us; clean.last_byte_received_us=s.last_byte_received_us;
     return clean;
 }
-inline Sentence parse(const char* wire, size_t length, const Policy& policy, uint64_t first, uint64_t last) {
+inline Sentence parse(const char* wire, size_t length, const Policy& policy, uint64_t first, uint64_t last,
+                      Receiver receiver=Receiver::Lc76g) {
+    const bool atgm=receiver==Receiver::Atgm336h;
     Sentence s; s.first_byte_received_us=first; s.last_byte_received_us=last;
     auto bad=[&](Reason r){return fail(s,Outcome::Malformed,r);};
     if(length<7 || wire[0]!='$' || wire[length-2]!='\r' || wire[length-1]!='\n') return bad(Reason::Framing);
@@ -187,22 +196,28 @@ inline Sentence parse(const char* wire, size_t length, const Policy& policy, uin
     else if(equal({f[0].p+2,3},"GST")) s.kind=Kind::Gst;
     else return fail(s,Outcome::Unsupported,Reason::UnsupportedMessage);
     const Text talker{f[0].p,2}; std::memcpy(s.talker,talker.p,2);
-    if(!equal(talker,"GP")&&!equal(talker,"GN")&&!equal(talker,"GL")&&!equal(talker,"GA")&&!equal(talker,"GB")) return fail(s,Outcome::Unsupported,Reason::UnsupportedTalker);
-    if(count!=(s.kind==Kind::Rmc?14u:s.kind==Kind::Gga?15u:9u)) return bad(Reason::FieldCount);
+    if(!equal(talker,"GP")&&!equal(talker,"GN")&&!equal(talker,"GL")&&!equal(talker,"GA")&&!equal(talker,"GB")&&
+       !(atgm&&equal(talker,"BD"))) return fail(s,Outcome::Unsupported,Reason::UnsupportedTalker);
+    // atgm: its RMC ends at the mode (13 fields) unless it has been set to NMEA 4.1 (14, as the LC76G's).
+    const bool navigation=!(atgm && s.kind==Kind::Rmc && count==13);
+    if(navigation && count!=(s.kind==Kind::Rmc?14u:s.kind==Kind::Gga?15u:9u)) return bad(Reason::FieldCount);
     if(policy.leap_policy!=LeapPolicy::PreserveWithoutUnix || (policy.year_window_known &&
        (policy.first_year<1970 || policy.last_year>9999 || policy.last_year<policy.first_year || policy.last_year-policy.first_year>99))) return bad(Reason::InvalidPolicy);
     Reason r=time(f[1],s.epoch); if(r!=Reason::None) return bad(r);
     if(s.kind==Kind::Rmc) {
         if(f[2].n!=1 || (f[2].p[0]!='A'&&f[2].p[0]!='V')) return bad(Reason::FieldSyntax);
-        if(f[12].n!=1 || (f[12].p[0]!='A'&&f[12].p[0]!='D'&&f[12].p[0]!='E'&&f[12].p[0]!='N')) return fail(s,Outcome::Unsupported,Reason::UnsupportedVariant);
-        if(f[10].n || f[11].n || !equal(f[13],"V")) return fail(s,Outcome::Unsupported,Reason::UnsupportedVariant);
-        s.rmc.status=f[2].p[0]; s.rmc.mode=f[12].p[0]; s.rmc.navigation_status='V';
+        // atgm: the mode M (a position put in by hand) is seen from it before it knows the time, only beside the status V.
+        const bool manual=atgm && f[12].n==1 && f[12].p[0]=='M' && f[2].p[0]=='V';
+        if(!manual && (f[12].n!=1 || (f[12].p[0]!='A'&&f[12].p[0]!='D'&&f[12].p[0]!='E'&&f[12].p[0]!='N'))) return fail(s,Outcome::Unsupported,Reason::UnsupportedVariant);
+        if(f[10].n || f[11].n || (navigation && !equal(f[13],"V"))) return fail(s,Outcome::Unsupported,Reason::UnsupportedVariant);
+        s.rmc.status=f[2].p[0]; s.rmc.mode=f[12].p[0]; s.rmc.navigation_status=navigation?'V':0;
         s.solution=s.rmc.status=='V'||s.rmc.mode=='N'?Solution::NoFix:s.rmc.mode=='A'?Solution::Autonomous:s.rmc.mode=='D'?Solution::Differential:Solution::Estimated;
         r=coordinate(f[3],f[4],true,s.latitude_degrees); if(r!=Reason::None) return bad(r);
         r=coordinate(f[5],f[6],false,s.longitude_degrees); if(r!=Reason::None) return bad(r);
         r=number(f[7],s.rmc.speed_knots); if(r!=Reason::None) return bad(r);
         r=number(f[8],s.rmc.course_degrees); if(r!=Reason::None) return bad(r);
-        if(s.rmc.course_degrees.present() && s.rmc.course_degrees.value>359.99) return bad(Reason::FieldRange);
+        // atgm: its maker's example gives the course to a thousandth, so the bound is the circle, not the LC76G's last figure.
+        if(s.rmc.course_degrees.present() && (atgm?s.rmc.course_degrees.value>=360:s.rmc.course_degrees.value>359.99)) return bad(Reason::FieldRange);
         r=date(f[9],s.rmc.date,policy,s.rmc.calendar_reason); if(r!=Reason::None) return bad(r);
         unix_epoch(s);
     } else if(s.kind==Kind::Gga) {
@@ -216,6 +231,8 @@ inline Sentence parse(const char* wire, size_t length, const Policy& policy, uin
         if(f[7].n) { if(f[7].n!=2 || !all_digits(f[7])) return bad(Reason::FieldSyntax); s.gga.satellites_used={State::Present,digits(f[7].p,2)}; }
         r=number(f[8],s.gga.hdop_dimensionless); if(r!=Reason::None) return bad(r);
         if(s.gga.hdop_dimensionless.present() && s.gga.hdop_dimensionless.value==99.99) s.gga.hdop_dimensionless.state=State::Invalid;
+        // atgm: with no fix it sends 25.5 where the LC76G sends 99.99 (from the capture, not its maker's documents).
+        if(atgm && s.gga.quality==0 && s.gga.hdop_dimensionless.present() && s.gga.hdop_dimensionless.value==25.5) s.gga.hdop_dimensionless.state=State::Invalid;
         r=optional_unit(f[9],f[10],s.gga.altitude_msl_m); if(r!=Reason::None) return bad(r);
         r=optional_unit(f[11],f[12],s.gga.geoid_separation_m); if(r!=Reason::None) return bad(r);
     } else {
@@ -239,7 +256,7 @@ inline Sentence parse(const char* wire, size_t length, const Policy& policy, uin
 class Parser {
 public:
     static constexpr size_t max_sentence_bytes=256;
-    explicit Parser(Policy p): policy_(p) {}
+    explicit Parser(Policy p, Receiver r=Receiver::Lc76g): policy_(p), receiver_(r) {}
     // Call once per byte, in receive order. Timestamps are caller-provided receive times,
     // never measurement times. A true return supplies one owned result (including errors).
     bool push(char byte, uint64_t received_us, Sentence& out) {
@@ -256,7 +273,7 @@ public:
         last_=received_us;
         if(size_==max_sentence_bytes) { out=error(Reason::TooLong,first_,received_us); discard_=true; if(byte=='\n') active_=false; return true; }
         wire_[size_++]=byte;
-        if(byte=='\n') { active_=false; out=detail::parse(wire_,size_,policy_,first_,received_us); return true; }
+        if(byte=='\n') { active_=false; out=detail::parse(wire_,size_,policy_,first_,received_us,receiver_); return true; }
         return false;
     }
     // Explicit end-of-input flush; ordinary chunk boundaries must NOT call finish().
@@ -269,7 +286,7 @@ private:
     static Sentence error(Reason reason,uint64_t first,uint64_t last) {
         Sentence s; s.reason=reason; s.first_byte_received_us=first; s.last_byte_received_us=last; return s;
     }
-    Policy policy_; char wire_[max_sentence_bytes]{}; size_t size_=0;
+    Policy policy_; Receiver receiver_; char wire_[max_sentence_bytes]{}; size_t size_=0;
     bool active_=false,discard_=false; uint64_t first_=0,last_=0;
 };
 } // namespace skateboard::gps

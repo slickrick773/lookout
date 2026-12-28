@@ -67,5 +67,16 @@ int main() {
     blue=wifi;blue.appliedBluetooth=true;blue.appliedChannels=0;assert(blue.plan()==P::Pending);
     blue.planLine(label,value,sizeof label);assert(!std::strcmp(label,"BLUETOOTH") && !std::strcmp(value,"ASKED 12"));
 
-    std::printf("node diagnostics: asked against applied, freshness, queue and delivery read as designed; every line fits\n");
+    // How warm its chip is: the figure for the table and with its unit for the node's page; a node that has
+    // not said has a dash and UNKNOWN, whatever was left in the figure. Each fits a table cell of seven characters.
+    NodeDiagnostics warm;char cell[8],fact[24];
+    warm.chipCelsius=47;warm.chipCell(cell,sizeof cell);warm.chipFact(fact,sizeof fact);assert(!std::strcmp(cell,"-") && !std::strcmp(fact,"UNKNOWN"));
+    warm.chipSaid=true;warm.chipCell(cell,sizeof cell);warm.chipFact(fact,sizeof fact);assert(!std::strcmp(cell,"117") && !std::strcmp(fact,"117 F"));   // 116.6, to the nearest.
+    warm.chipCelsius=0;warm.chipCell(cell,sizeof cell);warm.chipFact(fact,sizeof fact);assert(!std::strcmp(cell,"32") && !std::strcmp(fact,"32 F"));       // Freezing is a reading, not a blank.
+    warm.chipCelsius=-128;warm.chipCell(cell,sizeof cell);warm.chipFact(fact,sizeof fact);assert(!std::strcmp(cell,"-198") && !std::strcmp(fact,"-198 F"));
+    assert(NodeDiagnostics::fahrenheit(100)==212 && NodeDiagnostics::fahrenheit(-40)==-40 && NodeDiagnostics::fahrenheit(38)==100 && NodeDiagnostics::fahrenheit(52)==126 &&
+           NodeDiagnostics::fahrenheit(-3)==27 && NodeDiagnostics::fahrenheit(1)==34 && NodeDiagnostics::fahrenheit(-1)==30);
+    warm.chipCelsius=127;warm.chipCell(cell,sizeof cell);assert(!std::strcmp(cell,"261"));
+
+    std::printf("node diagnostics: asked against applied, freshness, queue and delivery read as designed; every line fits; a chip's temperature, or that none was said\n");
 }

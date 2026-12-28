@@ -1,0 +1,233 @@
+#pragma once
+// What a board that manages nodes has told its holder, said on to the handhelds riding beside it and taken
+// there (Skateboard's Alerts frame, core/node_link.h). Those handhelds' nodes hand what they hear to the
+// manager, so without this a handheld's banner, tone and ALERTS page are silent about all of it.
+//
+// Nobody answers the frame. A handheld that is not the manager is away from the meeting channel for about
+// half of every pass of its own (measured: 6.2 to 6.6 seconds of every 12.5), so what
+// it misses comes in runs of seconds and not one frame in two. So the sender makes a frame a second while
+// anything is unfinished, says each alert `sayings` times, the least said first, and is silent when there is
+// nothing unfinished. Twenty-four sayings a second apart span nearly two of those passes. The listener tells
+// an alert by its sender and its number: the same one again is counted and let go.
+//
+// Pure: frames in and out. No radio, no clock, no allocation. One caller at a time for each class: the board
+// keeps its tasks apart.
+#include "air_alerts.h"
+#include "skateboard/core/node_link.h"
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+namespace lookout::told {
+namespace link=skateboard::core::nodelink;
+
+// What is told from the air itself (src/air_alerts.h) has no place in the list. These are its numbers in the
+// frame, in an alert marked AlertOffList. A number with no word here is one a later build tells.
+enum AirRule : uint16_t {Pwnagotchi=1,EvilTwin=2,DeauthFlood=3};
+inline uint16_t airRule(const char* word) {
+    if(!word)return 0;
+    return !std::strcmp(word,airalert::pwnagotchiWord)?Pwnagotchi:!std::strcmp(word,airalert::twinWord)?EvilTwin:!std::strcmp(word,airalert::floodWord)?DeauthFlood:0;
+}
+inline const char* airWord(uint16_t rule) {
+    return rule==Pwnagotchi?airalert::pwnagotchiWord:rule==EvilTwin?airalert::twinWord:rule==DeauthFlood?airalert::floodWord:nullptr;
+}
+// Which radio heard it, in the words a row and the card's log already use. Null: one with no meaning yet.
+inline const char* radioWord(uint8_t radio) {
+    return radio==link::AlertWifi?"WIFI":radio==link::AlertBluetooth?"BLE":radio==link::AlertWifiClient?"WIFI CLIENT":nullptr;
+}
+// The same where it must say that the radio was the manager's or its nodes' and not this board's: the
+// card's log, and the small line of an ALERTS row.
+inline const char* managerRadioWord(uint8_t radio) {
+    return radio==link::AlertBluetooth?"MGR BLE":radio==link::AlertWifiClient?"MGR WIFI CLIENT":"MGR WIFI";
+}
+// What a listener calls an alert it cannot name: its place in the sender's list means nothing here.
+inline constexpr const char* unnamedWord="MANAGER ALERT";
+// An ALERTS row's key for one of these: this, and the alert's number. No table's row and no air event has it.
+inline constexpr uint32_t keySpace=0xB2000000u;
+inline constexpr bool keyed(uint32_t key) {return (key&0xFFFF0000u)==keySpace;}
+
+// A sum of a list, for two boards to know whether an entry's number means the same to both: how many
+// entries of each kind, and every entry's label, level and stay. Never 0, which in the frame is "not said".
+template<class List> uint16_t listSum(const List& list) {
+    uint32_t h=2166136261u;
+    auto byte=[&h](uint8_t b){h=(h^b)*16777619u;};
+    auto two=[&byte](std::size_t v){byte(static_cast<uint8_t>(v));byte(static_cast<uint8_t>(v>>8));};
+    two(list.count);two(list.bleCount);two(list.nameCount);
+    const std::size_t total=list.count+list.bleCount+list.nameCount;
+    for(std::size_t w=1;w<=total && w<=0xFFFF;++w) {
+        const uint16_t which=static_cast<uint16_t>(w);
+        for(const char* c=list.label(which);c && *c;++c)byte(static_cast<uint8_t>(*c));
+        byte(0);byte(list.tier(which));byte(list.alertAfterMinutes(which));
+    }
+    const uint16_t sum=static_cast<uint16_t>(h^(h>>16));
+    return sum?sum:1;
+}
+
+// An alert for the frame from what was told from the air. The name is a twin's network, whole.
+inline link::Alert fromAir(const airalert::Findings::Event& e) {
+    link::Alert a;
+    a.level=e.evidence>=2?link::AlertHigh:link::AlertWarn;a.radio=link::AlertWifi;a.marks=link::AlertOffList;a.entry=airRule(e.label);
+    std::memcpy(a.address,e.address,6);a.signal=e.signal;a.channel=e.channel;
+    std::snprintf(a.name,sizeof a.name,"%s",e.name);
+    return a;
+}
+
+// The manager's side: what is being said, and the next frame when one is due.
+class Teller {
+public:
+    static constexpr std::size_t most=16;          // Alerts being said at once.
+    static constexpr uint8_t sayings=24;           // How many times each is said.
+    static constexpr uint32_t everyMs=1000;        // A frame this often, while anything is unfinished.
+    // `first`: the first alert's number. A board gives a random one, so that a board started again is not
+    // taken for saying what it said before.
+    explicit Teller(uint16_t first=0):number_(first) {}
+    // A new alert, said from the next frame on. Its number is given here, whatever it came with. With every
+    // place taken, the one said most gives way: it has had the most chances to be heard. Of two said as
+    // often, the one told first.
+    uint16_t tell(link::Alert alert,uint32_t nowMs) {
+        std::size_t at=most;
+        for(std::size_t i=0;i<most;++i)if(!slots_[i].left){at=i;break;}
+        if(at==most) {
+            at=0;
+            for(std::size_t i=1;i<most;++i)
+                if(slots_[i].left<slots_[at].left || (slots_[i].left==slots_[at].left &&
+                   static_cast<uint16_t>(number_-slots_[i].alert.number)>static_cast<uint16_t>(number_-slots_[at].alert.number)))at=i;
+            ++gaveWay_;
+        }
+        alert.number=number_++;
+        slots_[at].alert=alert;slots_[at].toldMs=nowMs;slots_[at].left=sayings;
+        ++told_;
+        return alert.number;
+    }
+    // The frame to send now, written into `out`: its length, or 0 when none is due or nothing is unfinished.
+    // `own` is the end of this board's address and `list` the sum of its list. The least said go first, then
+    // the higher level, then the newer; one that does not fit beside those has the next frame.
+    std::size_t step(uint8_t* out,std::size_t room,uint8_t network,const uint8_t own[3],uint16_t list,uint32_t nowMs) {
+        lastCount_=0;
+        if(begun_ && nowMs-lastMs_<everyMs)return 0;
+        if(!unfinished())return 0;
+        link::AlertsWriter writer(out,room);
+        if(!writer.begin(network,own,list,sequence_))return 0;
+        bool tried[most]{};
+        for(;;) {
+            std::size_t best=most;
+            for(std::size_t i=0;i<most;++i)if(slots_[i].left && !tried[i] && (best==most || before(slots_[i],slots_[best],nowMs)))best=i;
+            if(best==most)break;
+            tried[best]=true;
+            link::Alert a=slots_[best].alert;
+            const uint32_t seconds=(nowMs-slots_[best].toldMs)/1000;
+            a.ageSeconds=static_cast<uint8_t>(seconds>255?255:seconds);
+            if(!writer.add(a))continue;
+            last_[lastCount_++]=static_cast<uint8_t>(best);--slots_[best].left;++said_;
+        }
+        if(!writer.count())return 0;
+        begun_=true;lastMs_=nowMs;++sequence_;++frames_;
+        return writer.size();
+    }
+    // The radio did not take the frame step() just made: its sayings do not count, and are said again.
+    void notSent() {
+        for(std::size_t i=0;i<lastCount_;++i){++slots_[last_[i]].left;--said_;}
+        if(lastCount_){--sequence_;--frames_;++refused_;}
+        lastCount_=0;
+    }
+    std::size_t unfinished() const {std::size_t n=0;for(const Slot& s:slots_)n+=s.left!=0;return n;}
+    uint32_t told() const {return told_;}          // Alerts given to it.
+    uint32_t frames() const {return frames_;}      // Frames made and taken by the radio.
+    uint32_t said() const {return said_;}          // Sayings of an alert in those, every repeat counted.
+    uint32_t refused() const {return refused_;}    // Frames the radio did not take.
+    uint32_t gaveWay() const {return gaveWay_;}    // Alerts that lost their place before they were said out.
+private:
+    struct Slot {link::Alert alert;uint32_t toldMs=0;uint8_t left=0;};
+    static bool before(const Slot& a,const Slot& b,uint32_t nowMs) {
+        if(a.left!=b.left)return a.left>b.left;
+        if(a.alert.level!=b.alert.level)return a.alert.level>b.alert.level;
+        return nowMs-a.toldMs<nowMs-b.toldMs;
+    }
+    Slot slots_[most];
+    uint8_t last_[most]{};std::size_t lastCount_=0;
+    uint16_t number_,sequence_=0;uint32_t lastMs_=0;bool begun_=false;
+    uint32_t told_=0,frames_=0,said_=0,refused_=0,gaveWay_=0;
+};
+
+// The handheld's side: each alert of each sender taken once, however often it is said, and kept until the
+// board's loop asks for it. take() is quick and waits for nothing, for a radio's own task; the board keeps
+// take() and next() apart.
+class Heard {
+public:
+    static constexpr std::size_t remembered=32;    // Alerts lately taken, known again by sender and number.
+    static constexpr std::size_t waitingMost=8;    // Taken and not yet asked for.
+    // A sender says an alert out in well under a minute. After this long its number is forgotten, so a
+    // sender started again, or one whose numbers have gone round, is not taken for repeating itself.
+    static constexpr uint32_t forgetMs=300000;
+    struct One {
+        link::Alert alert;
+        uint16_t list=0;                           // The sender's sum of its list.
+        uint8_t from[3]{};                         // The end of the sender's address.
+        uint32_t toldMs=0;                         // When the sender told it, by this board's clock.
+    };
+    // One frame of the link. False: not an Alerts frame, or one that lies about itself.
+    bool take(const uint8_t* frame,std::size_t length,const uint8_t from[3],uint32_t nowMs) {
+        link::AlertsReader reader;
+        if(!reader.begin(frame,length)){++bad_;return false;}
+        ++frames_;
+        if(sequenced_ && !std::memcmp(from,lastFrom_,3)) {
+            const uint16_t ahead=static_cast<uint16_t>(reader.sequence()-lastSequence_);
+            if(ahead && ahead<0x8000)missed_+=static_cast<uint32_t>(ahead-1);
+        }
+        sequenced_=true;std::memcpy(lastFrom_,from,3);lastSequence_=reader.sequence();
+        link::Alert a;
+        while(reader.next(a)) {
+            if(known(from,a.number,nowMs)){++repeats_;continue;}
+            if(waiting_==waitingMost){++noRoom_;continue;}      // Not remembered, so its next saying is taken.
+            Known& k=known_[knownAt_];knownAt_=(knownAt_+1)%remembered;
+            std::memcpy(k.from,from,3);k.number=a.number;k.atMs=nowMs;k.used=true;
+            One& one=queue_[(first_+waiting_++)%waitingMost];
+            one.alert=a;one.list=reader.list();std::memcpy(one.from,from,3);
+            one.toldMs=nowMs-static_cast<uint32_t>(a.ageSeconds)*1000;
+            ++taken_;
+        }
+        return true;
+    }
+    // The next one taken and not yet handed on. False: none.
+    bool next(One& out) {
+        if(!waiting_)return false;
+        out=queue_[first_];first_=(first_+1)%waitingMost;--waiting_;
+        return true;
+    }
+    uint32_t frames() const {return frames_;}      // Frames taken whole.
+    uint32_t taken() const {return taken_;}        // Alerts taken, each once.
+    uint32_t repeats() const {return repeats_;}    // Sayings of one already taken, let go.
+    uint32_t missed() const {return missed_;}      // Frames not heard, by the sender's numbers.
+    uint32_t noRoom() const {return noRoom_;}      // Sayings let go because the loop had not caught up.
+    uint32_t bad() const {return bad_;}            // Frames refused.
+private:
+    struct Known {uint8_t from[3]{};uint16_t number=0;uint32_t atMs=0;bool used=false;};
+    bool known(const uint8_t from[3],uint16_t number,uint32_t nowMs) const {
+        for(const Known& k:known_)if(k.used && k.number==number && !std::memcmp(k.from,from,3) && nowMs-k.atMs<forgetMs)return true;
+        return false;
+    }
+    Known known_[remembered];std::size_t knownAt_=0;
+    One queue_[waitingMost];std::size_t first_=0,waiting_=0;
+    uint8_t lastFrom_[3]{};uint16_t lastSequence_=0;bool sequenced_=false;
+    uint32_t frames_=0,taken_=0,repeats_=0,missed_=0,noRoom_=0,bad_=0;
+};
+
+// One of these as a line of the card's match log, in the file's own column order:
+// ms,radio,list,tier,address,name,channel,dbm,where. The radio column says it was the manager's hearing.
+// `label` is this board's word for it and `where` this board's own place as "lat,lon", or "," with no fix:
+// the manager says no place. A name is whole, with anything that would break a column made an underscore.
+// A Bluetooth device's maker number is not in the frame, so its column is empty. The line's length, or 0
+// if it would not fit.
+inline std::size_t matchRow(char* out,std::size_t cap,uint32_t ms,const link::Alert& a,const char* label,const char* where) {
+    char clean[link::alertNameMost+1];std::size_t n=0;
+    for(;a.name[n] && n<sizeof clean-1;++n){const char c=a.name[n];clean[n]=c<32 || c>126 || c==',' || c=='"'?'_':c;}
+    clean[n]=0;
+    char detail[8]="";
+    if(a.channel && a.radio!=link::AlertBluetooth)std::snprintf(detail,sizeof detail,"%u",static_cast<unsigned>(a.channel));
+    const int length=std::snprintf(out,cap,"%lu,%s,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",static_cast<unsigned long>(ms),managerRadioWord(a.radio),
+                                   label && *label?label:unnamedWord,a.level>=link::AlertHigh?"ALERT":"WARN",
+                                   a.address[0],a.address[1],a.address[2],a.address[3],a.address[4],a.address[5],clean,detail,static_cast<int>(a.signal),
+                                   where && *where?where:",");
+    return length>0 && length<static_cast<int>(cap)?static_cast<std::size_t>(length):0;
+}
+} // namespace lookout::told

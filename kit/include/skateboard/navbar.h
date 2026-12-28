@@ -37,7 +37,7 @@ inline bool validateNavBar(const NavBarModel& m) {
 }
 
 // Tall enough for a thumb, and for a figure above a label.
-inline int navBarHeight(Size size) { return !supported(size) ? 0 : size.height < 240 ? 30 : 46; }
+inline int navBarHeight(Size size) { return !supported(size) ? 0 : size.height < 240 ? 30 : largePage(size) && size.height >= 400 ? 62 : 46; }
 inline Rect navBarBounds(Size size) {
     const int h = navBarHeight(size);
     return {0, size.height - h, size.width, h};
@@ -64,7 +64,7 @@ public:
         // One text size for every label: the largest at which the longest still fits, up to
         // one size above the page's own text, since these are read at a glance.
         // Under drawn marks the labels keep to the smallest text, so the marks get the rows.
-        int scale = marked(size) ? 1 : t.textScale + 1;
+        int scale = marked(size) ? labelScale(size) : t.textScale + 1;
         for (std::size_t i = 0; i < model_.count; ++i) {
             const int fits = fitScale(labelBounds(size, i), model_.items[i].label, scale);
             if (fits < scale) scale = fits;
@@ -82,7 +82,7 @@ public:
             const uint16_t ink = item.role != Role::Count ? color(t, item.role) : !here ? t.text : model_.underline ? t.bright : t.accent;
             p.label(labelBounds(size, i), item.label, ink, Align::Center, scale);
             if (marked(size)) {
-                const Rect art{r.x + 2, r.y + 3, r.w - 4, r.h - 5 - labelRows};
+                const Rect art{r.x + 2, r.y + 3, r.w - 4, r.h - 5 - labelRows(size)};
                 if (item.mark) drawMark(p, art, *item.mark, here ? t.background : t.panel, ink);
                 else if (item.glyph != Glyph::None) drawGlyph(p, art, item.glyph, ink, 2);
                 else if (item.figure[0])
@@ -116,12 +116,14 @@ public:
     }
     Rect labelBounds(Size size, std::size_t i) const {
         const Rect r = navBarItemBounds(size, model_.count, i);
-        if (marked(size)) return {r.x + 1, r.y + r.h - labelRows - 1, r.w - 2, labelRows - 1};
+        if (marked(size)) return {r.x + 1, r.y + r.h - labelRows(size) - 1, r.w - 2, labelRows(size) - 1};
         return figured(size) ? Rect{r.x + 2, r.y + r.h / 2 - 3, r.w - 4, r.h / 2 - 1} : Rect{r.x + 2, r.y + 2, r.w - 4, r.h - 6};
     }
 
 private:
-    static constexpr int labelRows = 11;   // One line of the smallest text and its margin, under a drawn mark.
+    // Under a drawn mark: one line of the smallest text and its margin, of the next size on a large page.
+    static int labelScale(Size size) { return navBarHeight(size) >= 60 ? 2 : 1; }
+    static int labelRows(Size size) { return 7 * labelScale(size) + 4; }
     const NavBarModel& model_;
     const Screen& base_;
 };

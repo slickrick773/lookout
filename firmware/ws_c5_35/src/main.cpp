@@ -27,6 +27,7 @@
 #include "ble_watchlist.h"
 #include "name_watchlist.h"
 #include "lookout_app.h"
+#include "find_beep.h"
 #include "scan_pace_auto.h"
 #include "graphics/tft_espi_display.h"
 #include "skateboard/unchanged.h"
@@ -226,7 +227,13 @@ static void printTiming(const char* name,const c5::CallbackTiming& t) {
 #include "node_diagnostics.h"
 #include "node_record.h"
 #include "node_rotation.h"
+#include "node_scan_plan.h"
 #include "node_roles.h"
+#include "hand_over.h"
+#include "position_say.h"
+#include "board_standing.h"
+#include "manager_drive.h"
+#include "manager_near.h"
 #include "node_channel_record.h"
 #include "pcap_record.h"
 #include "pcap_join.h"
@@ -416,8 +423,11 @@ static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t ke
     for(size_t i=0;i<count;++i){nets[i]={heard[i].name,heard[i].bssid,heard[i].security==0};signals[i]=heard[i].signal;channels[i]=heard[i].channel;}
     airFound.networks(nets,count,signals,channels,millis());
 }
+namespace lentrun {static bool say(const uint8_t* frame,size_t length,uint32_t holdMs);static void step();}   // Lent to a board that manages. See lent_run.h.
+namespace nodes {static void handOver(const lookout::NetworkTracker::Sighting* heard,size_t kept);}
 static void wifiBeforePublish(void*,lookout::NetworkTracker::Sighting* heard,size_t kept,uint32_t passes) {
     airNetworks(heard,kept);
+    nodes::handOver(heard,kept);
 #ifdef LOOKOUT_ALERT_TIMING_BENCH
     static bool returned=false;
     if(!returned)for(size_t i=0;i<kept;++i)if(timingFixture(heard[i].bssid,heard[i].name)) {
@@ -461,7 +471,9 @@ namespace cardcheck {static void service();}        // Bench only: card_check.h.
 #endif
 namespace uploadkeys {static void cardService();}   // SETTINGS > UPLOADS: upload_keys.h.
 namespace nodeupdate {static bool takeBootFlag();}   // SETTINGS > NODE UPDATE: node_update_run.h.
-namespace nodes {extern std::atomic<bool> on;static uint8_t count();static bool missing();static void acceptCurrent();static lookout::NodeScanState scanState();}
+namespace cardholds {static void cardService();}     // What the card holds, for ABOUT and NODE UPDATE: card_holds_run.h.
+namespace cardput {static void cardService();static void cardGone();}   // The card's small files through the cable: card_put_run.h.
+namespace nodes {extern std::atomic<bool> on;static uint8_t count();static bool missing();static bool managerNear();static void acceptCurrent();static lookout::NodeScanState scanState();}
 static std::atomic<bool> wifiPassFailed{false},blePassFailed{false};
 // When the scans were started, and how long one may take to finish its first pass before it is called failed
 // and no longer starting. A pass that comes later clears it again.
@@ -636,7 +648,7 @@ static lookout::DeviceTracker* deviceTrackerAt=nullptr;
 #endif
 // How much of each 160 ms the Bluetooth scan listens, in 0.625 ms: 256 is all of it. Measured
 // at a desk beside the Wi-Fi sweep, all of it against half heard 178 advertisements a pass
-// against 96, and the sweep then heard 47 networks a pass against 53 (docs/RECON.md).
+// against 96, and the sweep then heard 47 networks a pass against 53.
 #ifndef LOOKOUT_BLE_SCAN_WINDOW
 #define LOOKOUT_BLE_SCAN_WINDOW 256
 #endif
@@ -722,7 +734,9 @@ static size_t give(void*,Heard* room,size_t space) {
     return n;
 }
 }
+namespace nodes {static void handDevices(const lookout::DeviceTracker::Sighting* heard,size_t kept);}
 static void bleBeforePublish(void*,lookout::DeviceTracker::Sighting* heard,size_t kept,uint32_t passes) {
+    nodes::handDevices(heard,kept);
 #ifdef LOOKOUT_BLE_HEAR_BENCH
     bleHearing.startPass();
     for(size_t i=0;i<kept;++i)bleHearing.note(heard[i].address,heard[i].signal);
@@ -1116,7 +1130,7 @@ struct Sink : lookout::LogSink {
         // the UI loop, waiting for it, would not run until every file was closed. A tick's pause
         // after each lets the UI loop in between.
         for(Sink* each:all)if(each){each->cardLetGo(by);each->closeHandle();each->dead=true;vTaskDelay(pdMS_TO_TICKS(2));}
-        ::uploads::cardGone();vendorLookup::cardGone();drivefacts::cardGone();
+        ::uploads::cardGone();vendorLookup::cardGone();drivefacts::cardGone();::cardput::cardGone();
         SD.end();cardMounted=false;++cardGeneration;cardHealth.unmounted();
     }
     bool write(const uint8_t* bytes,std::size_t count) override {
@@ -1670,6 +1684,20 @@ static void line(const char* radio,uint16_t which,bool alert,const uint8_t* a,co
     if(alert && recording && recTold)recTold->add(a,radio[0]=='B');
     xSemaphoreGive(lock);
 }
+// What a manager told and this board then told its holder (src/told_alerts.h): a line of the same file, its
+// radio column saying the hearing was the manager's. The place is this board's own as the line is made, which
+// is within the loop's turn of the frame's arrival: the manager says no place. Counted for the drive as this
+// board's own are, whether or not the card takes the line.
+static void toldLine(const skateboard::core::nodelink::Alert& alert,uint32_t toldMs,const char* label) {
+    if(!owner)return;
+    char text[208],where[28];place::columns(where,sizeof where);
+    const std::size_t length=lookout::told::matchRow(text,sizeof text,toldMs,alert,label,where);
+    if(!length)return;
+    xSemaphoreTake(lock,portMAX_DELAY);
+    if(recording && recTold)recTold->add(alert.address,alert.radio==skateboard::core::nodelink::AlertBluetooth);
+    if(owner->append(text,length))lines=lines+1;
+    xSemaphoreGive(lock);
+}
 // The air events go to the same match-log CSV as the table matches, through the same card writer, but carry
 // their own level and word (src/air_alerts.h): no watch-list index, since they are not on any list. The
 // pending episode log is drained by the UI loop: each episode is written once, from the instant it began, so
@@ -2143,6 +2171,8 @@ static void task(void*) {
         drivefacts::service();
         ::uploads::cardService();
         ::uploadkeys::cardService();
+        ::cardholds::cardService();
+        ::cardput::cardService();
 #ifdef LOOKOUT_CARD_CHECK
         ::cardcheck::service();
 #endif
@@ -2465,6 +2495,7 @@ static void reportPower() {
     power.memoryFreeKb=static_cast<uint16_t>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)/1024);
     power.nodesOn=theScreen().settings().nodes();power.nodes=nodes::on?nodes::count():0;
     power.nodesMissing=nodes::on && nodes::missing();
+    power.managerNear=nodes::on && nodes::managerNear();
     power.nodeScan=nodes::on?nodes::scanState():lookout::NodeScanState::Unknown;
     if(scansStartedAt && millis()-scansStartedAt>scanStartTimeoutMs) {
         if(!c5::WifiScan::passes() && !wifiPassFailed.exchange(true))Serial.println("SCAN,start=timed_out");
@@ -2954,6 +2985,8 @@ struct Node {uint8_t id[3];uint32_t at;bool used;link::Status status;int8_t sign
              bool detailed;link::Diagnostics detail;                           // What its last Detail said, if its firmware sends one.
              uint8_t askedChannels;uint16_t askedDwellMs,askedSum;bool askedActive;     // The plan last sent to it.
              bool bluetooth,askedBluetooth;                                    // It is to listen for Bluetooth and not Wi-Fi (node_roles.h); and has been told so.
+             uint8_t radio,board;                                              // What its radio has and which board it is, by its Radio frame; until it sends one, what every node had and no board.
+             bool chipSaid;int8_t chipCelsius;                                 // How warm it says its chip is, by its Chip frame (node build 21 on); until it sends one, not said.
              uint32_t frames,rows,rowsNew,rowsRepeat,rowsNoRoom;
              lookout::NodeChannels channels;};   // What it did on each channel since the last line of the channel log. Under the guard.                    // Counted here since it joined, for the per-node log.
 static std::atomic<uint32_t> restartsSeen{0};
@@ -2971,7 +3004,20 @@ static void makeKnown() {
 static lookout::NodeHealth health;
 static portMUX_TYPE guard=portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> on{false};static std::atomic<bool> active{false};   // Whether the nodes ask: no, until the setting has been read. Set by the display's task, read in the radio's.
-static std::atomic<uint32_t> hellos{0},reports{0},taken{0},refusedFrames{0},noRoom{0},assigns{0},details{0},tooMany{0},bluetoothFrames{0};
+static std::atomic<uint32_t> hellos{0},reports{0},taken{0},refusedFrames{0},noRoom{0},assigns{0},details{0},tooMany{0},bluetoothFrames{0},radios{0},chips{0};
+// This board's standing among boards that manage (NODES: ON or TAKE ALL), and which nodes have been told it
+// (src/board_standing.h). Held under `guard`: set by the loop, asked by the Wi-Fi task at each Hello.
+static lookout::standing::Says says;static std::atomic<uint32_t> standingsSaid{0},lookingHeard{0};
+// Another board's Assigns where the nodes meet (src/manager_near.h). Counted
+// in the Wi-Fi task; the loop makes of the count whether a board is managing nodes near this one.
+static std::atomic<uint32_t> boardFrames{0};static std::atomic<bool> boardNear{false};
+static bool managerNear() {return boardNear.load(std::memory_order_relaxed);}
+// A manager's asking for a drive, from the Wi-Fi task to the loop: a mark, what it wants, and its number.
+static std::atomic<uint32_t> driveAsk{0};
+static uint8_t ownEnd[3];static std::atomic<bool> ownKnown{false};      // The end of this board's address, as its frames name it.
+// A manager's alerts (src/told_alerts.h, the node link's Alerts frame): taken in the Wi-Fi task, each once, and
+// handed to the pages by the loop. In external memory, made by the loop; under the guard.
+static std::atomic<lookout::told::Heard*> toldHeard{nullptr};
 // The live nodes as the NODES page shows them (src/node_diagnostics.h): diagnostics(), below. Any task.
 static uint8_t self[3];
 #ifdef LOOKOUT_BATTERY_DELIVERY_BENCH
@@ -3047,10 +3093,14 @@ static lookout::fleetbench::RecentHighs recentHighs;
 #define LOOKOUT_BLUETOOTH_NODES 1            // 0: every node sweeps Wi-Fi (a bench's comparison).
 #endif
 static std::atomic<uint8_t> bluetoothNodes{0};
+// SCAN PLAN as the nodes are dealt it (src/node_scan_plan.h): the plan in force for this board's own scan. Set
+// by the display's task, read in the radio's.
+static std::atomic<uint16_t> dealtPlan{lookout::nodeplan::packed({})};
 static void dealRoles(uint32_t now) {
     lookout::NodeRoles::One each[mostNodes];
     for(size_t i=0;i<mostNodes;++i)
-        each[i]={live(known[i],now),LOOKOUT_BLUETOOTH_NODES && known[i].status.build>=lookout::NodeRoles::firstBuild,known[i].bluetooth};
+        each[i]={live(known[i],now),LOOKOUT_BLUETOOTH_NODES && known[i].status.build>=lookout::NodeRoles::firstBuild && (known[i].radio&link::BluetoothLe),
+                 known[i].bluetooth,!(known[i].radio&link::Wifi5Ghz)};
 #ifdef LOOKOUT_BENCH_BLUETOOTH_NODE_ALONE
     // Bench only: the first node that knows the role is given it however few there are, so one
     // handheld and one node show the whole path.
@@ -3065,16 +3115,19 @@ static void dealRoles(uint32_t now) {
     bluetoothNodes.store(static_cast<uint8_t>(have),std::memory_order_relaxed);
 }
 // The Wi-Fi channels are shared among the nodes that sweep Wi-Fi; one that listens for
-// Bluetooth is told so and given none.
+// Bluetooth is told so and given none. A node with no 5 GHz shares the 2.4 GHz visits with
+// the others like it, and the rest share the round without it. The round, and the stay, are
+// SCAN PLAN's (node_scan_plan.h); BALANCE's is the round of node_rotation.h.
 static void planFor(size_t slot,uint32_t now,link::Plan& plan) {
     size_t place=0,total=0;
-    for(size_t i=0;i<mostNodes;++i)if(live(known[i],now) && !known[i].bluetooth){if(i<slot)++place;++total;}
+    const bool wide=known[slot].radio&link::Wifi5Ghz;
+    for(size_t i=0;i<mostNodes;++i)if(live(known[i],now) && !known[i].bluetooth && bool(known[i].radio&link::Wifi5Ghz)==wide){if(i<slot)++place;++total;}
 #ifndef LOOKOUT_NODE_DWELL_MS
 #define LOOKOUT_NODE_DWELL_MS 110            // How long a node is asked to stay on each channel.
 #endif
     plan=link::Plan{};plan.active=active;plan.dwellMs=LOOKOUT_NODE_DWELL_MS;
     if(known[slot].bluetooth){plan.bluetooth=true;return;}
-    plan.count=static_cast<uint8_t>(lookout::NodeRotation::share(place,total,plan.channels,link::Plan::most));
+    lookout::nodeplan::deal(lookout::nodeplan::unpacked(dealtPlan.load(std::memory_order_relaxed)),wide,place,total,LOOKOUT_NODE_DWELL_MS,plan);
 #ifdef LOOKOUT_STAGGER_BENCH
     if(total==3 && staggerTargets)lookout::fleetbench::stagger(plan,place,{6,9});
 #elif defined(LOOKOUT_AUTO_STAGGER_BENCH)
@@ -3100,6 +3153,7 @@ static size_t diagnostics(lookout::NodeDiagnostics* out,size_t room,const uint8_
         d.askedChannels=node.askedChannels;d.askedDwellMs=node.askedDwellMs;d.askedSum=node.askedSum;d.askedActive=node.askedActive;
         d.askedBluetooth=node.askedBluetooth;d.appliedBluetooth=node.status.build>=lookout::NodeRoles::firstBuild && !node.status.channels;
         d.appliedChannels=node.status.channels;d.notDelivered=node.status.refused;d.detailed=node.detailed;
+        d.chipSaid=node.chipSaid;d.chipCelsius=node.chipCelsius;
         if(node.detailed) {
             d.appliedDwellMs=node.detail.dwellMs;d.appliedSum=node.detail.planSum;d.appliedActive=node.detail.active;
             d.held=node.detail.held;d.heldMost=node.detail.heldMost;d.dropped=node.detail.dropped;d.delivered=node.detail.delivered;d.retries=node.detail.retries;
@@ -3109,21 +3163,84 @@ static size_t diagnostics(lookout::NodeDiagnostics* out,size_t room,const uint8_
     return n;
 }
 // In the Wi-Fi task: quick, and nothing that waits.
-static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8_t*) {
+static void sayStanding(const uint8_t node[3],uint8_t standing) {
+    uint8_t out[link::standingSize];link::StandingNow now;now.standing=standing;
+    if(link::writeStanding(out,sizeof out,network,node,now) && c5::NodeRadio::send(out,sizeof out))standingsSaid.fetch_add(1,std::memory_order_relaxed);
+}
+// This board as the node of a board that manages (src/hand_over.h). `handing`: it may be one, by its own switches.
+// `asNode`: it is one now. `lentHere`: it is lent, so its scan keeps to the meeting channel. The rest under `guard`.
+static std::atomic<bool> handing{false},asNode{false},lentHere{false};
+static lookout::handover::Role role;static uint8_t manager[6]{};static link::LendAsk lendAsked;static bool lendNew=false;
+static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8_t* from) {
 #ifdef LOOKOUT_LOW_MARK_BENCH
     lowmark::nodeFrame();
 #endif
     if(!on || !held)return;
     link::Header header;
-    if(!link::read(frame,length,network,header) || header.kind==link::Assign || header.kind==link::Update){refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
+    if(!link::read(frame,length,network,header)){refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
+    // A board never hears its own frames: an Assign here is another board dealing a node. Drive and Alerts
+    // frames are not counted: the 4.3" board sends those with its NODES off too.
+    if(header.kind==link::Assign)boardFrames.fetch_add(1,std::memory_order_relaxed);
+    if(header.kind==link::Assign || header.kind==link::Update){refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
     if(header.kind==link::Updated)return;          // What came of a node's update: for the handheld that is updating (node_update_run.h), not for this.
+    if(header.kind==link::Standing && handing.load(std::memory_order_relaxed) && ownKnown.load(std::memory_order_acquire) && !memcmp(header.node,ownEnd,3)) {
+        link::StandingNow said;                     // A board that manages has this one as its node (src/hand_over.h).
+        if(!link::readStanding(frame,length,said) || !from)return;
+        portENTER_CRITICAL(&guard);role.told(said.standing,millis());memcpy(manager,from,6);portEXIT_CRITICAL(&guard);
+        boardFrames.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
+    if(header.kind==link::Standing || header.kind==link::Claim)return;   // Another board's word to a node: not for this one.
+    if(header.kind==link::Lend) {                   // That board borrows this one: the loop takes it up (lent_run.h).
+        link::LendAsk ask;
+        if(asNode.load(std::memory_order_relaxed) && from && !memcmp(header.node,ownEnd,3) && link::readLend(frame,length,ask)) {
+            portENTER_CRITICAL(&guard);if(!memcmp(from,manager,6)){lendAsked=ask;lendNew=true;}portEXIT_CRITICAL(&guard);
+        }
+        return;
+    }
+    if(header.kind==link::Drive) {                 // A manager asks a handheld to record or to stop. If it is this one, the loop acts on it.
+        link::DriveAsk ask;
+        if(ownKnown.load(std::memory_order_acquire) && !memcmp(header.node,ownEnd,3) && link::readDrive(frame,length,ask))
+            driveAsk.store(0x80000000u|static_cast<uint32_t>(ask.want)<<16|ask.asking,std::memory_order_release);
+        return;
+    }
+    if(header.kind==link::Alerts) {                // What a manager has told its holder: taken here once each, shown by the loop.
+        if(lookout::told::Heard* heard=toldHeard.load(std::memory_order_acquire)) {
+            portENTER_CRITICAL(&guard);const bool whole=heard->take(frame,length,header.node,millis());portEXIT_CRITICAL(&guard);
+            if(!whole)refusedFrames.fetch_add(1,std::memory_order_relaxed);
+        }
+        return;
+    }
+    if(asNode.load(std::memory_order_relaxed)) {    // A node itself: it holds none, and one that takes it for its board is let go, to go to the board that manages.
+        if(header.kind==link::Hello)sayStanding(header.node,link::StandingOff);
+        return;
+    }
     const uint32_t now=millis();
     size_t slot=0;while(slot<mostNodes && !(known[slot].used && !memcmp(known[slot].id,header.node,3)))++slot;
+    if(header.kind==link::Looking) {               // A node asking whether a board stands higher than its own: answered only by one that does.
+        link::LookingNow looking;
+        if(!link::readLooking(frame,length,looking)){refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
+        lookingHeard.fetch_add(1,std::memory_order_relaxed);
+        // Its own node is answered if it has the standing wrong. Another board's only if there is a place for it
+        // here: a node taken and then dealt nothing would go back and be taken again.
+        const bool own=slot<mostNodes && live(known[slot],now);
+        size_t place=0;while(!own && place<mostNodes && live(known[place],now))++place;
+        if(!own && place==mostNodes){tooMany.fetch_add(1,std::memory_order_relaxed);return;}
+        portENTER_CRITICAL(&guard);
+        const bool answer=says.looking(header.node,looking.standing,own);const uint8_t mine=says.now();
+        portEXIT_CRITICAL(&guard);
+        if(answer)sayStanding(header.node,mine);
+        return;
+    }
     if(header.kind==link::Hello) {
         link::Status status;
         if(!link::readHello(frame,length,status)){refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
         if(slot==mostNodes){slot=0;while(slot<mostNodes && live(known[slot],now))++slot;}   // A new one takes a free place, or a silent one's.
-        if(slot==mostNodes){tooMany.fetch_add(1,std::memory_order_relaxed);return;}         // The table is full of live nodes.
+        if(slot==mostNodes){tooMany.fetch_add(1,std::memory_order_relaxed);return;}         // The table is full of live nodes: nothing is said to one it cannot deal.
+        {   // Its standing first, to a node that does not have it: a board that takes all says so once to each.
+            portENTER_CRITICAL(&guard);const bool tell=says.hello(header.node,status.upSeconds);const uint8_t mine=says.now();portEXIT_CRITICAL(&guard);
+            if(tell)sayStanding(header.node,mine);
+        }
         // The same node with a shorter time up, or one more start to its name, has restarted. One
         // that restarts inside the time a silent node is still counted live shows nowhere else.
         const bool same=known[slot].used && !memcmp(known[slot].id,header.node,3);
@@ -3131,8 +3248,8 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         if(again)restartsSeen.fetch_add(1,std::memory_order_relaxed);
         portENTER_CRITICAL(&guard);
         health.seen(lookout::NodeHealth::identity(header.node));
-        if(!same || again){known[slot].progress.reset();known[slot].detailed=false;known[slot].askedChannels=0;known[slot].askedBluetooth=false;}
-        if(!same)known[slot].bluetooth=false;
+        if(!same || again){known[slot].progress.reset();known[slot].detailed=false;known[slot].chipSaid=false;known[slot].askedChannels=0;known[slot].askedBluetooth=false;}
+        if(!same){known[slot].bluetooth=false;known[slot].radio=link::radioBefore;known[slot].board=0;}   // Another node in this place: taken for one from before until it says.
         if(again)known[slot].channels.restarted();
         if(!same){known[slot].frames=known[slot].rows=known[slot].rowsNew=known[slot].rowsRepeat=known[slot].rowsNoRoom=0;known[slot].channels.reset();}   // Another node in this place: its own counts. // Never publish a new/restarted node with its old progress or details.
         known[slot].restarts=static_cast<uint16_t>(same?known[slot].restarts+(again?1:0):0);
@@ -3174,6 +3291,20 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         if(slot==mostNodes || !link::readDetail(frame,length,detail)){if(slot!=mostNodes)refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
         portENTER_CRITICAL(&guard);known[slot].detail=detail;known[slot].detailed=true;portEXIT_CRITICAL(&guard);
         details.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
+    if(header.kind==link::Radio) {                 // Acted on at the next Hello from any node, when the roles and the channels are dealt.
+        link::RadioHas has;
+        if(slot==mostNodes || !link::readRadio(frame,length,has)){if(slot!=mostNodes)refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
+        portENTER_CRITICAL(&guard);known[slot].radio=has.marks;known[slot].board=has.board;portEXIT_CRITICAL(&guard);
+        radios.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
+    if(header.kind==link::Chip) {                  // How warm its chip is, for the NODES page: kept until it says again or starts again.
+        link::ChipNow chip;
+        if(slot==mostNodes || !link::readChip(frame,length,chip)){if(slot!=mostNodes)refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
+        if(chip.marks&link::HasTemperature){portENTER_CRITICAL(&guard);known[slot].chipSaid=true;known[slot].chipCelsius=chip.celsius;portEXIT_CRITICAL(&guard);}
+        chips.fetch_add(1,std::memory_order_relaxed);
         return;
     }
     if(header.kind==link::Activity) {
@@ -3294,7 +3425,8 @@ static size_t more(void*,skateboard::core::NetworkTracker::Sighting* room,size_t
         s.flags=f.flags;s.cipher=f.cipher;s.modes=f.modes;s.country[0]=f.country[0];s.country[1]=f.country[1];
     }
     portENTER_CRITICAL(&guard);
-    const bool meet=on && !coverage.afterPass(now,offChannel);
+    const bool lent=lentHere.load(std::memory_order_relaxed);if(lent)coverage.start(now);
+    const bool meet=on && (lent || !coverage.afterPass(now,offChannel));
     const uint8_t finding=matchlog::finder::channel.load();     // FIND keeps the radio on its target's channel.
     if(on && !finding){
         if(!meet)++fallbackRequests;
@@ -3306,6 +3438,73 @@ static size_t more(void*,skateboard::core::NetworkTracker::Sighting* room,size_t
     if(meet && !finding)c5::NodeRadio::channel(link::reportChannel);
     return n;
 }
+// What this board's own sweep heard, handed to the board it is a node of (src/hand_over.h). In the scan's task, with the driver back from the pass and no guest let at the radio meanwhile.
+static std::atomic<uint32_t> handedSweeps{0},handedNetworks{0},handedFrames{0},handedRefused{0},handedDevices{0},handedClients{0};
+static lookout::handover::Waiting* devicesWaiting=nullptr;     // In external memory, under `guard`.
+// One frame of them now, with the radio at home, for a caller that has it there.
+static void handOne(uint8_t* frame) {
+    uint8_t devices=0;
+    if(!devicesWaiting)return;
+    portENTER_CRITICAL(&guard);const size_t length=devicesWaiting->write(frame,link::maxFrame,network,ownEnd,devices);portEXIT_CRITICAL(&guard);
+    if(!length)return;
+    if(c5::NodeRadio::send(frame,length)){++handedFrames;handedDevices+=devices;}else ++handedRefused;
+    vTaskDelay(pdMS_TO_TICKS(6));
+}
+// One Bluetooth pass's devices, in that scan's task: they wait for the radio to be on the meeting channel.
+static void handDevices(const lookout::DeviceTracker::Sighting* heard,size_t kept) {
+    if(!asNode.load(std::memory_order_relaxed)) {
+        if(devicesWaiting){portENTER_CRITICAL(&guard);devicesWaiting->clear();portEXIT_CRITICAL(&guard);}
+        return;
+    }
+    if(!devicesWaiting) {
+        void* room=heap_caps_malloc(sizeof(lookout::handover::Waiting),MALLOC_CAP_SPIRAM);
+        if(!room)return;
+        auto* made=new(room) lookout::handover::Waiting;
+        portENTER_CRITICAL(&guard);devicesWaiting=made;portEXIT_CRITICAL(&guard);
+    }
+    for(size_t i=0;i<kept;++i) {
+        // Which service its data was for is not kept past the pass; with no maker number and two bytes of data, it is the entry's own.
+        const auto& h=heard[i];const auto d=skateboard::core::BleHeard::from(h,h.company==skateboard::core::noCompany && h.makerData!=0xFFFF);
+        portENTER_CRITICAL(&guard);devicesWaiting->put(d);portEXIT_CRITICAL(&guard);
+    }
+}
+static void handOver(const lookout::NetworkTracker::Sighting* heard,size_t kept) {
+    if(!asNode.load(std::memory_order_relaxed) || !ownKnown.load(std::memory_order_acquire) || matchlog::finder::channel.load() || count())return;
+    const bool sweep=lookout::handover::swept(heard,kept);
+    if(!sweep) {                                               // A pass on the meeting channel: only for the Bluetooth waiting.
+        portENTER_CRITICAL(&guard);const bool any=devicesWaiting && devicesWaiting->count();portEXIT_CRITICAL(&guard);
+        if(!any)return;
+    }
+    static uint8_t* frame=static_cast<uint8_t*>(heap_caps_malloc(link::maxFrame,MALLOC_CAP_SPIRAM));static uint16_t sequence=0;
+    if(!frame)return;
+    c5::RadioGuest::shared().scanBegin([]{vTaskDelay(1);});
+    if(c5::NodeRadio::channel(link::reportChannel)) {
+        const auto send=[](const uint8_t* out,size_t length) {
+            const bool ok=c5::NodeRadio::send(out,length) || (vTaskDelay(pdMS_TO_TICKS(20)),c5::NodeRadio::send(out,length));
+            vTaskDelay(pdMS_TO_TICKS(8));                          // Time for it to go, and for the other board to take it.
+            return ok;
+        };
+        if(sweep) {
+            const auto sent=lookout::handover::give(heard,kept,network,ownEnd,sequence,frame,send);
+            ++handedSweeps;handedNetworks+=sent.networks;handedFrames+=sent.frames;handedRefused+=sent.refused;
+            const auto clients=[&](auto* tracker,bool probes) {        // Published by this same task, a moment ago.
+                if(!tracker)return;
+                if(const auto lease=tracker->store().acquire()) {
+                    const auto given=lookout::handover::giveClients(lease->rows.data(),lease->count,probes,network,ownEnd,frame,send);
+                    handedClients+=given.networks;handedFrames+=given.frames;handedRefused+=given.refused;
+                }
+            };
+            clients(clientTrackerAt,false);clients(probeTrackerAt,true);
+        }
+        for(int i=0;devicesWaiting && i<32;++i) {                  // A device missed is heard again in the next pass, three seconds on.
+            uint8_t devices=0;
+            portENTER_CRITICAL(&guard);const size_t length=devicesWaiting->write(frame,link::maxFrame,network,ownEnd,devices);portEXIT_CRITICAL(&guard);
+            if(!length)break;
+            if(send(frame,length)){++handedFrames;handedDevices+=devices;}else ++handedRefused;
+        }
+    }
+    c5::RadioGuest::shared().scanEnd();
+}
 // The NODES switch, applied when it changes; and the count for the home page.
 static void step() {
     static int applied=-1;
@@ -3315,6 +3514,22 @@ static void step() {
     const bool want=theScreen().settings().nodes();
 #endif
     active=!theScreen().settings().listenOnly();
+    {   // NODES and TAKE ALL are this board's standing, taken up through the switch's own rule (src/board_standing.h):
+        // to on at once, to take all only once the switch has rested three seconds, so that a slip takes nobody's
+        // nodes. With NODES off no frame of a node's is taken at all (onFrame), and a handheld never says off: its
+        // standing rests at on meanwhile, so that TAKE ALL set together with NODES still waits its three seconds
+        // and no Hello in that time is answered with off.
+        static lookout::standing::Switch taken;
+        const uint8_t set=want?theScreen().settings().standing():uint8_t(link::StandingOn);
+        portENTER_CRITICAL(&guard);
+        const bool change=taken.step(set,millis(),says);
+        portEXIT_CRITICAL(&guard);
+        if(change)Serial.printf("NODES,standing=%u\n",set);
+    }
+    {   // The plan in force (BALANCE on a recorded drive at speed, src/scan_pace_auto.h), or the setting until one is.
+        const auto& set=theScreen().settings();const uint8_t inForce=paceInForce.load(std::memory_order_relaxed);
+        dealtPlan.store(lookout::nodeplan::packed({inForce!=255?inForce:set.wifiDwell(),set.scanCustom(),set.scanLongStay()}),std::memory_order_relaxed);
+    }
     if(applied!=(want?1:0)) {
         applied=want?1:0;
         bool up=false;
@@ -3337,9 +3552,84 @@ static void step() {
         if(on)c5::NodeRadio::channel(link::reportChannel);
         Serial.printf("NODES,switch=%d,link=%d,internal_free=%u\n",want,up,static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     }
+    // Whether another board is managing nodes near this one, for the header's nodes symbol. Nothing is heard
+    // with the switch off, and nothing is then said of it.
+    static lookout::managernear::Heard boardHeard;
+    boardNear.store(boardHeard.step(boardFrames.load(std::memory_order_relaxed),millis()) && on,std::memory_order_relaxed);
+    // A manager's START or STOP (the node link's Drive frame): as REC and STOP here, each asking once. Only
+    // while the NODES switch is on, as every frame of the link is. Counts only on the cable.
+    if(on) {
+        if(!ownKnown.load(std::memory_order_acquire)) {
+            uint8_t mac[6];
+            if(esp_read_mac(mac,ESP_MAC_WIFI_STA)==ESP_OK){memcpy(ownEnd,mac+3,3);ownKnown.store(true,std::memory_order_release);}
+        }
+        static lookout::manager::DriveHeard driveHeard;static uint32_t driveAskings=0,driveDone=0;
+        if(const uint32_t packed=driveAsk.exchange(0,std::memory_order_acq_rel)) {
+            link::DriveAsk ask;ask.want=static_cast<uint8_t>(packed>>16);ask.asking=static_cast<uint16_t>(packed);
+            bool record=false;
+            if(driveHeard.take(ask,record)) {
+                const bool done=theScreen().driveAsked(record);
+                ++driveAskings;driveDone+=done;
+                Serial.printf("NODES,drive_asked,record=%d,done=%d,askings=%lu,done_total=%lu\n",record,done,static_cast<unsigned long>(driveAskings),static_cast<unsigned long>(driveDone));
+            }
+        }
+    }
+    // A manager's alerts (the node link's Alerts frame): each is told here as this board's own would be, with a
+    // line on the card, unless this board alerts on that address already. Only while the NODES switch is on.
+    // Counts only on the cable.
+    static uint32_t toldShown=0,toldOwn=0;
+    if(on) {
+        lookout::told::Heard* heard=toldHeard.load(std::memory_order_acquire);
+        if(!heard)if(void* room=heap_caps_calloc(1,sizeof(lookout::told::Heard),MALLOC_CAP_SPIRAM))toldHeard.store(heard=new(room) lookout::told::Heard(),std::memory_order_release);
+        lookout::told::Heard::One one;
+        for(int i=0;heard && i<4;++i) {
+            portENTER_CRITICAL(&guard);const bool any=heard->next(one);portEXIT_CRITICAL(&guard);
+            if(!any)break;
+            if(theScreen().managerTold(one.alert,one.list,one.toldMs)){++toldShown;matchlog::toldLine(one.alert,one.toldMs,theScreen().toldLabel(one.alert,one.list));}
+            else ++toldOwn;
+        }
+    }
+    // SHARE POSITION: where this board is and what it has, once a second, to whoever listens where the
+    // nodes meet. Only while the switch is on and the node link is up: the frame is not encrypted. It is
+    // sent on whatever channel the radio is on, so one sent away from the meeting channel is missed, and
+    // the number in each lets a listener count those.
+    static uint32_t saidAt=0,positionsSaid=0,positionsRefused=0;static uint16_t sequence=0;
+    const bool sharing=on && theScreen().settings().sharePosition();
+    handing.store(sharing && theScreen().settings().standing()!=link::StandingTakeAll,std::memory_order_relaxed);
+    {
+        portENTER_CRITICAL(&guard);
+        const bool is=role.on(millis()) && handing.load(std::memory_order_relaxed),was=asNode.exchange(is);
+        if(is && !was){for(Node& n:Every{}){n.used=false;n.bluetooth=false;}health.reset();}      // Its nodes are the other board's now.
+        portEXIT_CRITICAL(&guard);
+        if(is && !was){bluetoothNodes.store(0);bluenode::clear();}
+        if(is!=was)Serial.printf("NODES,as_node=%d\n",is);
+    }
+    if(sharing && millis()-saidAt>=1000) {
+        saidAt=millis();
+        lookout::positionsay::Counts counts;
+        // The numbers Home shows, so a listener's page and this board's agree.
+        counts.networks=theScreen().wifiNow();counts.bluetooth=theScreen().bluetoothNow();counts.alerts=theScreen().alertsNow();counts.nodes=count();counts.recording=theScreen().recording();
+        static uint8_t own[6];static bool ownRead=false;
+        if(!ownRead)ownRead=esp_read_mac(own,ESP_MAC_WIFI_STA)==ESP_OK;
+        uint8_t out[link::positionSize];
+        const size_t size=link::writePosition(out,sizeof out,network,own+3,lookout::positionsay::make(place::now(),counts,sequence++));
+        if(size && (lentHere.load(std::memory_order_relaxed)?lentrun::say(out,size,12):c5::NodeRadio::send(out,size)))++positionsSaid;
+        else {++positionsRefused;if(lentHere.load(std::memory_order_relaxed))saidAt-=950;}   // The radio was at the sweep: again in a moment.
+    }
     static uint32_t told=0;
     if(on && millis()-told>=10000) {
         told=millis();
+        // Counts only: nothing of the place itself goes to the cable.
+        if(sharing)Serial.printf("NODES,handed,as_node=%d,sweeps=%lu,networks=%lu,frames=%lu,refused=%lu,devices=%lu,clients=%lu\n",asNode.load(),static_cast<unsigned long>(handedSweeps.load()),static_cast<unsigned long>(handedNetworks.load()),
+                                 static_cast<unsigned long>(handedFrames.load()),static_cast<unsigned long>(handedRefused.load()),static_cast<unsigned long>(handedDevices.load()),static_cast<unsigned long>(handedClients.load()));
+        if(sharing)Serial.printf("NODES,position,said=%lu,refused=%lu,fix=%d\n",static_cast<unsigned long>(positionsSaid),static_cast<unsigned long>(positionsRefused),place::now().fix);
+        if(lookout::told::Heard* heard=toldHeard.load(std::memory_order_acquire)) {   // A manager's alerts: frames, alerts taken once each, sayings let go, and what became of them.
+            portENTER_CRITICAL(&guard);
+            const unsigned long frames=heard->frames(),taken=heard->taken(),repeats=heard->repeats(),missed=heard->missed(),noRoom=heard->noRoom(),bad=heard->bad();
+            portEXIT_CRITICAL(&guard);
+            Serial.printf("NODES,told,frames=%lu,taken=%lu,repeats=%lu,frames_missed=%lu,no_room=%lu,bad=%lu,shown=%lu,own=%lu\n",frames,taken,repeats,missed,noRoom,bad,
+                          static_cast<unsigned long>(toldShown),static_cast<unsigned long>(toldOwn));
+        }
         // Each node's own word on itself, by place and never by address: why it last started
         // (the chip's number for the cause), how often since power came on, and how long ago.
         for(size_t i=0;i<mostNodes;++i) {
@@ -3348,18 +3638,22 @@ static void step() {
             const uint32_t now=millis();
             portEXIT_CRITICAL(&guard);
             if(!node.used)continue;
-            Serial.printf("NODES,node,place=%u,live=%d,age_ms=%lu,signal=%d,reset=%u,starts=%u,up_s=%lu,restarts_seen=%u,sweeps=%lu,sent=%lu,gave_up=%lu,channels=%u,build=%u,scan_state=%u,bluetooth=%d\n",
+            Serial.printf("NODES,node,place=%u,live=%d,age_ms=%lu,signal=%d,reset=%u,starts=%u,up_s=%lu,restarts_seen=%u,sweeps=%lu,sent=%lu,gave_up=%lu,channels=%u,build=%u,scan_state=%u,bluetooth=%d,radio=%u,board=%u\n",
                           static_cast<unsigned>(i),live(node,now),static_cast<unsigned long>(now-node.at),node.signal,
                           node.status.reset,node.status.starts,static_cast<unsigned long>(node.status.upSeconds),node.restarts,
                           static_cast<unsigned long>(node.status.sweeps),static_cast<unsigned long>(node.status.sent),
-                          static_cast<unsigned long>(node.status.refused),node.status.channels,node.status.build,static_cast<unsigned>(node.progress.state(now)),node.bluetooth);
+                          static_cast<unsigned long>(node.status.refused),node.status.channels,node.status.build,static_cast<unsigned>(node.progress.state(now)),node.bluetooth,node.radio,node.board);
         }
-        Serial.printf("NODES,live=%u,restarts=%lu,hellos=%lu,reports=%lu,networks=%lu,assigns=%lu,details=%lu,refused=%lu,no_room=%lu,frames_in=%lu,send_failed=%lu,most=%u,turned_away=%lu,send_refused=%lu,send_not_sent=%lu,last_refusal=%d\n",count(),static_cast<unsigned long>(restartsSeen.load()),
+        char planWord[lookout::nodeplan::wordRoom];lookout::nodeplan::word(planWord,sizeof planWord,lookout::nodeplan::unpacked(dealtPlan.load(std::memory_order_relaxed)));
+        Serial.printf("NODES,live=%u,restarts=%lu,hellos=%lu,reports=%lu,networks=%lu,assigns=%lu,details=%lu,refused=%lu,no_room=%lu,frames_in=%lu,send_failed=%lu,most=%u,turned_away=%lu,send_refused=%lu,send_not_sent=%lu,last_refusal=%d,radios=%lu,chips=%lu,plan=%s,asking=%d\n",count(),static_cast<unsigned long>(restartsSeen.load()),
                       static_cast<unsigned long>(hellos.load()),static_cast<unsigned long>(reports.load()),static_cast<unsigned long>(taken.load()),
                       static_cast<unsigned long>(assigns.load()),static_cast<unsigned long>(details.load()),static_cast<unsigned long>(refusedFrames.load()),static_cast<unsigned long>(noRoom.load()),
                       static_cast<unsigned long>(c5::NodeRadio::framesReceived()),static_cast<unsigned long>(c5::NodeRadio::framesRefused()+c5::NodeRadio::framesNotDelivered()),
                       static_cast<unsigned>(mostNodes),static_cast<unsigned long>(tooMany.load()),
-                      static_cast<unsigned long>(c5::NodeRadio::framesRefused()),static_cast<unsigned long>(c5::NodeRadio::framesNotDelivered()),c5::NodeRadio::lastRefusal());
+                      static_cast<unsigned long>(c5::NodeRadio::framesRefused()),static_cast<unsigned long>(c5::NodeRadio::framesNotDelivered()),c5::NodeRadio::lastRefusal(),static_cast<unsigned long>(radios.load()),static_cast<unsigned long>(chips.load()),planWord,active.load());
+        Serial.printf("NODES,manager,near=%d,frames=%lu,times=%lu\n",boardNear.load(),static_cast<unsigned long>(boardFrames.load()),static_cast<unsigned long>(boardHeard.times()));
+        {portENTER_CRITICAL(&guard);const uint8_t mine=says.now();const unsigned told=static_cast<unsigned>(says.told());portEXIT_CRITICAL(&guard);
+         Serial.printf("NODES,standing,now=%u,said=%lu,looking=%lu,told=%u\n",mine,static_cast<unsigned long>(standingsSaid.load()),static_cast<unsigned long>(lookingHeard.load()),told);}
         Serial.printf("NODES,bluetooth,nodes=%u,frames=%lu,devices_in=%lu,repeats=%lu,no_room=%lu,taken=%lu\n",static_cast<unsigned>(bluetoothNodes.load()),
                       static_cast<unsigned long>(bluetoothFrames.load()),static_cast<unsigned long>(bluenode::in.load()),static_cast<unsigned long>(bluenode::repeats.load()),
                       static_cast<unsigned long>(bluenode::noRoom.load()),static_cast<unsigned long>(bluenode::taken.load()));
@@ -3374,6 +3668,8 @@ static void step() {
 #endif
 #include "upload_keys.h"
 #include "node_update_run.h"
+#include "card_holds_run.h"
+#include "card_put_run.h"
 static void matchlog::coveragePass(const c5::WifiPassReport& r) {
     if(!coverageOwner)return;
     unsigned pending=0;unsigned long over=0,stale=0,given=0,givenNew=0,overNew=0,replaced=0;
@@ -3516,11 +3812,12 @@ static void soundStep(bool tapped) {
     // The level is as fresh as the last scan pass, a few seconds for Bluetooth and longer for
     // Wi-Fi, so it follows a walk and not a wave of the hand. SOUND off silences it.
     {
-        static skateboard::core::ToneStep beep[1];static uint32_t lastBeep=0;
-        const int level=theScreen().huntLevel();
-        if(level>=0 && s.sound() && volume && alerts==alertsHeard && warns==warnsHeard && millis()-lastBeep>=skateboard::core::huntGapMs(level) && !c5::ToneOut::playing()) {
-            lastBeep=millis();
-            beep[0]={skateboard::core::huntHz(level),skateboard::core::huntBeepMs};
+        static skateboard::core::ToneStep beep[1];static lookout::FindBeep find;   // The decision is src/find_beep.h's, shared with the board that has no scan of its own.
+        lookout::FindBeep::Now f;
+        f.level=theScreen().huntLevel();f.volume=volume;f.sound=s.sound();f.louder=alerts!=alertsHeard || warns!=warnsHeard;
+        f.nowMs=millis();f.playing=c5::ToneOut::playing();
+        if(find.due(f)) {
+            beep[0]={lookout::FindBeep::hz(f.level),lookout::FindBeep::lengthMs};
             c5::ToneOut::play({beep,1},volume);
         }
     }
@@ -3705,7 +4002,7 @@ void loop() {
     looptime::last=micros();
     matchlog::trackStep(place::now());looptime::done(looptime::Track);
     keep::step();looptime::done(looptime::Keep);
-    if(!uploadOnly){keep::radio();keep::dwell();looptime::done(looptime::Radio);nodes::step();charge::watchBoot();spectrumlive::step();looptime::done(looptime::Nodes);}
+    if(!uploadOnly){keep::radio();keep::dwell();looptime::done(looptime::Radio);nodes::step();charge::watchBoot();spectrumlive::step();lentrun::step();looptime::done(looptime::Nodes);}
     // BRIDGE: advertise to a phone or not, as the settings page says, and keep the link served.
     if(!uploadOnly) {
         const auto& settings=theScreen().settings();
@@ -3751,7 +4048,7 @@ void loop() {
 #endif
     if(!updateOnly)uploads::step();
     looptime::done(looptime::Uploads);
-    nodeupdate::step();looptime::done(looptime::NodeUpdate);
+    nodeupdate::step();cardholds::step();looptime::done(looptime::NodeUpdate);
     if(!uploadOnly)uploadkeys::step();
     looptime::done(looptime::Keys);
     // FILES: pass on what the page asks for, and hand it the list when the card's task has it.
@@ -3839,4 +4136,5 @@ void loop() {
 
 #include "charge_mode.h"
 #include "spectrum_live.h"
+#include "lent_run.h"
 #include "radar_run.h"

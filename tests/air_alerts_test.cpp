@@ -138,6 +138,19 @@ int main() {
         assert(!std::memcmp(ev[0].address,net,6) && ev[0].channel==36 && ev[0].signal==-44);
         assert(f.events(ev,3,ms+Findings::quietMs+1)==0);      // Over once quiet.
     }
+    {   // A router's own retries are not a run: as heard on 2026-12-27, seven frames to one device in ten seconds, each
+        // sent some seven times over, 57 in all. The same number of frames each sent once is one.
+        Findings f,g;Findings::Event ev[3];uint32_t ms=1000;
+        const uint8_t net[6]={0x0A,0,0,0,0,7};auto once=frame(0xC0,other,net),more=once;more[1]|=0x08;
+        for(int i=0;i<7;++i){f.frame(once.data(),once.size(),-70,1,ms+=1460);for(int k=0;k<(i?7:8);++k)f.frame(more.data(),more.size(),-70,1,ms);}
+        assert(f.thrownOff()==57 && f.floods()==0 && f.events(ev,3,ms)==0);
+        // Closer together still, all in one breath: seven are seven.
+        for(int i=0;i<7;++i){g.frame(once.data(),once.size(),-70,1,ms);for(int k=0;k<7;++k)g.frame(more.data(),more.size(),-70,1,ms);}
+        assert(g.thrownOff()==56 && g.floods()==0);
+        // A tool's run is told though its frames are retried too, at its thirtieth of its own.
+        for(int i=0;i<23;++i){g.frame(once.data(),once.size(),-70,1,ms+=20);g.frame(more.data(),more.size(),-70,1,ms);}
+        assert(g.floods()==1 && g.events(ev,3,ms)==1);
+    }
     {   // The reviewer's case: thirty frames from thirty networks are not one flood.
         Findings f;Findings::Event ev[3];uint32_t ms=1000;
         for(int i=0;i<30;++i){uint8_t net[6]={0x0B,0,0,0,0,static_cast<uint8_t>(i)};auto de=frame(0xC0,other,net);f.frame(de.data(),de.size(),-50,1,ms+=50);}

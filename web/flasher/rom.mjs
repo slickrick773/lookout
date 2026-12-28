@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Talking to the ESP32-C5's built-in loader (the ROM) from a browser, through
+// Talking to the built-in loader (the ROM) of an ESP32-C5 or ESP32-S31 from a browser, through
 // the pinned esptool-js bundle. Nothing is uploaded to the chip's memory: every
 // command here is one the ROM itself understands. Taken from ESP32-C5-BSP
 // web/doctor/rom.mjs (MIT), proven there on both board sizes.
@@ -14,14 +14,18 @@
 // And two things are missing from the bundle: reading flash through the ROM
 // (command 0x0E, 64 bytes at a time), and stopping the chip's low-power
 // watchdogs once connected (see stopWatchdogs).
+// The S31's ROM takes the same (Python esptool drives it as a C5 with other addresses). The 4.3" board is
+// reached through a USB to serial chip, not the S31's own USB: its port stays when the board restarts.
 import { ESPLoader } from './vendor/esptool-js-0.7.0.js';
 import { readInBlocks } from './flasher.mjs';
 
+// Espressif's own USB, and the maker of the USB to serial chip on the 4.3" board (WCH).
+export const ESPRESSIF = 0x303A, BRIDGE = 0x1A86;
 const SET_FLASH_SIZE = 0x0B, READ_SLOW = 0x0E, READ_BLOCK = 64;
 
-// The low-power watchdog block, as Python esptool has it for the C6 and C5.
-const LP_WDT = 0x600B1C00, WDT_CONFIG0 = LP_WDT + 0x00, WDT_PROTECT = LP_WDT + 0x18,
-  SWD_CONFIG = LP_WDT + 0x1C, SWD_PROTECT = LP_WDT + 0x20, WDT_KEY = 0x50D83AA1, SWD_AUTO_FEED = 1 << 18;
+// The low-power watchdog block, as Python esptool has it for each chip; what is in it is the same in both.
+export const LP_WDT = { 'ESP32-C5': 0x600B1C00, 'ESP32-S31': 0x20801000 };
+const WDT_KEY = 0x50D83AA1, SWD_AUTO_FEED = 1 << 18;
 
 // A reset over the chip's own USB port does not reset these watchdogs. A board
 // caught while its bootloader runs has one armed, and in the loader it fires
@@ -29,6 +33,7 @@ const LP_WDT = 0x600B1C00, WDT_CONFIG0 = LP_WDT + 0x00, WDT_PROTECT = LP_WDT + 0
 // 2026-11-25): a cure that waited for the user then read nothing. Python
 // esptool does the same on every connection over this port.
 export async function stopWatchdogs(loader) {
+  const at = LP_WDT[loader.chip.CHIP_NAME], WDT_CONFIG0 = at, WDT_PROTECT = at + 0x18, SWD_CONFIG = at + 0x1C, SWD_PROTECT = at + 0x20;
   await loader.writeReg(WDT_PROTECT, WDT_KEY);
   await loader.writeReg(WDT_CONFIG0, 0);
   await loader.writeReg(WDT_PROTECT, 0);
@@ -43,14 +48,14 @@ function words(...values) {
   return out;
 }
 
-export class C5Rom extends ESPLoader {
+export class Rom extends ESPLoader {
   constructor(options) {
     super(options);
     this.FLASH_WRITE_SIZE = 0x400;
   }
 
   async checkCommand(description, op, data, ...rest) {
-    if (this.chip?.CHIP_NAME === 'ESP32-C5' && this.IS_STUB === false) {
+    if (this.chip?.CHIP_NAME in LP_WDT && this.IS_STUB === false) {
       const wanted = op === this.ESP_FLASH_DEFL_BEGIN && data?.length === 16 ? 20 : op === this.ESP_SPI_ATTACH && data?.length === 4 ? 8 : 0;
       if (wanted) { const longer = new Uint8Array(wanted); longer.set(data); data = longer; }
     }
@@ -79,12 +84,12 @@ export class C5Rom extends ESPLoader {
   }
 }
 
-// Reach the ROM and learn what the chip is. Throws if it is not a C5 that can be written.
+// Reach the ROM and learn what the chip is. Throws if it is not a chip this page writes.
 export async function reach(loader, attempts = 7) {
   await loader.detectChip('default_reset', attempts);   // Never main(): that would upload a RAM helper.
   if (!loader.chip) throw Error('The chip did not say what it is.');
-  if (loader.chip.CHIP_NAME !== 'ESP32-C5') throw Error(`This is an ${loader.chip.CHIP_NAME}, not an ESP32-C5. Nothing was written.`);
-  if (loader.secureDownloadMode) throw Error('This chip is locked (secure download mode). The doctor cannot read or write it.');
+  if (!(loader.chip.CHIP_NAME in LP_WDT)) throw Error(`This is an ${loader.chip.CHIP_NAME}, not a chip Lookout runs on. Nothing was written.`);
+  if (loader.secureDownloadMode) throw Error('This chip is locked (secure download mode). This page cannot read or write it.');
   if (loader.chip.postConnect) await loader.chip.postConnect(loader);
   await stopWatchdogs(loader);
   await loader.flashSpiAttach(0);
@@ -110,4 +115,15 @@ export async function writeAndVerify(loader, pieces, progress) {
     flashFreq: 'keep', eraseAll: false, compress: true, reportProgress: progress });
   for (const p of pieces)
     if (await flashMd5(loader, p.offset, p.bytes) !== p.md5) throw Error(`${p.file} did not read back as written. Keep the board connected and write again.`);
+}
+
+// Start the program through a USB to serial chip's reset line, as Python esptool does after a write. A board on
+// its chip's own USB port is left for its RST button, as before. Whether it was done.
+export async function restart(loader) {
+  if (loader.transport.device.getInfo().usbVendorId === ESPRESSIF) return false;
+  await loader.transport.setDTR(false);
+  await loader.transport.setRTS(true);
+  await new Promise(done => setTimeout(done, 100));
+  await loader.transport.setRTS(false);
+  return true;
 }

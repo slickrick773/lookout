@@ -1,0 +1,7 @@
+# Added to sdkconfig.defaults, last, for a build that updates itself (-DS31_OTA=1), in a build folder of its
+# own: the table with two places for the program (partitions_ota.csv), and a bootloader that starts a new image
+# on trial and goes back to the one before it if the board restarts before that image has said it is kept
+# (main/manager_ota_run.h says so after a minute with the screen, the card and the node link up).
+# The bootloader built with this is not the one a board flashed before it carries: it is written by cable, once.
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_ota.csv"
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

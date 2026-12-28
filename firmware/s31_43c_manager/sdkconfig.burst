@@ -1,0 +1,11 @@
+# With S31_BURST: room for the burst's quarter of internal memory. Wi-Fi's buffers that can be
+# are had from external memory; the build's three largest fixed things are had from it at start (manager.cpp).
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
+# Room for Bluetooth and the sound beside the burst's quarter (read in ESP-IDF 6.1's esp_wifi Kconfig; on no board).
+# CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP raises Wi-Fi's fixed receive buffers from 10 to 16, of about 1.6 KB each in internal memory: back to
+# the 10 the build without the switch has. Its help asks for as many as the receive window when frames are taken
+# in blocks, and with that option the window may not be under 16: so blocks are not taken here. They are only
+# ever taken from an access point this board has joined, to send a drive: that is slower to hear on this build.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n

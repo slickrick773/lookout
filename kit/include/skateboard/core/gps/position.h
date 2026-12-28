@@ -1,7 +1,8 @@
 #pragma once
 // Core: where the receiver says it is, from the bytes it sends. A product reads its GPS
 // however its board allows and hands every byte here with the time it arrived; this runs
-// the strict parser (lc76g_nmea.h) and keeps the latest answer.
+// the strict parser (lc76g_nmea.h) and keeps the latest answer. It is told which receiver the
+// board carries: the LC76G unless it says otherwise.
 //
 // It says there is a fix only while the receiver keeps saying so: a position older than
 // `staleMs` is no longer one. It knows no serial port, no board and no clock but the times
@@ -19,6 +20,10 @@ struct Position {
     float hdop = 0;              // Zero when not reported.
     uint32_t ageMs = 0;          // Since the position was reported; meaningful only with a fix.
     float altitudeM = 0;         // Above mean sea level, from the last GGA that gave one; zero when not reported.
+    // How fast and which way over the ground, from the last RMC that carried a position. Each only with a
+    // fix and only if that sentence gave it: a receiver standing still often gives no course.
+    bool speedSaid = false, courseSaid = false;
+    float speedMps = 0, courseDegrees = 0;   // Metres a second; degrees from true north, under 360.
     // The receiver's date and time (UTC), from its last RMC that carried both, within `staleMs`.
     bool dated = false;
     uint16_t year = 0; uint8_t month = 0, day = 0, hour = 0, minute = 0, second = 0;
@@ -27,7 +32,8 @@ struct Position {
 class PositionTracker {
 public:
     static constexpr uint32_t staleMs = 5000;
-    explicit PositionTracker(Policy policy = Policy{true, 2020, 2099, LeapPolicy::PreserveWithoutUnix}) : parser_(policy) {}
+    explicit PositionTracker(Policy policy = Policy{true, 2020, 2099, LeapPolicy::PreserveWithoutUnix},
+                             Receiver receiver = Receiver::Lc76g) : parser_(policy, receiver) {}
 
     // Every byte, in the order received, with the time it arrived.
     void push(char byte, uint32_t nowMs) {
@@ -63,13 +69,20 @@ public:
         if (s.gnss_position_reported()) {
             latitude_ = s.latitude_degrees.value; longitude_ = s.longitude_degrees.value;
             fixAtMs_ = nowMs; fixed_ = true; ++fixes_;
-        } else if (s.solution == Solution::NoFix) fixed_ = false;   // The receiver says it has none.
+            if (s.kind == Kind::Rmc) {               // The one sentence that says them: a GGA between two leaves them be.
+                speedSaid_ = s.rmc.speed_knots.present(); courseSaid_ = s.rmc.course_degrees.present();
+                speed_ = speedSaid_ ? static_cast<float>(s.rmc.speed_knots.value * metresASecondAKnot) : 0;
+                course_ = courseSaid_ ? static_cast<float>(s.rmc.course_degrees.value) : 0;
+            }
+        } else if (s.solution == Solution::NoFix) { fixed_ = false; speedSaid_ = courseSaid_ = false; }   // The receiver says it has none.
     }
     Position now(uint32_t nowMs) const {
         Position p;
         p.heard = heard_;
         p.fix = fixed_ && nowMs - fixAtMs_ < staleMs;
         if (p.fix) { p.latitude = latitude_; p.longitude = longitude_; p.ageMs = nowMs - fixAtMs_; }
+        if (p.fix && speedSaid_) { p.speedSaid = true; p.speedMps = speed_; }
+        if (p.fix && courseSaid_) { p.courseSaid = true; p.courseDegrees = course_; }
         p.satellites = satellites_; p.hdop = hdop_; p.altitudeM = altitude_;
         p.dated = dated_ && nowMs - datedAtMs_ < staleMs;
         if (p.dated) { p.year = year_; p.month = month_; p.day = day_; p.hour = hour_; p.minute = minute_; p.second = second_; }
@@ -86,7 +99,7 @@ public:
 
 private:
     // "$xxGSV,total messages,this message,satellites in view,...": each system (GP, GL, GA, GB,
-    // GQ) reports its own total, in every message of its group.
+    // GQ, and BD from an ATGM336H) reports its own total, in every message of its group.
     void view(uint32_t nowMs) {
         if (headSize_ < 12 || head_[0] != '$' || head_[3] != 'G' || head_[4] != 'S' || head_[5] != 'V' || head_[6] != ',') return;
         unsigned field = 0, value = 0; bool digits = false;
@@ -112,6 +125,8 @@ private:
     bool heard_ = false, fixed_ = false;
     double latitude_ = 0, longitude_ = 0;
     uint8_t satellites_ = 0; float hdop_ = 0, altitude_ = 0;
+    static constexpr double metresASecondAKnot = 1852.0 / 3600.0;
+    bool speedSaid_ = false, courseSaid_ = false; float speed_ = 0, course_ = 0;
     bool dated_ = false; uint16_t year_ = 0; uint8_t month_ = 0, day_ = 0, hour_ = 0, minute_ = 0, second_ = 0; uint32_t datedAtMs_ = 0;
     uint32_t fixAtMs_ = 0, parsed_ = 0, unsupported_ = 0, malformed_ = 0, fixes_ = 0;
     uint64_t stamp_ = 0;

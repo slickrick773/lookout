@@ -24,7 +24,7 @@ label{display:block;margin:14px 0;color:var(--text)}
 input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:8px;accent-color:var(--accent)}
 input[type=text]{width:12ch;font-family:ui-monospace,monospace;background:var(--card);color:var(--text)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
-#status{font-weight:600;color:var(--text)}
+#status,#cardstatus{font-weight:600;color:var(--text)}
 #tail{font:700 44px/1.1 ui-monospace,monospace;margin:12px 0 0;color:var(--bright)}
 .boardlabel{font-weight:700;letter-spacing:.08em;color:var(--soft);margin:18px 0 0}
 #who{margin:4px 0 0;font-weight:600;color:var(--accent)}
@@ -44,7 +44,7 @@ input[type=text]{font-size:22px}
 <body>
 <main>
 <h1>Lookout flasher</h1>
-<p>Writes Lookout to a handheld or a radio node from Chrome or Edge, through the chip's own loader. Nothing read from a board leaves your browser.</p>
+<p>Writes Lookout to a handheld, a radio node or the 4.3" board from Chrome or Edge, through the chip's own loader, and puts the card's files on a handheld's SD card. Nothing read from a board leaves your browser.</p>
 
 <section class="notice">
 <h2>Read this first</h2>
@@ -77,7 +77,7 @@ input[type=text]{font-size:22px}
 <span id="confirmed"></span>
 <p id="against" class="warn"></p>
 <p id="carries" class="warn"></p>
-<label id="thiskindline" hidden><input type="checkbox" id="thiskind"><span id="thiskindtext"></span> The chip is the same on all of them and cannot say which it is on; the wrong pack leaves a board that will not start until the right one is written.</label>
+<label id="thiskindline" hidden><input type="checkbox" id="thiskind"><span id="thiskindtext"></span> The chip cannot say which board it is on; the wrong pack leaves a board that will not start until the right one is written.</label>
 <label id="newlayoutline" hidden><input type="checkbox" id="newlayout">This board's partition table differs from the pack's. I mean to give it the pack's layout (saved settings stay where they are only if both put them at 0x9000).</label>
 <p class="warn">The first 64 KB is read and sent to your downloads folder first; the page cannot see whether your browser kept it. Then the bootloader, table, a blank start-up choice and the program are written and each is read back by MD5. Saved settings are not written.</p>
 <p class="warn">That saved file is private. It holds this board's saved settings, the addresses marked MINE among them. Keep it off shared folders and do not post it; delete it once the board is working.</p>
@@ -88,8 +88,15 @@ input[type=text]{font-size:22px}
 </section>
 
 <section>
-<h2>Optional SD card step: vendor names</h2>
-<p>Put <code>vendors.bin</code> at the SD card root for Wireshark vendor names. This flasher does not write the card. Without the file, VENDOR shows UNKNOWN; scans and alerts still work. See <a href="https://github.com/slickrick773/lookout/blob/main/docs/VENDOR_NAMES.md">how to make it</a>.</p>
+<h2>3. The card's files (handheld, optional)</h2>
+<p>A handheld's SD card holds a few files from the release: the vendor names (<code>vendors.bin</code>; without it VENDOR shows UNKNOWN, and scans and alerts still work) and the radio nodes' update files. This step puts them on the card through the cable. The handheld must be running Lookout with its card in: after a write, press RST once and wait for its screen. Nothing on the card but these files is touched.</p>
+<p>A card reader works too: unzip the release's card pack on the computer and copy the files inside its folder, not the folder, to the card's top folder. To make the names file yourself, see <a href="https://github.com/slickrick773/lookout/blob/main/docs/VENDOR_NAMES.md">vendor names from the card</a>.</p>
+<p id="cardnote">This folder carries no card files: use a card reader.</p>
+<button id="cardput" disabled>Put the card's files on</button>
+<button id="cardstop" hidden>Stop</button>
+<p id="cardstatus" role="status" aria-live="polite"></p>
+<progress id="cardprogress" value="0" max="100" hidden></progress>
+<pre id="cardlist" hidden></pre>
 </section>
 
 <section>

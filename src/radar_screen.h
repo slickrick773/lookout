@@ -63,7 +63,15 @@ public:
     // they found it full and the board took no tap on them (2026-12-18). tests/radar_test.cpp holds the sum.
     static constexpr std::size_t most=256,touchable=28,glows=128;
     explicit RadarPage(const RadarView& view):v_(view) {}
-    struct Layout {skateboard::Rect info{},list{},filters{};skateboard::Point middle{};int radius=0,line=0;bool wide=false;};
+    // `big`: a wide screen with room either side of the scope (800 by 480). The scope is in the middle; the counts
+    // are down its left, each a tile, and the one picked and two filters down its right. Only an alert and the one
+    // picked are named on the glass, in letters twice the size.
+    struct Layout {skateboard::Rect info{},list{},filters{},left{},right{};skateboard::Point middle{};int radius=0,line=0,nameScale=1;bool wide=false,big=false;};
+    static constexpr int tiles=3;
+    static skateboard::Rect tile(const Layout& l,int which) {
+        const int gap=6,h=(l.left.h-(tiles-1)*gap)/tiles;
+        return {l.left.x,l.left.y+which*(h+gap),l.left.w,h};
+    }
     // What a frame of the beam's has to draw again: the box round the wedge from where the beam's light ended
     // when `from` was drawn to where the beam is now (`to`), both 1024ths of a turn clockwise from the top. The
     // rest of the glass stays as it was drawn: a mark moves when the beam next finds it, as on a real scope.
@@ -88,6 +96,7 @@ public:
     static skateboard::Rect part(skateboard::Size size,int scale,int which) {
         using namespace skateboard;
         const Layout l=layout(size,scale);
+        if(l.big)return which==4?l.right:which>=1 && which<=3?l.left:Rect{};
         if(which==4)return l.wide?Rect{l.info.x,l.info.y,l.info.w,l.filters.y+l.filters.h-l.info.y}:l.info;
         if(l.wide || which<0 || which>3)return {};
         return cornerBox(l,which,cornerSide(l.radius),cornerSide(l.radius));
@@ -107,6 +116,11 @@ public:
         using namespace skateboard;
         const Layout l=layout(size,scale);
         if(!l.wide)return cornerBox(l,which==0?2:which==1?3:which==2?1:0,66,48);   // Where a finger lands on it.
+        if(l.big) {                                      // The Wi-Fi and Bluetooth tiles; two buttons under the one picked.
+            if(which<2)return tile(l,which);
+            const int half=(l.filters.w-6)/2;
+            return {which==2?l.filters.x:l.filters.x+half+6,l.filters.y,half,l.filters.h};
+        }
         const int gap=4;const Rect r=l.filters;const int w=(r.w-gap)/2,h=(r.h-gap)/2;
         return {which==0 || which==2?r.x:r.x+w+gap,which<2?r.y:r.y+h+gap,w,h};
     }
@@ -115,7 +129,17 @@ public:
         Layout l;if(!supported(size))return l;
         const Chrome c=chrome(size);const Rect b=c.body;const int bottom=c.footer.y+c.footer.h;
         l.line=9*scale+2;l.wide=size.width>size.height;
-        if(l.wide) {                                     // The scope at the left, full height; the words and the loudest beside it.
+        if(l.wide && size.width>=720 && size.height>=340) {     // The page's own room, under the header.
+            l.big=true;l.nameScale=2;
+            l.radius=(bottom-b.y)/2-2;
+            l.middle={b.x+b.w/2,b.y+(bottom-b.y)/2};
+            const int edge=6,gap=10,top=b.y+2,high=bottom-b.y-4,side=l.middle.x-l.radius-gap-(b.x+edge);
+            l.left={b.x+edge,top,side,high};
+            l.right={l.middle.x+l.radius+gap,top,side,high};
+            const int button=52;
+            l.filters={l.right.x,top+high-button,side,button};
+            l.info={l.right.x,top,side,high-button-8};
+        } else if(l.wide) {                              // The scope at the left, full height; the words and the loudest beside it.
             l.radius=(bottom-b.y)/2-2;
             l.middle={b.x+l.radius+2,b.y+(bottom-b.y)/2};
             const int x=l.middle.x+l.radius+10;
@@ -168,7 +192,8 @@ public:
             if((d.id==v_.selected?2:d.alert?1:0)==pass)mark(p,l,d,t,d.id==v_.selected);
         }
         p.fill({cx-s,cy-s,2*s,2*s},t.bright);                // The holder.
-        names(p,t);
+        names(p,t,l.nameScale);
+        if(l.big){panels(p,l,size,t,ramp,n);return;}
         const Align side=l.wide?Align::Left:Align::Center;
         p.label({l.info.x,l.info.y,l.info.w,l.line},v_.name,t.bright,side,s);
         p.label({l.info.x,l.info.y+l.line,l.info.w,l.line},v_.reading,t.text,side,s);
@@ -203,16 +228,17 @@ private:
     }
     // Names on the scope itself, small, for the few that matter most. Which, and where, is kept in the view
     // (labelAll, labelSwept): a name is drawn where it was last settled, whole, whatever part is being drawn.
-    void names(skateboard::Painter& p,const skateboard::Theme& t) const {
+    void names(skateboard::Painter& p,const skateboard::Theme& t,int k) const {
         using namespace skateboard;
         for(const RadarLabel& n:v_.labels) {
             if(!n.id)continue;
             p.fill(n.box,blend(t.background,t.panel,128));
-            p.text({n.box.x+2,n.box.y+2,n.box.w-4,7},n.words,n.alert?color(t,n.role):t.bright,1);
+            p.text({n.box.x+2,n.box.y+2,n.box.w-4,7*k},n.words,n.alert?color(t,n.role):t.bright,k);
         }
     }
-    static bool wantsName(const RadarView& v,std::size_t i) {
+    static bool wantsName(const Layout& l,const RadarView& v,std::size_t i) {
         const RadarDot& d=v.dots[i];
+        if(l.big)return d.label && *d.label && (d.alert || d.id==v.selected);
         return d.label && *d.label && (d.alert || d.named);
     }
     // A name beside its mark: to its right (0; to its left where the rim is in the way), to its left (1), under
@@ -222,9 +248,10 @@ private:
         RadarLabel n;n.id=d.id;n.turn=d.turn;n.alert=d.alert;n.role=d.role;n.side=static_cast<uint8_t>(side);
         int wide=0;while(d.label[wide] && wide<14)++wide;
         std::snprintf(n.words,sizeof n.words,"%.14s",d.label);
-        const skateboard::Point q=at(l,d);const int w=wide*6+4;
-        n.box=side==1?skateboard::Rect{q.x-9-w,q.y-5,w,11}:side==2?skateboard::Rect{q.x-w/2,q.y+8,w,11}:side==3?skateboard::Rect{q.x-w/2,q.y-18,w,11}:skateboard::Rect{q.x+9,q.y-5,w,11};
-        if(side==0 && n.box.x+w>l.middle.x+l.radius)n.box.x=q.x-9-w;       // No room to its right: on its left.
+        // At the usual size: 9 to the side, 8 under, 18 over, 11 high. Twice the size on a big screen.
+        const skateboard::Point q=at(l,d);const int k=l.nameScale,w=wide*6*k+4,h=7*k+4,off=5+4*k;
+        n.box=side==1?skateboard::Rect{q.x-off-w,q.y-h/2,w,h}:side==2?skateboard::Rect{q.x-w/2,q.y+off-1,w,h}:side==3?skateboard::Rect{q.x-w/2,q.y-off-h+2,w,h}:skateboard::Rect{q.x+off,q.y-h/2,w,h};
+        if(side==0 && n.box.x+w>l.middle.x+l.radius)n.box.x=q.x-off-w;     // No room to its right: on its left.
         return n;
     }
     // The first side of its mark where a name fits; false where none does.
@@ -237,7 +264,7 @@ private:
         const skateboard::Rect& b=n.box;
         if(b.x<l.middle.x-l.radius || b.x+b.w>l.middle.x+l.radius || b.y<l.middle.y-l.radius || b.y+b.h>l.middle.y+l.radius)return false;
         for(const RadarLabel& o:v.labels)if(o.id && o.id!=n.id && !(b.x+b.w<o.box.x || o.box.x+o.box.w<b.x || b.y+b.h<o.box.y || o.box.y+o.box.h<b.y))return false;
-        if(!n.alert && n.id!=v.selected) {                   // A name twice at most; an alert's, and the picked one's, always.
+        if((!n.alert || l.big) && n.id!=v.selected) {        // A name twice at most; an alert's, and the picked one's, always (on a big screen an alert's twice too: its names are large).
             int same=0;
             for(const RadarLabel& o:v.labels)same+=o.id && o.id!=n.id && !std::strcmp(o.words,n.words);
             if(same>=2)return false;
@@ -268,7 +295,7 @@ public:
         v.labels={};std::size_t used=0;
         for(int pass=0;pass<3 && used<v.labels.size();++pass)for(std::size_t i=0;i<n && used<v.labels.size();++i) {
             const RadarDot& d=v.dots[i];
-            if((d.alert?0:d.id==v.selected?1:2)!=pass || !wantsName(v,i))continue;
+            if((d.alert?0:d.id==v.selected?1:2)!=pass || !wantsName(l,v,i))continue;
             RadarLabel name;
             if(nameSomewhere(l,v,d,name))v.labels[used++]=name;
         }
@@ -284,7 +311,7 @@ public:
             if(!name.id || !crossed(name.turn))continue;
             std::size_t k=0;while(k<n && v.dots[k].id!=name.id)++k;
             const skateboard::Rect old=name.box;
-            if(k==n || !wantsName(v,k)){name=RadarLabel{};changed=both(changed,old);continue;}
+            if(k==n || !wantsName(l,v,k)){name=RadarLabel{};changed=both(changed,old);continue;}
             const RadarLabel now=nameFor(l,v.dots[k],name.side);       // On the side it has, while it fits there.
             if(now.box.x==old.x && now.box.y==old.y && now.box.w==old.w && !std::strcmp(now.words,name.words) && now.alert==name.alert){name.turn=now.turn;continue;}
             name=RadarLabel{};changed=both(changed,old);
@@ -294,7 +321,7 @@ public:
         }
         for(int pass=0;pass<3;++pass)for(std::size_t i=0;i<n;++i) {
             const RadarDot& d=v.dots[i];
-            if((d.alert?0:d.id==v.selected?1:2)!=pass || !wantsName(v,i) || !crossed(d.turn))continue;
+            if((d.alert?0:d.id==v.selected?1:2)!=pass || !wantsName(l,v,i) || !crossed(d.turn))continue;
             RadarLabel* room=nullptr;bool has=false;
             for(RadarLabel& name:v.labels){has=has || name.id==d.id;if(!name.id && !room)room=&name;}
             if(has || !room)continue;
@@ -311,6 +338,57 @@ public:
         return changed;
     }
 private:
+    // A big screen's two sides. Left: how many Wi-Fi and Bluetooth are on the glass, each tile its filter (a tap
+    // takes the kind off, and it says OFF), and how many alerts. Right: the one picked, its level large, what it
+    // is, a bar, and what the picture means; under it what is shown and how near.
+    void panels(skateboard::Painter& p,const Layout& l,skateboard::Size size,const skateboard::Theme& t,const skateboard::Ramp& ramp,std::size_t n) const {
+        using namespace skateboard;
+        const int s=t.textScale,small=std::max(1,s-1),pad=10;
+        unsigned alerts=0;const RadarDot* picked=nullptr;
+        for(std::size_t i=0;i<n;++i){alerts+=v_.dots[i].alert;if(v_.dots[i].id==v_.selected)picked=&v_.dots[i];}
+        RadarDot plain;plain.ble=true;plain.named=true;RadarDot wifiDot;wifiDot.named=true;
+        const char* const caption[tiles]={"WI-FI","BLUETOOTH","ALERTS"};
+        const bool off[tiles]={v_.wifiOff,v_.bleOff,false};
+        const unsigned count[tiles]={v_.wifi,v_.ble,alerts};
+        const uint16_t ink[tiles]={kind(wifiDot,t),kind(plain,t),alerts?t.warning:t.muted};
+        for(int i=0;i<tiles;++i) {
+            const Rect r=tile(l,i);
+            if(p.kept(r).h<=0)continue;
+            p.fill(r,t.panel);p.outline(r,i==2 && alerts?t.warning:t.border);
+            p.label({r.x+pad,r.y+8,r.w-2*pad,7*small},caption[i],t.muted,Align::Left,small);
+            char words[8];if(off[i])std::snprintf(words,sizeof words,"OFF");else std::snprintf(words,sizeof words,"%u",count[i]);
+            const int top=r.y+8+7*small+8,large=std::max(1,std::min(s+3,(r.y+r.h-8-top)/7));
+            p.label({r.x+pad,top,r.w-2*pad,7*large},words,off[i]?t.disabled:ink[i],Align::Left,large);
+        }
+        const Rect c=l.info;
+        if(p.kept(c).h>0) {
+            const uint16_t own=color(t,v_.levelRole);
+            p.fill(c,t.panel);p.outline(c,picked && picked->alert?own:t.border);
+            const int x=c.x+pad,w=c.w-2*pad;int y=c.y+pad;
+            p.label({x,y,w,7*s},v_.name,t.bright,Align::Left,s);y+=7*s+10;
+            if(picked) {
+                char level[8];std::snprintf(level,sizeof level,"%d",picked->dbm);
+                const int large=s+3;
+                p.label({x,y,w,7*large},level,own,Align::Left,large);y+=7*large+8;
+                const char* what=std::strstr(v_.reading,"dBm");
+                p.label({x,y,w,7*small},what?what:v_.reading,t.text,Align::Left,small);y+=7*small+10;
+                meter(p,{x,y,w,10},t,ramp);y+=10+12;
+            }
+            // What the picture means, on two lines where one is too long for the side.
+            const uint16_t said=v_.stateGood?t.success:t.muted;
+            const int fits=w/(6*small);const std::size_t length=std::strlen(v_.state);
+            if(static_cast<int>(length)<=fits)p.label({x,y,w,7*small},v_.state,said,Align::Left,small);
+            else {
+                int cut=std::min<int>(fits,static_cast<int>(length));
+                while(cut>0 && v_.state[cut]!=' ')--cut;
+                char first[32];std::snprintf(first,sizeof first,"%.*s",cut>0?std::min(cut,31):std::min(fits,31),v_.state);
+                p.label({x,y,w,7*small},first,said,Align::Left,small);
+                p.label({x,y+7*small+5,w,7*small},v_.state+(cut>0?cut+1:std::min<int>(fits,static_cast<int>(length))),said,Align::Left,small);
+            }
+        }
+        p.button(filterBox(size,s,2),v_.some?v_.heardWord:"ALL",t,v_.some);
+        p.button(filterBox(size,s,3),v_.range?rangeWord(v_.range):"RANGE",t,v_.range!=0);
+    }
     // In the four corners the scope leaves free: what the picture means, how many are heard, and how many of
     // each kind are drawn, each beside its own shape in its own colour.
     void corners(skateboard::Painter& p,const Layout& l,const skateboard::Theme& t,const skateboard::Ramp&) const {

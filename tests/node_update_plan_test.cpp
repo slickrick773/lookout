@@ -87,6 +87,25 @@ int main() {
         // The later build is offered first to a node that has not said its board.
         Run later;Image d13=dongle;d13.build=13;later.images(&x12,&d13);
         offer=later.hello(a,11,0);assert(offer && offer->board==boardDongle && offer->build==13);
+        // A third board, the S31: its image has the latest build, so a node that has not said its board is offered
+        // it first. A C5 node refuses it, says which it is, and is then up to date on its own board's image; the
+        // S31 takes it. With none on the card for it, an S31 node is left alone.
+        {
+            const uint8_t c5[3]={0x10,0x20,0x31},s31[3]={0x10,0x20,0x32};
+            Image x20=xiao,s3101=xiao;x20.build=20;s3101.board=boardS31;s3101.build=3101;
+            Run three;three.images(&x20,nullptr,&s3101);
+            offer=three.hello(c5,20,0);assert(offer && offer->board==boardS31 && offer->build==3101);
+            three.updated(c5,said(nl::WrongBoard,boardXiao,3101),100);
+            assert(three.node(0).state==S::Current && three.node(0).board==boardXiao && !three.target());
+            assert(!three.hello(c5,20,2000));
+            offer=three.hello(s31,3100,3000);assert(offer && offer->board==boardS31 && three.target()==&three.node(1));
+            three.updated(s31,said(nl::Taken,boardS31,3101),3100);assert(three.node(1).state==S::Fetching && three.node(1).board==boardS31);
+            Run none;none.images(&x20,nullptr);
+            assert(!none.hello(s31,3100,0) && none.node(0).state==S::Current);                  // Its build is past the only image: never offered.
+            Run later;Image x3200=xiao;x3200.build=3200;later.images(&x3200,nullptr);
+            assert(later.hello(s31,3100,0));later.updated(s31,said(nl::WrongBoard,boardS31,3200),100);
+            assert(later.node(0).state==S::NoImage && later.counts().noImage==1);
+        }
         // A node that says the image is no newer than its own is up to date.
         Run same;same.images(&x12,nullptr);
         assert(same.hello(a,11,0));same.updated(a,said(nl::NotNewer,1,12),100);

@@ -1,0 +1,13 @@
+# With -DS31_OTA=1 and sdkconfig.ota: the table for a board that takes a new image of its own firmware without
+# the cable. Two places for the program and the record of which one starts. Desk-built: on no board.
+# Everything the table before this one had is where it was: the saved settings at 0x9000, the radio's data at
+# 0xf000, and the program at 0x10000, which is now the first of the two places. A board flashed with that
+# table and then given this one, a bootloader built with it and a blank record at 0xbf0000 starts the program
+# it already had.
+# Each place is 6,225,920 bytes. From 0xbf2000 to the end of the 16 MB is left unassigned.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000
+phy_init, data, phy,     0xf000,   0x1000
+ota_0,    app,  ota_0,   0x10000,  0x5f0000
+ota_1,    app,  ota_1,   0x600000, 0x5f0000
+otadata,  data, ota,     0xbf0000, 0x2000

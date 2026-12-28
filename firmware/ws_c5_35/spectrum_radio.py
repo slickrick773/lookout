@@ -17,6 +17,8 @@ KNOWN = {
     "libbttestmode.a": "a69f6ece10de8d639937be7d64e419f3f6bf0f4bcd0569996f7a63aa643a6c1b",
 }
 radio = os.path.join(env.subst("$PROJECT_DIR"), "radio")  # noqa: F821
+if not os.path.isdir(radio):  # A node borrows the handheld's copies.
+    radio = os.path.join(env.subst("$PROJECT_DIR"), "..", "ws_c5_35", "radio")  # noqa: F821
 framework = os.path.join(env.PioPlatform().get_package_dir("framework-arduinoespressif32-libs"), "esp32c5", "ld")  # noqa: F821
 
 for name, wanted in KNOWN.items():

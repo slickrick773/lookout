@@ -712,7 +712,7 @@ int main() {
             assert(app.overviewModel().action==K::OpenNodes);
             const auto revision=app.settings().revision();
             tap(K::OpenNodes);
-            assert(app.child()==K::Connections && shows("FLEET") && app.connections().model().rows[0].focused);
+            assert(app.child()==K::Connections && shows("NODES") && app.connections().model().rows[0].focused);
             tap(exitAction);assert(app.child()==K::None && app.page()==K::Home);
             assert(app.settings().revision()==revision);
         }
@@ -790,6 +790,118 @@ int main() {
             p.nodesOn=true;app->power(p,500000);app->power(p,500000+K::noNodesWarnMs);
             assert(told("NO NODES","NONE REPORTING") && card("WIFI SCAN")=="SWEEPING");
             p.nodesOn=false;app->power(p,600000);assert(card("NODES")=="OFF" && app->status().cardsModel().count==8);
+            delete app;
+        }
+    }
+    {   // A board with no Wi-Fi scan of its own and no node held (Power::wifiNone, which no handheld sets): that is
+        // told as NO NODES, on STATUS and on Home's tile, and is no fault. Failed and stalled are for a board that
+        // holds nodes whose word has stopped.
+        using K=lookout::LookoutApp;using R=skateboard::Role;
+        static const recon::WatchEntry entries[]={{{0x02,0x00,0x01},"BENCH"}};
+        static const recon::Watchlist list{entries,1};
+        for(const skateboard::Size size: {skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}}) {
+            skateboard::Input input;
+            auto* app=new K(input,size,{nullptr,nullptr,nullptr,nullptr,&list});
+            const auto shows=[&](const char* label) {
+                struct Labels : skateboard::Painter {
+                    const char* label;bool found=false;
+                    explicit Labels(const char* s):label(s){}
+                    void fill(skateboard::Rect,uint16_t) override{}
+                    void text(skateboard::Rect,const char* s,uint16_t,int) override {if(s && !std::strcmp(label,s))found=true;}
+                } ink(label);
+                app->paint(ink,size,app->theme());return ink.found;
+            };
+            const auto home=[&](const char* state,const char* label,const char* value) {
+                const auto& m=app->overviewModel();
+                // The tile's words fit it at the scale Home is painted at, which on 800x480 is larger than the theme's.
+                if(!std::strcmp(m.tiles[0].value,"NO NODES"))assert(int(std::strlen(m.tiles[0].value))*6*app->homeScale()<=skateboard::OverviewScreen(m).layout(skateboard::navBarContent(size),app->homeScale()).tile[0].w-skateboard::chrome(skateboard::navBarContent(size)).gap);
+                return !std::strcmp(m.state,state) && !std::strcmp(m.tiles[0].label,label) && !std::strcmp(m.tiles[0].value,value);
+            };
+            // NODES off, Bluetooth heard by its own radio: clear, and the tile says why there is no Wi-Fi, long after the minute.
+            K::Power p{};p.wifiNone=true;p.blePasses=1;app->power(p,1000);app->tick(1000);
+            assert(home("CLEAR","WIFI","NO NODES") && app->overviewModel().tiles[0].role==R::Muted && app->overviewModel().tiles[0].action==K::OpenNodes);
+            for(uint32_t at=20000;at<=300000;at+=20000){++p.blePasses;app->power(p,at);app->tick(at);assert(home("CLEAR","WIFI","NO NODES"));}
+            // NODES on and none held: the nodes' own word for it, as on a handheld, and not Wi-Fi's.
+            p.nodesOn=true;app->power(p,300000);app->tick(300000);
+            assert(home("CHECK SCAN","NODES","WAIT") && !std::strcmp(app->overviewModel().detail,"NODES"));
+            assert(app->overviewModel().role==R::Warning && app->overviewModel().tiles[0].role==R::Warning && app->overviewModel().tiles[0].action==K::OpenNodes);
+            // The same with a handheld heard, which the board counts among those reporting: still no radio node,
+            // and still the nodes' wait as a warning, not a muted UNKNOWN.
+            p.nodes=1;++p.blePasses;app->power(p,300500);app->tick(300500);
+            assert(home("CHECK SCAN","NODES","WAIT") && !std::strcmp(app->overviewModel().detail,"NODES"));
+            assert(app->overviewModel().role==R::Warning && app->overviewModel().tiles[0].role==R::Warning && app->overviewModel().tiles[0].action==K::OpenNodes);
+            p.nodeScan=lookout::NodeScanState::Starting;app->power(p,300600);app->tick(300600);     // Whatever is judged of sweeps nobody makes.
+            assert(home("CHECK SCAN","NODES","WAIT") && app->overviewModel().role==R::Warning);
+            // Nodes held and silent: starting, then failed by the feed's word, a fault of Wi-Fi's again.
+            p.wifiNone=false;p.nodes=2;p.nodeScan=lookout::NodeScanState::Healthy;app->power(p,301000);app->tick(301000);
+            assert(home("STARTING","WIFI","WAIT"));
+            p.wifiFailed=true;++p.blePasses;app->power(p,362000);app->tick(362000);
+            assert(home("CHECK SCAN","WIFI","LOST"));
+            // They speak, and it is healthy; their word stops and it is stalled after the handheld's 45 s.
+            p.wifiFailed=false;p.wifiPasses=1;++p.blePasses;app->power(p,363000);app->tick(363000);
+            assert(home("CLEAR","NODES","2"));
+            ++p.blePasses;app->power(p,400000);app->tick(408001);
+            assert(home("CHECK SCAN","WIFI","LOST"));
+            // Taken by another board: none held, no fault of Wi-Fi's, though its last word is long past.
+            p.nodes=0;p.wifiNone=true;p.nodesOn=false;++p.blePasses;app->power(p,409000);app->tick(409000);
+            assert(home("CLEAR","WIFI","NO NODES"));
+            // Held again after a long while: the stall's time to speak before anything is called stalled.
+            p.nodesOn=true;p.nodes=1;p.wifiNone=false;++p.blePasses;app->power(p,900000);app->tick(900000);
+            assert(home("CLEAR","NODES","1"));
+            ++p.blePasses;app->power(p,940000);app->tick(945000);assert(home("CLEAR","NODES","1"));
+            ++p.blePasses;app->power(p,945000);app->tick(945001);assert(home("CHECK SCAN","WIFI","LOST"));
+            // Word of a scan still arriving with no node counted (a handheld's, say) is a scan: its passes are shown.
+            p.nodes=0;p.nodesOn=false;p.wifiNone=true;++p.wifiPasses;++p.blePasses;app->power(p,946000);app->tick(946000);
+            assert(home("CLEAR","SCAN","OK"));
+            // Its own scan, while it holds no node: not a fault with NODES on or off, a handheld beside it or none,
+            // and the tile says the one band it has. A node it had and lost is still a fault.
+            p={};p.wifiOwn=true;p.nodesOn=true;p.wifiPasses=50;p.blePasses=50;app->power(p,950000);app->tick(950000);
+            assert(home("CLEAR","WIFI","2.4 ONLY") && app->overviewModel().tiles[0].role==R::Success && app->overviewModel().tiles[0].action==K::OpenNodes);
+            p.nodes=1;++p.wifiPasses;++p.blePasses;app->power(p,951000);app->tick(951000);assert(home("CLEAR","WIFI","2.4 ONLY"));
+            p.nodesOn=false;app->power(p,952000);app->tick(952000);assert(home("CLEAR","WIFI","2.4 ONLY"));
+            p.nodesOn=true;p.nodesMissing=true;app->power(p,953000);app->tick(953000);assert(home("CHECK SCAN","NODES","LOST"));
+            p.nodesMissing=false;app->power(p,954000);app->tick(954000);assert(home("CLEAR","WIFI","2.4 ONLY"));
+            p.wifiOwn=false;p.nodes=2;p.nodeScan=lookout::NodeScanState::Healthy;app->power(p,955000);app->tick(955000);assert(home("CLEAR","NODES","2"));
+            delete app;
+            // STATUS, the same cases.
+            app=new K(input,size,{nullptr,nullptr,nullptr,nullptr,&list});
+            p={};p.wifiNone=true;app->power(p,1000);app->tick(1000);
+            app->perform(K::OpenChecks);assert(app->status().page()==lookout::StatusApp::Diagnostics);
+            assert(shows("NO NODES") && shows("STARTING") && !shows("FAILED"));
+            p.blePasses=1;app->power(p,200000);app->tick(200000);
+            assert(shows("NO NODES") && shows("1 PASS") && !shows("FAILED") && !shows("STALLED") && !shows("STARTING"));
+            p.wifiNone=false;p.nodesOn=true;p.nodes=1;++p.blePasses;app->power(p,201000);app->tick(201000);
+            assert(shows("STARTING") && !shows("NO NODES"));
+            p.wifiFailed=true;app->power(p,262000);app->tick(262000);assert(shows("FAILED"));
+            p.wifiFailed=false;p.wifiPasses=1;++p.blePasses;app->power(p,263000);app->tick(263000);assert(shows("1 PASS") && !shows("FAILED"));
+            ++p.blePasses;app->power(p,309000);app->tick(309000);assert(shows("STALLED"));
+            p.wifiNone=true;p.nodes=0;++p.blePasses;app->power(p,310000);app->tick(310000);assert(shows("NO NODES") && !shows("STALLED"));
+            delete app;
+            // A node that comes and goes faster than the stall's 45 s, its word stopped: the clock is not begun
+            // again each time it is held, and it is told as stalled 45 s after its last word.
+            app=new K(input,size,{nullptr,nullptr,nullptr,nullptr,&list});
+            p={};p.nodesOn=true;p.nodes=1;p.nodeScan=lookout::NodeScanState::Healthy;p.wifiPasses=1;p.blePasses=1;app->power(p,1000);app->tick(1000);
+            assert(home("CLEAR","NODES","1"));
+            for(uint32_t at=11000;at<46000;at+=20000) {
+                p.nodes=0;p.wifiNone=true;++p.blePasses;app->power(p,at);app->tick(at);
+                p.nodes=1;p.wifiNone=false;++p.blePasses;app->power(p,at+10000);app->tick(at+10000);
+                assert(home("CLEAR","NODES","1"));
+            }
+            ++p.blePasses;app->power(p,46000);app->tick(46000);assert(home("CLEAR","NODES","1"));
+            ++p.blePasses;app->power(p,46001);app->tick(46001);assert(home("CHECK SCAN","WIFI","LOST"));
+            app->perform(K::OpenChecks);assert(shows("STALLED"));
+            delete app;
+            // A handheld with NODES on, one node reporting and its sweeps not yet judged: muted UNKNOWN, as before.
+            app=new K(input,size,{nullptr,nullptr,nullptr,nullptr,&list});
+            p={};p.nodesOn=true;p.nodes=1;p.wifiPasses=1;p.blePasses=1;app->power(p,1000);app->tick(1000);
+            assert(home("UNKNOWN","NODES","UNKNOWN") && app->overviewModel().role==R::Muted);
+            delete app;
+            // A handheld, which never sets it: as before, failed is failed and a scan with no pass is starting.
+            app=new K(input,size,{nullptr,nullptr,nullptr,nullptr,&list});
+            p={};p.blePasses=1;app->power(p,1000);app->tick(1000);
+            assert(home("STARTING","WIFI","WAIT"));
+            p.wifiFailed=true;++p.blePasses;app->power(p,62000);app->tick(62000);assert(home("CHECK SCAN","WIFI","LOST"));
+            app->perform(K::OpenChecks);assert(shows("FAILED") && !shows("NO NODES"));
             delete app;
         }
     }
@@ -929,6 +1041,8 @@ int main() {
             const auto& m=app->overviewModel();
             assert(m.moreCount==4 && !std::strcmp(m.more[0].label,"WI-FI") && !std::strcmp(m.more[0].figure,"3") && !std::strcmp(m.more[1].label,"BLE") && !std::strcmp(m.more[1].figure,"1"));
             assert(!std::strcmp(m.more[2].figure,"-") && !m.more[2].action && !std::strcmp(m.more[3].figure,"-") && !m.more[3].action);
+            // The same numbers for whoever is told of them by radio (SHARE POSITION): the alerts as one.
+            assert(app->wifiNow()==3 && app->bluetoothNow()==1 && app->alertsNow()==3);
         }
         assert(app->tick(6000)); // Secondary last-heard age advances without a new table.
         app->tick(4000);
@@ -2058,6 +2172,100 @@ int main() {
             }
         }
     }
+    { // The NODES strip: a tap that lands low under NODES or TAKE ALL opens a page, and never changes a setting.
+        using K=lookout::LookoutApp;using C=lookout::ConnectionsApp;using namespace skateboard;
+        for(auto screen:{Size{800,480},Size{320,480},Size{480,320}})for(bool takeAll:{false,true})for(bool loss:{false,true})for(const char* plan:{"BALANCE","CUSTOM"}) {
+            Input input;const Size page=navBarContent(screen);C fleet(input,page);
+            fleet.state(true,false,9,loss,0,loss,lookout::NodeScanState::Healthy,false,false,true,plan,takeAll);
+            const HitList hits=fleet.hits(page);
+            int planLeft=page.width,planRight=-1,right=-1;
+            for(int y=0;y<page.height;++y)for(int x=0;x<page.width;++x) {
+                const Action a=hits.at({x,y});
+                if(a==C::NextPlan){planLeft=std::min(planLeft,x);planRight=std::max(planRight,x);}
+                if(a>=C::ToggleNodes && a<=C::KeepNodes)right=std::max(right,x);
+                if(a!=C::ToggleNodes && a!=C::ToggleTakeAll)continue;
+                for(int below=y+1;below<page.height && below<=y+100;++below) {   // The whole strip under it, and some of the table.
+                    const Action under=hits.at({x,below});
+                    assert(under!=C::NextPlan && under!=C::AcceptLoss && under!=C::TogglePassive && under!=C::ToggleShare);
+                    assert(under==a || under==C::OpenUpdate || under==C::OpenBridges || !under || (under&0xff000000u)==C::NodeBase);
+                }
+            }
+            assert(planRight>=0 && planRight==right);                    // SCAN PLAN is there, and it is the right end.
+        }
+        {   // On the 4.3" board, through the whole app: the low tap leaves the plan as it was, and UPDATE is backed out of.
+            Input input;const Size screen{800,480};K app(input,screen,{});app.perform(K::OpenNodes);
+            assert(app.child()==K::Connections);
+            const auto hits=app.hits(screen);
+            for(Action above:{Action(C::ToggleNodes),Action(C::ToggleTakeAll)}) {
+                int left=screen.width,rightmost=-1,bottom=-1;
+                for(int y=0;y<screen.height;++y)for(int x=0;x<screen.width;++x)if(hits.at({x,y})==above){left=std::min(left,x);rightmost=std::max(rightmost,x);bottom=std::max(bottom,y);}
+                assert(bottom>=0);
+                const Point low{(left+rightmost)/2,bottom+20};
+                const auto plan=app.settings().wifiDwell();const bool nodes=app.settings().nodes(),takeAll=app.settings().takeAll();
+                const auto generation=input.generation();
+                app.dispatch({PointerPhase::Down,low,generation},true);
+                const Action taken=app.dispatch({PointerPhase::Up,low,generation},true);
+                assert(taken==C::OpenUpdate || taken==C::OpenBridges);
+                app.perform(taken);
+                assert(app.settings().wifiDwell()==plan && app.settings().nodes()==nodes && app.settings().takeAll()==takeAll);
+                app.perform(K::BarHome);app.perform(K::OpenNodes);assert(app.child()==K::Connections);
+            }
+        }
+    }
+    { // NODES off with nodes held is asked first: YES lets them go, NO, the back arrow and leaving keep them. On never asks, nor off with none held.
+        using K=lookout::LookoutApp;using C=lookout::ConnectionsApp;using namespace skateboard;
+        for(auto size:{Size{800,480},Size{320,480},Size{480,320}}) {
+            Input input;K app(input,size,{});app.perform(K::OpenNodes);
+            if(app.settings().nodes()){app.perform(C::ToggleNodes);assert(!app.settings().nodes());}   // None held: off at once.
+            app.perform(C::ToggleNodes);assert(app.settings().nodes() && !app.connections().asking()); // On: at once.
+            std::array<lookout::NodeDiagnostics,3> roster{};
+            for(std::size_t i=0;i<roster.size();++i){roster[i].id[2]=uint8_t(i+1);roster[i].build=25;}
+            roster[2].handheld=true;                                     // A handheld heard beside them is not one of the nodes let go.
+            app.nodeDiagnostics(roster.data(),roster.size());
+            struct Words : Painter {
+                bool question=false,count=false;const char* want="";
+                void fill(Rect,uint16_t) override {}
+                void text(Rect r,const char* text,uint16_t,int scale=1) override {
+                    if(!text)return;
+                    const bool q=!std::strcmp(text,"NODES OFF?"),c=!std::strcmp(text,want);
+                    if(q || c)assert(int(std::strlen(text))*6*scale<=r.w && 7*scale<=r.h);
+                    question=question || q;count=count || c;
+                }
+            };
+            const auto shown=[&](const char* want){Words w;w.want=want;app.paint(w,size,app.theme());return w.question && w.count;};
+            const auto has=[&](Action wanted){const auto hits=app.hits(size);for(int y=0;y<size.height;++y)for(int x=0;x<size.width;++x)if(hits.at({x,y})==wanted)return true;return false;};
+            const auto tap=[&](Action wanted,bool lowest=false) {            // The first place that takes it, or the last: the header's arrow, or the question's NO.
+                const auto hits=app.hits(size);Point point{};bool found=false;
+                for(int y=0;y<size.height && (lowest || !found);++y)for(int x=0;x<size.width && (lowest || !found);++x)if(hits.at({x,y})==wanted){point={x,y};found=true;}
+                assert(found);
+                const auto generation=input.generation();
+                app.dispatch({PointerPhase::Down,point,generation},true);
+                const Action taken=app.dispatch({PointerPhase::Up,point,generation},true);
+                assert(taken==wanted);app.perform(taken);
+            };
+            assert(!shown("LETS 2 NODES GO"));
+            tap(C::ToggleNodes);                                         // Asked, and nothing changed yet.
+            assert(app.settings().nodes() && app.connections().asking() && shown("LETS 2 NODES GO"));
+            assert(has(C::LetNodesGo) && has(C::KeepNodes) && !has(C::ToggleNodes) && !has(C::NextPlan) && !has(C::NodeBase|1u));   // Only the answers, and the bar.
+            app.nodeDiagnostics(roster.data(),1);assert(shown("LETS 1 NODE GO"));                // The number is the one held now.
+            app.nodeDiagnostics(roster.data(),roster.size());
+            tap(C::KeepNodes,true);assert(app.settings().nodes() && !app.connections().asking() && has(C::ToggleNodes));   // NO.
+            app.perform(C::LetNodesGo);assert(app.settings().nodes());                           // A YES with no question is nothing.
+            tap(C::ToggleNodes);assert(app.connections().asking());
+            {   // The back arrow is a NO, and stays on the page.
+                const auto before=app.settings().revision();
+                tap(C::KeepNodes);assert(app.child()==K::Connections && app.settings().nodes() && app.settings().revision()==before && !app.connections().asking());
+            }
+            tap(C::ToggleNodes);assert(app.connections().asking());
+            app.perform(K::BarHome);assert(app.settings().nodes() && !app.connections().asking());          // Leaving is a NO.
+            app.perform(K::OpenNodes);assert(app.child()==K::Connections && !app.connections().asking() && has(C::ToggleNodes));
+            tap(C::ToggleNodes);tap(C::LetNodesGo);                      // YES.
+            assert(!app.settings().nodes() && !app.connections().asking() && !std::strcmp(app.connections().model().rows[0].state,"OFF"));
+            tap(C::ToggleNodes);assert(app.settings().nodes() && !app.connections().asking());    // On again: not asked.
+            app.nodeDiagnostics(roster.data()+2,1);                      // Only the handheld is heard: no node is held.
+            tap(C::ToggleNodes);assert(!app.settings().nodes() && !app.connections().asking());
+        }
+    }
     { // Connections uses requested settings and observed state, never fixture connections.
         using K=lookout::LookoutApp;using C=lookout::ConnectionsApp;
         for(auto size:{skateboard::Size{480,320},skateboard::Size{320,480}}) {
@@ -2089,6 +2297,7 @@ int main() {
             };
             const auto& phone=app.connections().model().rows[1];
             assert(phone.selected==0 && !app.settings().bridge());
+            tap(C::OpenBridges);                                                             // The bridges are a page behind the strip.
             tap(C::BridgeBiscuit);
             assert(phone.selected==2 && app.settings().bridge() && app.settings().bridgeApp()==BridgeApp::Biscuit);
             tap(C::BridgeWarDriveGo);
@@ -2217,44 +2426,74 @@ int main() {
                 app.nodeUpdateView(lookout::NodeUpdateApp::View{});
                 app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+1);
             }
+            {   // FILES > UPLOAD held the same way, for a board that stays up while it sends (the 4.3" board): its node
+                // link is aside, so nothing leads away until the run is over. CANCEL is still the page's.
+                using F=lookout::FilesApp;
+                app.showUploads();assert(app.child()==K::Files && app.onUploads());
+                app.perform(K::BarHome);assert(!app.onUploads());app.showUploads();assert(app.onUploads());   // Not held: left as ever.
+                F::Uploads sending;sending.stays=true;sending.state=F::Uploads::Sending;sending.network=true;sending.job=sending.jobs=1;app.filesUploads(sending);
+                app.holdUploads(true);
+                for(const skateboard::Action away:{skateboard::exitAction,skateboard::Action(K::BarHome),skateboard::Action(K::BarAlerts),skateboard::Action(K::BarNearby),
+                                                   skateboard::Action(K::BarDrive),skateboard::Action(K::OpenFiles),skateboard::Action(K::OpenStatus),skateboard::Action(K::DismissAlert),
+                                                   skateboard::Action(lookout::SectionApp::Navigate),skateboard::Action(K::OpenMenu),
+                                                   skateboard::Action(lookout::SectionApp::TabBase),skateboard::Action(lookout::SectionApp::TabBase+1)}) {
+                    app.perform(away);assert(app.onUploads() && app.child()==K::Files);
+                }
+                {const auto cancels=app.files().wantsCancel();app.perform(lookout::SectionApp::Primary);assert(app.files().wantsCancel()==cancels+1 && app.onUploads());}
+                // Let go once the run is over, and the page is left as ever.
+                F::Uploads over;over.stays=true;over.state=F::Uploads::Idle;over.network=true;over.ended=F::Uploads::Done;app.filesUploads(over);
+                app.holdUploads(false);
+                app.perform(lookout::SectionApp::TabBase);assert(!app.onUploads() && app.child()==K::Files);
+                app.perform(K::BarHome);assert(app.child()!=K::Files);
+                app.perform(K::OpenMenu);app.perform(K::MenuBase+1);
+            }
             app.perform(lookout::SettingsApp::OpenConnections);assert(app.child()==K::Connections);
             std::array<lookout::NodeDiagnostics,lookout::mostNodes> roster{};
             for(size_t i=0;i<roster.size();++i){roster[i].id[0]=2;roster[i].id[2]=uint8_t(i);roster[i].build=7;}
             roster[1].askedBluetooth=true;                                                   // The second listens for Bluetooth: its tile says so.
             app.nodeDiagnostics(roster.data(),roster.size());
-            {   // The roster is a grid, two or three across, with no page buttons; it drags sideways to the next grid.
+            {   // The roster is a table, one row to a node under the strip of the page's switches; it drags up to the rest.
                 const auto& fleet=app.connections().screen();
                 const auto content=app.connections().contentArea(skateboard::navBarContent(size));const Size inner{content.w,content.h};
-                const int per=fleet.capacity(inner);Rect view=fleet.rosterViewport(inner);view.x+=content.x;view.y+=content.y;
-                assert(per>=12 && fleet.rosterLimit(inner)>0);                               // Twelve nodes to a screen, either way up.
+                Rect view=fleet.rosterViewport(inner);view.x+=content.x;view.y+=content.y;
+                assert(fleet.table() && fleet.rosterLimit(inner)>0);
                 struct Words final : Painter {
                     std::vector<std::pair<std::string,int>> seen;
                     void fill(Rect,uint16_t) override {}
                     void text(Rect,const char* s,uint16_t,int scale) override{if(s)seen.emplace_back(s,scale);}
                 } words;
                 app.paint(words,size,app.theme());
-                bool first=false,second=false,beyond=false,small=false,pager=false,blue=false;
+                bool first=false,second=false,last=false,blue=false,strip=false,bridges=false;
                 for(const auto& [w,scale]:words.seen){
-                    blue=blue||(w.rfind("BLE  B7",0)==0 && scale==1);
-                    first=first||w=="020000";second=second||w=="020001";
-                    char past[8];std::snprintf(past,sizeof past,"0200%02X",per);beyond=beyond||w==past;
-                    small=small||(w.rfind("BUILD 7",0)==0 && scale==1);
-                    pager=pager||w=="<"||w==">"||w.find("/")!=std::string::npos;
+                    first=first||w=="020000";second=second||w=="020001";last=last||w=="02001F";
+                    blue=blue||w=="BLE";strip=strip||w=="SHARE POS";bridges=bridges||w=="PHONE BRIDGE";
                 }
-                assert(first && second && !beyond && small && !pager && blue);
-                // Side by side: the first two tiles share a row.
-                const auto hits=app.hits(size);
-                const int across=fleet.columns(inner);
-                const auto left=hits.at({view.x+view.w/(2*across),view.y+10}),right=hits.at({view.x+3*view.w/(2*across),view.y+10});
-                assert((left&0xff000000u)==C::NodeBase && (right&0xff000000u)==C::NodeBase && (left&255)==0 && (right&255)==1);
-                // Drag left by most of a grid: on letting go it settles on the second grid.
-                const auto generation=input.generation();const int y=view.y+view.h/2;
-                assert(app.dispatch({PointerPhase::Down,{view.x+view.w-10,y},generation},true)==0);
-                for(int x=view.x+view.w-20;x>=view.x+view.w/3;x-=20){const auto a=app.dispatch({PointerPhase::Move,{x,y},generation},true);if(a)app.perform(a);}
-                const auto end=app.dispatch({PointerPhase::Up,{view.x+view.w/3,y},generation},true);
+                assert(first && second && !last && blue && strip && !bridges);               // The bridges have a page of their own.
+                // One under the other: the first two rows.
+                const auto hits=app.hits(size);const int each=fleet.rowHeight(inner);
+                const auto top=hits.at({view.x+20,view.y+each/2}),next=hits.at({view.x+20,view.y+each+each/2});
+                assert((top&0xff000000u)==C::NodeBase && (next&0xff000000u)==C::NodeBase && (top&255)==0 && (next&255)==1);
+                // The strip sets SHARE POSITION and PASSIVE from here, and opens the bridges.
+                const bool share=app.settings().sharePosition(),passive=app.settings().listenOnly();
+                tap(C::ToggleShare);tap(C::TogglePassive);
+                assert(app.settings().sharePosition()==!share && app.settings().listenOnly()==!passive);
+                tap(C::ToggleShare);tap(C::TogglePassive);
+                assert(app.settings().sharePosition()==share && app.settings().listenOnly()==passive);
+                // SCAN PLAN is on the strip too: a tap is the next plan, the same setting SCANNING has, and four taps are back where it was.
+                {const auto plan=app.settings().wifiDwell();tap(C::NextPlan);assert(app.settings().wifiDwell()==(plan+1)%lookout::wifidwell::Count);
+                 for(int i=0;i<3;++i)tap(C::NextPlan);assert(app.settings().wifiDwell()==plan);}
+                // Every switch of the strip is inside the page and clear of the table.
+                for(size_t i=0;i<app.connections().fleet().controlCount;++i){const auto r=fleet.controlBounds(inner,i);
+                    assert(r.x>=0 && r.w>20 && r.x+r.w<=inner.width && r.y+r.h<=fleet.rosterViewport(inner).y);}
+                tap(C::OpenBridges);tap(C::BackToFleet);
+                // Drag up by most of the room: on letting go, rows further down are at its head.
+                const auto generation=input.generation();const int x=view.x+view.w/2;
+                assert(app.dispatch({PointerPhase::Down,{x,view.y+view.h-10},generation},true)==0);
+                for(int y=view.y+view.h-20;y>=view.y+10;y-=10){const auto a=app.dispatch({PointerPhase::Move,{x,y},generation},true);if(a)app.perform(a);}
+                const auto end=app.dispatch({PointerPhase::Up,{x,view.y+10},generation},true);
                 assert(end==C::EndRosterPan);app.perform(end);
-                const auto moved=app.hits(size).at({view.x+view.w/4,view.y+10});
-                assert((moved&0xff000000u)==C::NodeBase && int(moved&255)==per);
+                const auto moved=app.hits(size).at({view.x+20,view.y+each/2});
+                assert((moved&0xff000000u)==C::NodeBase && int(moved&255)>0);
             }
             skateboard::Action node=0;
             for(int y=0;y<size.height && !node;++y){
@@ -2273,6 +2512,15 @@ int main() {
             };
             auto shows=[&](const char* s){Ink ink;app.paint(ink,size,app.theme());return std::find(ink.labels.begin(),ink.labels.end(),s)!=ink.labels.end();};
             assert(shows("412") && shows("SWEEPS"));
+            {   // How warm its chip is: on its own page with the unit, and UNKNOWN for a node that has not said; in the table the figure alone.
+                const auto fact=[&]{const auto& f=app.connections().fleet();return std::string(f.facts[f.factCount-1].value);};
+                const auto& f=app.connections().fleet();
+                assert(f.factCount==17 && !std::strcmp(f.facts[16].label,"CHIP TEMP") && fact()=="UNKNOWN");
+                roster[selected].chipSaid=true;roster[selected].chipCelsius=47;app.nodeDiagnostics(roster.data(),roster.size());
+                assert(fact()=="117 F" && !std::strcmp(f.nodes[selected].cells[4],"117") && !std::strcmp(f.nodes[selected?0:1].cells[4],"-"));
+                assert(f.columnCount==9 && !std::strcmp(f.columns[5].heading,"DEG F"));
+                roster[selected].chipSaid=false;app.nodeDiagnostics(roster.data(),roster.size());assert(fact()=="UNKNOWN");
+            }
             for(unsigned ch=1;ch<=37;++ch)app.fleetChannelSnapshot().scanTotals(ch,{1,0,9000+ch});
             app.nodeDiagnostics(roster.data(),roster.size());
             auto swipe=[&](int from,int to){
@@ -2508,6 +2756,39 @@ int main() {
             uint8_t target[6];uint8_t channel=0;
             assert(app->child()==K::Alerts && app->alerts().page()==lookout::AlertsApp::Hunt && app->findWifiTarget(target,channel));
             assert(target[5]==0x51 && channel==36 && !std::strcmp(app->alerts().finderModel().subject,"CLIENT 000051"));
+            // A product whose own radio has 2.4 GHz alone is not handed it to follow, and the page says why.
+            assert(!app->alerts().findBeyond() && std::strcmp(app->alerts().finderModel().trend,"THIS RADIO HAS NO 5 GHZ"));
+            app->findNo5Ghz(true);
+            assert(!app->findWifiTarget(target,channel) && app->alerts().findBeyond() && app->alerts().page()==lookout::AlertsApp::Hunt);
+            assert(!std::strcmp(app->alerts().finderModel().trend,"THIS RADIO HAS NO 5 GHZ") && !std::strcmp(app->alerts().finderModel().reading,"NOT FOLLOWED"));
+            assert(app->alerts().finderModel().level==0 && !std::strcmp(app->alerts().finderModel().subject,"CLIENT 000051") && !std::strcmp(app->alerts().finderModel().best,"HEARD ON CH 36"));
+            for(std::size_t i=0;i<app->alerts().finderModel().traceCount;++i)assert(!app->alerts().finderModel().trace[i]);          // The list's reading is not drawn as this page's own.
+            {Words said;said.want[0]="THIS RADIO HAS NO 5 GHZ";said.want[1]="NOT FOLLOWED";app->paint(said,{480,320},app->theme());assert(said.found[0] && said.found[1]);}
+            app->huntClock(20000);assert(!std::strcmp(app->alerts().finderModel().trend,"THIS RADIO HAS NO 5 GHZ"));   // Not NOT HEARD, however long.
+            {   // A product that asks another radio to follow it (a lent node) says how that goes, in the same place.
+                using L=lookout::AlertsApp::FindLend;const auto& model=app->alerts().finderModel();
+                uint8_t beyond[6];uint8_t on=0;
+                assert(app->findBeyondTarget(beyond,on) && on==36 && beyond[5]==0x51);
+                app->findLend(L::NoNode);assert(!std::strcmp(model.trend,"NO NODE TO LEND") && !std::strcmp(model.reading,"NOT FOLLOWED") && !std::strcmp(model.best,"HEARD ON CH 36"));
+                {Words said;said.want[0]="NO NODE TO LEND";app->paint(said,{480,320},app->theme());assert(said.found[0]);}
+                app->findLend(L::Asking);assert(!std::strcmp(model.trend,"ASKING A NODE") && std::strcmp(model.reading,"NOT FOLLOWED"));
+                // The node is there: the page is as with a radio of its own on the channel, and its readings are the Finder's.
+                app->findLend(L::Sitting);app->huntSignal(-61,20100,true);app->huntClock(20200);
+                assert(std::strstr(model.reading," dBm") && std::strcmp(model.trend,"THIS RADIO HAS NO 5 GHZ") && std::strcmp(model.trend,"ASKING A NODE") && model.level>0);
+                assert(!app->findWifiTarget(target,channel) && app->findBeyondTarget(beyond,on));      // Still not this radio's to follow.
+                app->huntClock(24000);assert(!std::strcmp(model.reading,"SIGNAL LOST") && !std::strcmp(model.trend,"NOT HEARD"));   // Three seconds with nothing: the page's own words.
+                app->huntSignal(-63,24100,true);app->huntClock(24200);assert(std::strstr(model.reading," dBm"));
+                app->findLend(L::GivenBack);assert(!std::strcmp(model.trend,"NODE GIVEN BACK") && !std::strcmp(model.reading,"NOT FOLLOWED"));
+                app->findLend(L::None);assert(!std::strcmp(model.trend,"THIS RADIO HAS NO 5 GHZ") && !std::strcmp(model.reading,"NOT FOLLOWED"));
+                // A product whose radio follows everything is told nothing by it, whatever is said.
+                app->findNo5Ghz(false);app->huntClock(24300);
+                const std::string trendBefore=model.trend,readingBefore=model.reading;
+                app->findLend(L::Asking);assert(!app->findBeyondTarget(beyond,on) && trendBefore==model.trend && readingBefore==model.reading);
+                app->findLend(L::NoNode);assert(trendBefore==model.trend && readingBefore==model.reading);
+                app->findLend(L::None);app->findNo5Ghz(true);
+            }
+            app->findNo5Ghz(false);
+            assert(app->findWifiTarget(target,channel) && channel==36 && !app->alerts().findBeyond() && std::strcmp(app->alerts().finderModel().reading,"NOT FOLLOWED"));
         }
         app->perform(skateboard::exitAction);assert(app->child()==K::Recon && app->recon().page()==R::Client);
         app->perform(R::Navigate);assert(app->recon().page()==R::Clients && app->recon().shown()==4);
@@ -2517,6 +2798,15 @@ int main() {
         assert(app->recon().page()==R::Networks);
         app->perform(R::OpenBase+0);                                                  // HOME AP, the strongest.
         assert(app->recon().page()==R::Network && app->recon().fieldValue("CLIENTS") && !std::strcmp(app->recon().fieldValue("CLIENTS"),"1"));
+        {   // FIND on it, by that same product: what is on 2.4 GHz is handed over as ever.
+            app->findNo5Ghz(true);app->perform(R::TabBase+2);
+            uint8_t target[6];uint8_t channel=0;
+            assert(app->child()==K::Alerts && app->alerts().page()==lookout::AlertsApp::Hunt && app->findWifiTarget(target,channel));
+            assert(channel && channel<=14 && !app->alerts().findBeyond() && std::strcmp(app->alerts().finderModel().trend,"THIS RADIO HAS NO 5 GHZ"));
+            app->huntSignal(-58,10100);app->huntClock(10200);assert(std::strstr(app->alerts().finderModel().reading," dBm"));   // A reading of its own, as on a handheld.
+            app->findNo5Ghz(false);app->perform(skateboard::exitAction);
+            assert(app->child()==K::Recon && app->recon().page()==R::Network);
+        }
         // CHANNELS: with a source of channel activity, a third button turns the bars from
         // networks to frames a second, and the line under names the chosen channel's figures.
         app->perform(K::BarHome);app->perform(K::OpenMenu);app->perform(K::WifiBase+2);app->tick(12000);

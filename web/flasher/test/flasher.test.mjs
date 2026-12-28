@@ -315,6 +315,37 @@ test('a fetched pack is checked against its own table, not its plan\'s word', ()
   assert.deepEqual(F.checkPieces(silent).nvs, { offset: 0x9000, size: 0x5000 });
 });
 
+// The 4.3" board: another chip, its own table with the start-up choice at the far end, and its program's own mark.
+const manager = () => {
+  const image = n => { const raw = new Uint8Array(n); raw[0] = F.IMAGE_MAGIC; return raw; };
+  const rows = join(entry('nvs', 1, 2, 0x9000, 0x6000), entry('phy_init', 1, 1, 0xF000, 0x1000), entry('ota_0', 0, 0x10, 0x10000, 0x5F0000),
+    entry('ota_1', 0, 0x11, 0x600000, 0x5F0000), entry('otadata', 1, 0, 0xBF0000, 0x2000));
+  const at = (file, offset, data) => ({ file, offset, bytes: data.length, sha256: H, md5: M, data });
+  return { chip: 'esp32s31', kind: 'manager43', commit: '98bf8d6', flashBytes: 16 << 20, nvs: { offset: 0x9000, size: 0x6000 },
+    parts: [at('bootloader.bin', 0x2000, image(22352)), at('partitions.bin', 0x8000, join(rows, blank(3072 - rows.length))),
+      at('otadata.bin', 0xBF0000, blank(0x2000)), at('firmware.bin', 0x10000, marked(image(2654816), 'LOOKOUT-BOARD-IMAGE board=1 build=0.3.0-98BF8D6'))] };
+};
+test('the 4.3" board\'s pack is taken for that board and chip alone', () => {
+  assert.ok(F.checkPieces(F.validatePlan(manager())));
+  const refuse = (change, why) => { const p = manager(); change(p); assert.throws(() => F.checkPieces(F.validatePlan(p)), why); };
+  refuse(p => { p.chip = 'esp32c5'; }, /wrong shape/);
+  refuse(p => { p.kind = 'handheld'; }, /wrong shape/);
+  refuse(p => { p.chip = 'esp32c5'; p.kind = 'handheld'; }, /not the layout this page knows/);
+  refuse(p => { p.parts[1].data = layout(); }, /not the layout this page knows/);
+  refuse(p => { p.parts[2].offset = 0xE000; }, /saved settings/);
+  refuse(p => { marked(p.parts[3].data, 'LOOKOUT-BOARD-IMAGE board=2 build=0.3.0-98BF8D6'); }, /marked for board 2/);
+  refuse(p => { marked(p.parts[3].data, 'LOOKOUT-BOARD-IMAGE board=1 build=0.3.0-98BF8D6+'); }, /not the commit the pack names/);
+  refuse(p => { marked(p.parts[3].data, 'LOOKOUT-BOARD-IMAGE board=1 build=0.3.0-DE78F65'); }, /not the commit the pack names/);
+  refuse(p => { marked(p.parts[3].data, 'LOOKOUT-IMAGE kind=handheld build=0.3.0-98BF8D6'); }, /does not say which board/);
+  { const p = fetched(); p.chip = 'esp32s31'; assert.throws(() => F.validatePlan(p), /wrong shape/); }
+  for (const kind of F.KINDS) for (const chip of ['ESP32-C5', 'ESP32-S31', 'ESP32-C6', undefined])
+    assert.equal(F.chipProblem(kind, chip) === '', chip === (kind === 'manager43' ? 'ESP32-S31' : 'ESP32-C5'), `${kind} on ${chip}`);
+  assert.equal(F.layoutFamily(manager().parts[1].data), F.familyOf('manager43'));
+  assert.equal(F.familyOf('xiao'), 'node'); assert.equal(F.familyOf('handheld'), 'handheld');
+  const page = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');
+  assert.match(page, /against = board && plan \? F\.chipProblem\(plan\.kind, facts\.chip\)/);
+});
+
 test('node packs require the flash sizes observed for their board type', () => {
   const node = { ...goodPlan(), kind: 'xiao', flashBytes: 8 << 20 };
   const dongle = { ...node, kind: 'tdongle', nodeBoard: 2 };
@@ -370,4 +401,141 @@ test('only the chosen port is tried again', () => {
   assert.equal(F.nextPort(chosen, [other]), null);            // Gone: another board is never taken,
   assert.equal(F.nextPort(chosen, [other, later]), null);     // nor one that shows up afterwards.
   assert.equal(F.nextPort(chosen, []), null);
+});
+
+// ---- The node images a handheld carries in its own flash: a sixth part of its table, a fifth piece of its pack.
+// A node's program as it says what it is: whose, for which board, from which commit, and which node build.
+function nodeProgram(kind, board, build, bytes = 8192, text = `LOOKOUT-IMAGE kind=${kind} build=0.1.0-98BF8D6`) {
+  const raw = new Uint8Array(bytes); raw[0] = F.IMAGE_MAGIC;
+  marked(raw, text, 64); marked(raw, `LOOKOUT-NODE-IMAGE build=${build} board=${board}`, 200);
+  return raw;
+}
+// The file as tools/node_pack.py lays it out: one sector that says what is where, then each image on a sector.
+function nodesFile(images) {
+  const SECTOR = 4096, head = blank(SECTOR), view = new DataView(head.buffer), bodies = [];
+  head.set(new TextEncoder().encode('LKNODES1')); head[8] = images.length; head[9] = head[10] = head[11] = 0;
+  let at = SECTOR;
+  images.forEach((image, i) => {
+    const line = 16 + 16 * i, last = i === images.length - 1;
+    head[line] = image.board; head[line + 1] = 0; view.setUint16(line + 2, image.build, true);
+    view.setUint32(line + 4, at, true); view.setUint32(line + 8, image.data.length, true);
+    view.setUint16(line + 12, 16 + 16 * images.length, true); view.setUint16(line + 14, 1, true);
+    bodies.push(last ? image.data : join(image.data, blank((SECTOR - image.data.length % SECTOR) % SECTOR)));
+    at += bodies[i].length;
+  });
+  view.setUint32(12, at, true);
+  view.setUint32(SECTOR - 4, F.crc32(head.subarray(0, SECTOR - 4)), true);
+  return join(head, ...bodies);
+}
+const sealed = data => { new DataView(data.buffer).setUint32(4092, F.crc32(data.subarray(0, 4092)), true); return data; };
+const layoutWithNodes = () => join(entry('nvs', 1, 2, 0x9000, 0x5000), entry('otadata', 1, 0, 0xE000, 0x2000),
+  entry('app0', 0, 0x10, 0x10000, 0x600000), entry('app1', 0, 0x11, 0x610000, 0x600000), entry('coredump', 1, 3, 0xC10000, 0x10000),
+  entry('nodes', 0x40, 0, 0xC20000, 0x3E0000), Uint8Array.of(0xEB, 0xEB), blank(3072 - 6 * 32 - 2));
+const twoNodes = () => [{ board: 1, build: 21, data: nodeProgram('xiao', 1, 21, 8192) }, { board: 2, build: 21, data: nodeProgram('tdongle', 2, 21, 12304) }];
+const withNodes = (plan, images = twoNodes()) => {
+  const data = nodesFile(images);
+  plan.parts.push({ file: 'nodes.bin', offset: 0xC20000, bytes: data.length, sha256: H, md5: M });
+  plan.nodeImages = images.map(i => ({ board: i.board, build: i.build, bytes: i.data.length }));
+  return data;
+};
+const fetchedWithNodes = images => {
+  const plan = fetched();
+  plan.parts[1].data = layoutWithNodes();
+  const data = withNodes(plan, images);
+  plan.parts[4].data = data;
+  return plan;
+};
+
+test('the file of node images is read as the tool lays it out, and not otherwise', () => {
+  assert.equal(F.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);                // The CRC zlib and the tool use.
+  const data = nodesFile(twoNodes());
+  assert.deepEqual(F.nodeImages(data), [{ board: 1, build: 21, offset: 4096, bytes: 8192 }, { board: 2, build: 21, offset: 12288, bytes: 12304 }]);
+  assert.equal(data.length, 12288 + 12304);                                                 // It ends with its last image.
+  assert.equal(F.nodeImages(null), null);
+  assert.equal(F.nodeImages(blank(8192)), null);
+  // Another product's program left where the part is: an image header and all, and no pack.
+  const program = new Uint8Array(8192).map((_, i) => (i * 131 + (i >> 5)) & 255);
+  program.set([0xE9, 6, 0x02, 0x4F, 0x00, 0x10, 0x80, 0x40, 0xEE, 0, 0, 0, 0x17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+  assert.equal(F.nodeImages(program), null);
+  const named = program.slice(); named.set(data.subarray(0, 8));
+  assert.equal(F.nodeImages(named), null);
+  assert.equal(F.nodeImages(sealed(named)), null);
+  assert.equal(F.nodeImages(data.subarray(0, data.length - 4)), null);                      // Cut short.
+  for (const at of [0, 8, 13, 16, 20, 2000, 4095]) { const b = data.slice(); b[at] ^= 1; assert.equal(F.nodeImages(b), null, 'byte ' + at); }
+  const refused = change => { const b = data.slice(); change(b, new DataView(b.buffer)); return F.nodeImages(sealed(b)) === null; };
+  assert.ok(!refused(() => {}));
+  assert.ok(refused(b => { b[8] = 0; }) && refused(b => { b[8] = 9; }) && refused(b => { b[9] = 1; }));
+  assert.ok(refused(b => { b[32] = 1; }));                                                  // Two images for one board.
+  assert.ok(refused(b => { b[16] = 0; }) && refused((b, v) => { v.setUint16(18, 0, true); }) && refused((b, v) => { v.setUint32(24, 0, true); }));
+  assert.ok(refused((b, v) => { v.setUint32(20, 4097, true); }) && refused((b, v) => { v.setUint32(36, 8192, true); }));   // Not on a sector; over the image before it.
+  assert.ok(refused((b, v) => { v.setUint32(40, 12305, true); }));                          // Past the end.
+});
+
+test('a handheld plan may carry the node images as a fifth piece, and only a handheld\'s', () => {
+  const good = () => { const p = goodPlan(); withNodes(p); return p; };
+  assert.ok(F.validatePlan(good()));
+  assert.ok(F.validatePlan(goodPlan()));                                                    // A pack from before, four pieces, as ever.
+  const refuse = (change, why) => { const p = good(); change(p); assert.throws(() => F.validatePlan(p), why); };
+  refuse(p => { p.parts[4].file = 'more.bin'; }, /unexpected file/);
+  refuse(p => { p.parts[4].offset = 0xC10000; }, /wrong address/);
+  refuse(p => { p.parts[4].bytes = 0x3E0004; }, /too large|past the end/);
+  refuse(p => { p.parts[4].bytes += 1; }, /bad size/);
+  refuse(p => { p.parts.push({ ...p.parts[4] }); }, /wrong shape/);
+  refuse(p => { p.kind = 'xiao'; p.flashBytes = 8 << 20; p.nodeBuild = 21; p.nodeBoard = 1; }, /wrong shape/);
+  refuse(p => { delete p.nodeImages; }, /do not go together/);
+  refuse(p => { p.nodeImages = []; }, /which node images/);
+  refuse(p => { p.nodeImages[0].build = '21'; }, /which node images/);
+  refuse(p => { p.nodeImages = 'two'; }, /which node images/);
+  assert.throws(() => F.validatePlan({ ...goodPlan(), nodeImages: [{ board: 1, build: 21, bytes: 8192 }] }), /do not go together/);
+});
+
+test('a handheld pack\'s node images are checked against its table and against what each says of itself', () => {
+  assert.ok(F.checkPieces(fetchedWithNodes()));
+  assert.ok(F.checkPieces(fetched()));                                                      // Five parts and four pieces: a pack from before.
+  // The table with the part and no images: let through, the board keeps what the part held.
+  { const p = fetched(); p.parts[1].data = layoutWithNodes(); assert.ok(F.checkPieces(p)); }
+  const refuse = (change, why, images) => { const p = fetchedWithNodes(images); change(p); assert.throws(() => F.checkPieces(p), why); };
+  refuse(p => { p.parts[1].data = layout(); }, /no part for them/);                         // Images, and the table from before.
+  refuse(p => { p.parts[4].offset = 0xC30000; }, /not aimed at their part/);
+  refuse(p => { p.parts[4].data = p.parts[4].data.slice(0, -4); p.parts[4].bytes -= 4; }, /not a whole file/);
+  refuse(p => { p.parts[4].data[2000] ^= 1; }, /not a whole file/);
+  refuse(p => { p.parts[4].data = blank(8192); p.parts[4].bytes = 8192; }, /not a whole file/);
+  refuse(p => { p.nodeImages[1].build = 22; }, /not the boards, builds and sizes its plan names/);
+  refuse(p => { p.nodeImages.pop(); }, /not the boards, builds and sizes its plan names/);
+  // Each image says what it is, as a node's own pack must: board, node build, product and commit.
+  const one = (kind, board, build, text) => [{ board, build, data: nodeProgram(kind, board, build, 8192, text) }];
+  refuse(() => {}, /for the tdongle, not the xiao/, one('tdongle', 1, 21));
+  refuse(() => {}, /marked for node board 2, not this pack's \(1\)/, [{ board: 1, build: 21, data: nodeProgram('xiao', 2, 21) }]);
+  refuse(() => {}, /node build 20, not the 21/, [{ board: 1, build: 21, data: nodeProgram('xiao', 1, 20) }]);
+  refuse(() => {}, /not the commit the pack names/, one('xiao', 1, 21, 'LOOKOUT-IMAGE kind=xiao build=0.1.0-DE78F65'));
+  refuse(() => {}, /Skinwalker's, not Lookout's/, one('xiao', 1, 21, 'SKINWALKER-IMAGE kind=xiao build=0.1.0-98BF8D6'));
+  refuse(() => {}, /a board this page does not know \(3\)/, one('s31', 3, 21));
+  refuse(p => { p.parts[4].data[4096] = 0; }, /not a program/);
+  assert.ok(F.checkPieces(fetchedWithNodes(one('xiao', 1, 21))));                           // One board's image alone is a file of them too.
+});
+
+test('a board on the table from before is a handheld still, and is told apart from the pack\'s table', () => {
+  assert.equal(F.layoutFamily(layoutWithNodes()), 'handheld');
+  assert.equal(F.layoutFamily(layout()), 'handheld');
+  // The page asks for a tick before it gives a board another table: an older board and a newer pack, or the other way.
+  assert.ok(!F.sameTable(layout(), layoutWithNodes()) && F.sameTable(layoutWithNodes(), layoutWithNodes()));
+  // A part of another size or kind in that place is neither layout.
+  const other = join(layout().subarray(0, 5 * 32), entry('nodes', 1, 0x40, 0xC20000, 0x3E0000), Uint8Array.of(0xEB, 0xEB), blank(94));
+  assert.equal(F.layoutFamily(other), '');
+  { const p = fetchedWithNodes(); p.parts[1].data = join(other, blank(3072 - other.length)); assert.throws(() => F.checkPieces(p), /not the layout this page knows/); }
+  // Another product's table, its settings and start-up choice in other places and a program where the node images
+  // go: not a handheld's by the page's reading, and not the pack's table, so Write waits for the tick and then
+  // writes every piece of the pack. The page has no write of fewer.
+  const theirs = join(entry('nvs', 1, 2, 0x9000, 0x6000), entry('otadata', 1, 0, 0xF000, 0x2000), entry('app0', 0, 0x10, 0x20000, 0x700000),
+    entry('app1', 0, 0x11, 0x720000, 0x700000), entry('storage', 1, 130, 0xE20000, 0x1E0000));
+  assert.equal(F.layoutFamily(theirs), '');
+  assert.ok(!F.sameTable(theirs, layoutWithNodes()) && !F.sameTable(theirs, layout()));
+});
+
+test('a folder assembled again with other node images is another pack', () => {
+  const made = 1797058140, plan = () => { const p = { ...goodPlan(), assembledAt: made }; withNodes(p); return p; };
+  assert.equal(F.packChanged(plan(), plan()), '');
+  const other = plan(); other.nodeImages[0].build = 22;
+  assert.notEqual(F.packChanged(plan(), other), '');
+  assert.notEqual(F.packChanged(plan(), { ...goodPlan(), assembledAt: made }), '');         // The same handheld without them.
 });

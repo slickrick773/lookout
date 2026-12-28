@@ -109,6 +109,14 @@ private:
     std::array<int32_t,N> re_{},im_{};
 };
 
+// Steps of a sweep's own, for a radio that cannot be tuned where a band's steps lie: `count` centres from
+// `firstMHz`, `apartMHz` apart. Of each burst the half of that either side of its centre is kept, so every place
+// is one step's as on the handheld (a place heard by two steps is heard twice as often, and in busy air the
+// band's quiet is lost); the first step's low side and the last's high side are kept `edgeMHz` out instead, if
+// that is more, where the radio's filter is known to pass it (under 10: the samples go no further). With no
+// count the band's own steps are taken, 6 MHz kept either side, as on the handheld.
+struct Plan {uint16_t firstMHz=0;uint8_t apartMHz=0,count=0,edgeMHz=0;};
+
 // One band's sweeps. Call add() for every burst of a step, then next(); it says when a sweep ends.
 class Sweep {
 public:
@@ -124,13 +132,23 @@ public:
     const Band& band() const {return bands[band_];}
     uint8_t bandIndex() const {return band_;}
     std::size_t step() const {return step_;}
-    unsigned centerMHz() const {return band().centerMHz(step_);}
+    unsigned centerMHz() const {return centerAt(step_);}
+    // The steps taken: the band's own, or a plan's. A new plan begins the sweeps again, and outlives start().
+    void plan(Plan p) {plan_=p;start(band_);}
+    std::size_t stepCount() const {return plan_.count?plan_.count:band().steps();}
+    unsigned centerAt(std::size_t step) const {return plan_.count?plan_.firstMHz+static_cast<unsigned>(step)*plan_.apartMHz:band().centerMHz(step);}
 
     void add(const Transform& t,bool clipped) {
         ++bursts_;clippedBursts_+=clipped;
         const int low=band().lowMHz*1000,center=static_cast<int>(centerMHz())*1000;
         constexpr int reach=static_cast<int>(burstSamples*stepMHz/2/sampleMHz);                     // 153 bins: 6 MHz.
-        for(int bin=-reach;bin<=reach;++bin) {
+        int down=reach,up=reach;
+        if(plan_.count) {
+            const int half=static_cast<int>(burstSamples*plan_.apartMHz/2/sampleMHz);
+            const int edge=std::max(half,static_cast<int>(burstSamples*std::min<unsigned>(plan_.edgeMHz,sampleMHz/2-1)/sampleMHz));
+            down=step_==0?edge:half;up=step_+1==plan_.count?edge:half;
+        }
+        for(int bin=-down;bin<=up;++bin) {
             if(bin>=-2 && bin<=2)continue;              // The receiver's own leak at its centre.
             const int khz=center+bin*static_cast<int>(sampleMHz)*1000/static_cast<int>(burstSamples)-low;
             if(khz<0)continue;
@@ -140,8 +158,24 @@ public:
     }
     // The step is done, heard or not. True when it was the last one and a new row is there.
     bool next() {
-        if(++step_<band().steps())return false;
+        if(++step_<stepCount())return false;
         step_=0;finish();return true;
+    }
+    // A whole sweep worked out by another radio (a lent node's, core/node_link.h's Rows): `count` places from
+    // `first`, each decibels over that sweep's own quiet or `unheard`. It takes its place as a sweep of this
+    // one's does: the newest row, and each place's loudest of late. False, and nothing taken, past the band.
+    bool row(const uint8_t* levels,std::size_t first,std::size_t count,int quietTenths) {
+        if(!levels || first+count>band().cells())return false;
+        ++sweeps_;quiet_=quietTenths;
+        newest_=filled_?(newest_+1)%rows:0;
+        filled_=std::min(filled_+1,rows);
+        for(std::size_t i=0;i<band().cells();++i) {
+            const uint8_t level=i>=first && i<first+count?levels[i-first]:unheard;
+            live_[i]=level==unheard?unheard:std::min<uint8_t>(level,99);
+            history_[newest_][i]=live_[i];
+            if(live_[i]!=unheard)held_[i]=std::max(held_[i],live_[i]);
+        }
+        return true;
     }
     uint32_t sweeps() const {return sweeps_;}
     // Decibels over the quiet, or `unheard`.
@@ -188,7 +222,7 @@ private:
             if(live_[i]!=unheard)held_[i]=std::max(held_[i],live_[i]);
         }
     }
-    uint8_t band_=0;std::size_t step_=0,filled_=0,newest_=0;uint32_t sweeps_=0;
+    uint8_t band_=0;Plan plan_{};std::size_t step_=0,filled_=0,newest_=0;uint32_t sweeps_=0;
     int quiet_=0;unsigned bursts_=0,clippedBursts_=0,lastBursts_=0,lastClipped_=0;
     std::array<uint64_t,mostCells> power_{};
     std::array<uint8_t,mostCells> live_{},held_{};

@@ -22,11 +22,17 @@ public:
     // What the board reports, for the BATTERY and STORAGE cards; until it is given they show
     // the mock's. `battery` is a percentage or -1 for no reading; `card` is 1 mounted, 0 not,
     // -1 not tried yet.
-    enum class ScanState { Starting, Healthy, Failed, Stalled };
+    // None: a board whose Wi-Fi is its nodes' alone, holding no node and hearing no word of a scan. No fault, and no scan.
+    enum class ScanState { Starting, Healthy, Failed, Stalled, None };
+    static constexpr uint32_t stallMs=45000;
     static ScanState scanState(uint32_t passes,bool failed,uint32_t lastPassMs,uint32_t nowMs) {
         if(failed)return ScanState::Failed;
         if(!passes)return ScanState::Starting;
-        return nowMs-lastPassMs>45000?ScanState::Stalled:ScanState::Healthy;
+        return nowMs-lastPassMs>stallMs?ScanState::Stalled:ScanState::Healthy;
+    }
+    static ScanState scanState(uint32_t passes,bool failed,uint32_t lastPassMs,uint32_t nowMs,bool none) {
+        const ScanState told=scanState(passes,failed,lastPassMs,nowMs);
+        return none && told!=ScanState::Healthy?ScanState::None:told;      // Word still arriving is a scan, whoever sends it.
     }
     struct Board {
         int battery=-1;bool charging=false;int card=-1;
@@ -41,6 +47,7 @@ public:
         bool nodesOn=false;unsigned nodes=0;bool nodesMissing=false;NodeScanState nodeScan=NodeScanState::Unknown;
         bool gpsDated=false;double latitude=0,longitude=0;
         bool wifiFailed=false,bleFailed=false;uint32_t wifiAt=0,bleAt=0;
+        bool wifiNone=false;     // As LookoutApp::Power: no Wi-Fi scan of its own and no node held.
     };
     // The Wi-Fi scan, told as each pass ends: when that was on the clock tick() is given, and the
     // one channel the scan is set to stay on, or zero while it sweeps them all.
@@ -106,7 +113,7 @@ protected:
             // What is actually known, in the six lines the page holds. A scan that has not finished
             // a pass yet is still starting. SAVED/DROPPED is what was heard and kept against what
             // found no room; what the radio never handed over is not known and is not in it.
-            scanFact("WIFI SCAN",board_.wifiPasses,board_.wifiFailed,board_.wifiAt);
+            scanFact("WIFI SCAN",board_.wifiPasses,board_.wifiFailed,board_.wifiAt,board_.wifiNone);
             scanFact("BLE SCAN",board_.blePasses,board_.bleFailed,board_.bleAt);
             fact("SAVED/DROPPED",text("%lu/%lu",static_cast<unsigned long>(board_.saved),static_cast<unsigned long>(board_.dropped)),board_.dropped?R::Warning:R::Success);
             fact("CARD",board_.card>0?"OK":board_.card==0?"NO CARD":"NOT USED YET",board_.card>0?R::Success:board_.card==0?R::Danger:R::Muted);
@@ -172,8 +179,9 @@ private:
         const StatusApp& page;
     } gpsPage_{*this};
     const skateboard::Screen& custom() const override {return gpsPage_;}
-    void scanFact(const char* label,uint32_t passes,bool failed,uint32_t at) {
-        switch(scanState(passes,failed,at,nowMs_)) {
+    void scanFact(const char* label,uint32_t passes,bool failed,uint32_t at,bool none=false) {
+        switch(scanState(passes,failed,at,nowMs_,none)) {
+        case ScanState::None:     fact(label,"NO NODES",R::Muted);break;
         case ScanState::Starting: fact(label,"STARTING",R::Muted);break;
         case ScanState::Failed:   fact(label,"FAILED",R::Danger);break;
         case ScanState::Stalled:  fact(label,"STALLED",R::Warning);break;

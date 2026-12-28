@@ -59,5 +59,24 @@ int main() {
     assert(NodeRotation::share(0,1,alone,sizeof alone)==sizeof NodeRotation::plain);
     for(std::size_t i=0;i<sizeof NodeRotation::plain;++i)assert(alone[i]==NodeRotation::plain[i]);
     assert(NodeRotation::share(0,0,alone,sizeof alone)==0 && NodeRotation::share(3,3,alone,sizeof alone)==0);
+    // Nodes with no 5 GHz share the round's 2.4 GHz visits and nothing else: thirty, as often
+    // as the round has each, whole however many share them.
+    unsigned low[256]={};std::size_t lowAll=0;
+    for(unsigned c=1;c<=14;++c){low[c]=round[c];lowAll+=round[c];}
+    assert(lowAll==NodeRotation::lowLength && low[6]==6 && low[11]==6 && low[2]==2 && low[13]==1 && low[1]==0 && low[14]==0);
+    for(std::size_t total=1;total<=6;++total) {
+        unsigned dealt[256]={};std::size_t all=0;
+        for(std::size_t place=0;place<total;++place) {
+            uint8_t out[link::Plan::most];
+            const std::size_t n=NodeRotation::shareLow(place,total,out,sizeof out);
+            assert(n && n<=link::Plan::most);
+            for(std::size_t i=0;i<n;++i){assert(out[i]>=2 && out[i]<=13);++dealt[out[i]];}
+            all+=n;
+        }
+        assert(all==NodeRotation::lowLength);
+        for(unsigned c=0;c<256;++c)assert(dealt[c]==low[c]);
+    }
+    assert(NodeRotation::shareLow(0,0,alone,sizeof alone)==0 && NodeRotation::shareLow(2,2,alone,sizeof alone)==0);
+    assert(NodeRotation::shareLow(0,1,alone,7)==7);                       // No more than there is room for.
     std::printf("node rotation: 105 visits a round, quiet channels once, between channels twice, busy ten six times, the rest three; every share fits an Assign\n");
 }

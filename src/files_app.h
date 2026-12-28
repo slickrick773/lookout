@@ -27,6 +27,8 @@ namespace lookout {
 //           how many. A service SEND ALL leaves out shows how many it has had, not DUE. Nothing
 //           is sent by itself. The product does the sending and says how it goes (uploads()): it
 //           restarts with the radios' scanning off, sends, and restarts again. CANCEL ends a run.
+//           A board that stays up instead says so in what it hands over (Uploads::stays), and the page
+//           then says what that board gives up while it sends.
 //
 // The product reads the card and hands the list over (list()); this page shows it, and asks for
 // things by setting what the product then reads: a fresh list each time the page is opened
@@ -71,8 +73,8 @@ public:
 
     // What the product knows about sending recordings to the services, as counts and states only.
     struct Uploads {
-        enum State : uint8_t {Unknown,Idle,Starting,Joining,Sending,Finishing};
-        enum Ended : uint8_t {Never,Done,NoKeysFile,NoNetworkName,NotJoined,Recording,NoCard,NoMemory,DriveUnavailable};
+        enum State : uint8_t {Unknown,Idle,Starting,Joining,Sending,Finishing,Resting};   // Resting: a board that stays up, back with its nodes between two spells on the network.
+        enum Ended : uint8_t {Never,Done,NoKeysFile,NoNetworkName,NotJoined,Recording,NoCard,NoMemory,DriveUnavailable,RadioBusy};
         struct Service {
             bool key=false,described=false;     // A key in the keys file; a description to send by.
             uint16_t due=0,sent=0,refused=0;    // Recordings on the card, by their marks.
@@ -90,6 +92,9 @@ public:
         Phase phase=Moving;                     // What is being done there: sent, packed before that, or the answer waited for.
         uint8_t percent=0;                      // Of the one being sent.
         uint16_t sentNow=0,askedNow=0;          // The last run: drives sent to every service they were due at, of how many.
+        // A board that stays up while it sends (the 4.3" board, which has one radio and its nodes on it): nothing
+        // restarts, the node link is put aside meanwhile, and the page is not left while a run is on.
+        bool stays=false;
         Service service[services];
         bool busy() const {return state>=Starting;}
         unsigned due() const {unsigned n=0;for(const auto& s:service)if(s.key && s.described && s.sendAll)n+=s.due;return n;}
@@ -249,6 +254,7 @@ protected:
     bool sendable(const Entry& e) const {return sendableName(e.name) || (folders::folderId(query_.folder)>=0 && !std::strcmp(e.name,"Sightings.csv"));}
     void requestUpload(const char* name) {
         std::snprintf(uploadFile_,sizeof uploadFile_,"%s",name);++uploadAsked_;uploads_.state=Uploads::Starting;
+        if(uploads_.stays)keysSaved_=false;     // No restart forgets it there: what this run comes to is news again.
         uploadFromDrive_=false;sendPicked_=false;
         current_=Upload;scroll()=0;
     }
@@ -307,8 +313,8 @@ protected:
             break;
         }
         case Drive: buildDrive();break;
-        case SendDrive: title(text("DRIVE %03d",drive_));ask(text("SEND DRIVE %03d?",drive_),"RESTARTS. SCANS PAUSE.","SEND");break;
-        case SendPicked: title("SEND DRIVES");ask(text("SEND %u DRIVE%s?",static_cast<unsigned>(pickedCount_),pickedCount_==1?"":"S"),"RESTARTS. SCANS PAUSE.","SEND");break;
+        case SendDrive: title(text("DRIVE %03d",drive_));ask(text("SEND DRIVE %03d?",drive_),sendCost(),"SEND");break;
+        case SendPicked: title("SEND DRIVES");ask(text("SEND %u DRIVE%s?",static_cast<unsigned>(pickedCount_),pickedCount_==1?"":"S"),sendCost(),"SEND");break;
         case Pick: {
             title("SELECT");
             const bool older=listed_ && count_ && total_>count_,newest=query_.after.name[0];
@@ -386,14 +392,15 @@ protected:
                 if(!uploads_.busy())r.action=OpenKeys+U::services;
             }
             // Beside the button there is room for fifteen letters at full size.
-            static constexpr const char* ends[]={"NOT SENT YET","","NO KEYS YET","NO NETWORK","NOT JOINED","STOP REC FIRST","NO CARD","NO MEMORY","CHECK FILES"};
+            static constexpr const char* ends[]={"NOT SENT YET","","NO KEYS YET","NO NETWORK","NOT JOINED","STOP REC FIRST","NO CARD","NO MEMORY","CHECK FILES","RADIO IS BUSY"};
             auto say=[&](const char* words,R role){status(words,role,skateboard::Glyph::None);};
             switch(uploads_.state) {
             case U::Unknown: say("READING CARD",R::Muted);break;
             case U::Starting: say("READING CARD",R::Warning);break;
             case U::Joining: say("JOINING WI-FI",R::Warning);break;
             case U::Sending: say(text("%u OF %u",uploads_.job,uploads_.jobs),R::Warning);break;
-            case U::Finishing: say("RESTARTING",R::Warning);break;
+            case U::Resting: say("BACK WITH NODES",R::Warning);break;
+            case U::Finishing: say(uploads_.stays?"LEAVING WI-FI":"RESTARTING",R::Warning);break;
             default:
                 if(uploads_.ended!=U::Never && uploads_.ended!=U::Done)say(ends[uploads_.ended],R::Danger);
                 else if(!uploads_.network)say("NO NETWORK",R::Danger);
@@ -404,8 +411,8 @@ protected:
             else if(canCancel())primary("CANCEL",R::Bright,skateboard::Glyph::None);
             break;
         }
-        case Send: title("UPLOAD");ask(text("SEND %u RECORDINGS?",uploads_.recordings()),"RESTARTS. SCANS PAUSE.","SEND");break;
-        case SendOne: title("FILE");ask(text("SEND %s?",rowName(entries_[selected_].name)),"RESTARTS. SCANS PAUSE.","SEND");break;
+        case Send: title("UPLOAD");ask(text("SEND %u RECORDINGS?",uploads_.recordings()),sendCost(),"SEND");break;
+        case SendOne: title("FILE");ask(text("SEND %s?",rowName(entries_[selected_].name)),sendCost(),"SEND");break;
         }
     }
     bool on(skateboard::Action action) override {
@@ -489,6 +496,7 @@ protected:
             else if(action==No || action==Navigate)current_=File;
             break;
         case Upload:
+            if(uploads_.stays && uploads_.busy() && (action==TabBase || action==TabBase+1 || action==Navigate))break;   // Held: its other pages would show a board with no nodes.
             if(action==TabBase || action==TabBase+1 || action==Navigate)open(action==TabBase+1);
             else if(action==Primary && canSendAll())current_=Send;
             else if(action==Primary && canCancel())++cancelAsked_;
@@ -637,6 +645,8 @@ private:
     std::array<std::array<char,36>,3> uploadLines_{};
     bool canSendAll() const {return uploads_.state==Uploads::Idle && uploads_.network && uploads_.due();}
     bool canCancel() const {return uploads_.busy() && uploads_.state!=Uploads::Finishing;}
+    // Under each question before a SEND: what the board gives up while it sends.
+    const char* sendCost() const {return uploads_.stays?"NODE LINK PAUSES.":"RESTARTS. SCANS PAUSE.";}
     char uploadFile_[32]{};bool uploadFromDrive_=false,sendPicked_=false;
     std::array<uint16_t,mostPicked> picked_{};std::size_t pickedCount_=0;
 };

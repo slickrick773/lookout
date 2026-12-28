@@ -240,7 +240,10 @@ Control DialogScreen::control(Size s,std::size_t slot) const {
 }
 void DialogScreen::paint(Painter& p,Size s,const Theme& t) const {
     if(!supported(s))return;const auto l=dialogLayout(s);p.panel(l.bounds,t);p.text(l.title,model_.title,t.bright,t.textScale);p.text(l.message,model_.message,t.text,t.textScale);
-    for(std::size_t i=0;i<2;++i)control(s,i).paint(p,t);
+    // Both answers at one size, the smaller of what each has room for: each fitted by itself, STOP stood taller than KEEP ON.
+    Theme same=t;
+    for(std::size_t i=0;i<2;++i)if(const Control c=control(s,i);c.label && c.state!=Availability::Hidden)same.textScale=fitScale({c.rect.x+3,c.rect.y,c.rect.w-6,c.rect.h},c.label,same.textScale);
+    for(std::size_t i=0;i<2;++i)control(s,i).paint(p,same);
 }
 HitList DialogScreen::hits(Size s) const {HitList h;for(std::size_t i=0;i<2;++i)control(s,i).addHit(h);return h;}
 bool validateLineHistory(const LineHistoryModel& m){return m.title&&m.count<=64&&(!m.count||m.samples)&&m.minimum<m.maximum;}

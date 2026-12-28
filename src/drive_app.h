@@ -1,5 +1,6 @@
 #pragma once
 
+#include "drive_way.h"
 #include "section_app.h"
 #include "wifi_dwell.h"
 #include "recon_app.h"
@@ -72,11 +73,16 @@ public:
     int track() const {return saved_.track;}
     skateboard::HitList hits(skateboard::Size size) const override {
         auto result=SectionApp::hits(size);
-        if(current_==Saved && (csv()>=0 || track()>=0))
+        if(current_==Saved && !way_ && (csv()>=0 || track()>=0))               // With a way it is the word over the way's corner (Dashboard).
             result.add(frame().layout(size).status,OpenSavedFiles);
         return result;
     }
-    bool canUpload() const {return hasSaved_ && csv()>=0 && live_.uploadable && !requested_ && !stopping_ && !disabled_;}
+    // The way driven as the board draws it (drive_way.h), as the live page's body in place of the channels. None: as it was.
+    void way(DriveWay* way) {way_=way;}
+    skateboard::Rect wayRoom() const {return way_?Dashboard::wayRoom(contentSize()):skateboard::Rect{};}
+    bool canUpload() const {return sends_ && hasSaved_ && csv()>=0 && live_.uploadable && !requested_ && !stopping_ && !disabled_;}
+    // A board with nothing to send a drive over offers no SEND; its finished drive's page is otherwise the same.
+    void sends(bool on) {sends_=on;rebuild();}
     Page page() const {return current_;}
     const DriveReport& live() const {return live_;}
 
@@ -107,6 +113,23 @@ public:
         rebuild();
     }
     bool canStart() const {return !disabled_ && !requested_ && !stopping_ && live_.stage==DriveReport::Ready;}
+    // A recording another board makes, which this page only asks for and shows (a manager's, of a handheld's):
+    // the page is set to what that board says it is doing, with no summary of a drive that is not its own.
+    bool followed(bool recording) {
+        if(disabled_ || (requested_==recording && !stopping_))return false;
+        requested_=recording;stopping_=false;automatic_=false;current_=Live;
+        rebuild();
+        return true;
+    }
+    // A recording this page followed has ended, and the board has files of its own to close and to tell of:
+    // the page waits for the report of them, as it does after STOP on a board that records itself.
+    bool finishing() {
+        if(disabled_ || (!requested_ && stopping_))return false;
+        requested_=false;stopping_=true;automatic_=false;current_=Live;
+        live_.stage=DriveReport::Finishing;
+        rebuild();
+        return true;
+    }
     void askStop() {if(requested_){current_=Stop;rebuild();}}
     bool report(const DriveReport& next,bool visible) {
         if(disabled_)return false;
@@ -165,25 +188,31 @@ protected:
         switch(current_) {
         case Live: {
             counters(live_);
+            wayPrimary_=nullptr;
             if(!disabled_ && !stopping_ && (requested_ || live_.stage==Stage::Ready)) {
-                primary(requested_?"STOP DRIVE":"START DRIVE",R::Bright,skateboard::Glyph::None);
+                wayPrimary_=requested_?"STOP DRIVE":"START DRIVE";
+                if(!way_)primary(wayPrimary_,R::Bright,skateboard::Glyph::None);     // With a way the button is over the way, and the page has no foot.
                 if(mark_!=Mark::Queued)secondary_="POI";
             }
             const char* label=disabled_?(sending_?"SENDING":"UNAVAILABLE"):live_.label();
             const bool warning=live_.card==0 || live_.stage==Stage::WaitFix || live_.stage==Stage::WaitDate || live_.stage==Stage::WaitCard ||
                                live_.stage==Stage::Recovering || live_.stage==Stage::Unavailable || stopping_ || (disabled_ && !sending_);
-            if(mark_==Mark::Queued)status("POI QUEUED",R::Warning);
-            else if(mark_==Mark::Logged)status("POI SAVED",R::Success);
-            else if(mark_==Mark::Failed)status("POI FAILED",R::Danger);
-            else status(automatic_?text("AUTO %s",label):label,warning?R::Warning:requested_?R::Danger:R::Muted);
+            if(mark_==Mark::Queued)said("POI QUEUED",R::Warning);
+            else if(mark_==Mark::Logged)said("POI SAVED",R::Success);
+            else if(mark_==Mark::Failed)said("POI FAILED",R::Danger);
+            else said(automatic_?text("AUTO %s",label):label,warning?R::Warning:requested_?R::Danger:R::Muted);
             break;
         }
         case Saved:
             counters(saved_);
+            wayPrimary_=nullptr;
             if(canUpload())secondary_="SEND";
-            if(!disabled_ && live_.stage==Stage::Ready)primary("START DRIVE",R::Bright,skateboard::Glyph::None);
-            if(saved_.csv>=0 && !live_.uploadable)status("CHECK CARD",R::Warning);
-            else status(csv()>=0 || track()>=0?text("%s >",saved_.label()):saved_.label(),saved_.stage==Stage::Saved?R::Success:R::Warning);
+            if(!disabled_ && live_.stage==Stage::Ready) {
+                wayPrimary_="START DRIVE";
+                if(!way_)primary(wayPrimary_,R::Bright,skateboard::Glyph::None);     // As on the live page: with a way the button is over the way.
+            }
+            if(saved_.csv>=0 && !live_.uploadable)said("CHECK CARD",R::Warning);
+            else said(csv()>=0 || track()>=0?text("%s >",saved_.label()):saved_.label(),saved_.stage==Stage::Saved?R::Success:R::Warning);
             break;
         case Stop: ask("STOP THIS DRIVE?","CLOSE CSV AND GPX","STOP","KEEP ON");break;
         case Upload: ask("SEND THIS DRIVE?","RESTARTS. SCANS PAUSE.","SEND","BACK");break;
@@ -192,6 +221,7 @@ protected:
     bool on(skateboard::Action action) override {
         switch(current_) {
         case Live:
+            if(way_ && way_->act(action)){inputChanged_=true;break;}
             if(action==ButtonA)poi();
             else if(action==Primary) {
                 if(requested_)current_=Stop;
@@ -199,6 +229,7 @@ protected:
             }
             break;
         case Saved:
+            if(way_ && way_->act(action)){inputChanged_=true;break;}
             if(action==ButtonA && canUpload())current_=Upload;
             else if(action==Primary)startDrive(false);
             break;
@@ -222,6 +253,13 @@ private:
         skateboard::HitList hits(skateboard::Size size) const override {
             skateboard::HitList hits;
             if(app_.secondary_)secondary(size).addHit(hits);
+            if(app_.way_) {
+                app_.way_->addHits(hits);
+                if(app_.wayPrimary_)hits.add(wayButton(size,app_.wayPrimary_,app_.theme().textScale),Primary);
+                // The finished drive's word opens its files, as the same word on the frame does without a way.
+                if(app_.current_==Saved && (app_.csv()>=0 || app_.track()>=0) && app_.wayStatus_[0])hits.add(wayChip(size,app_.theme().textScale),OpenSavedFiles);
+                return hits;
+            }
             for(int band=0;band<2;++band) {
                 auto target=bandPlot(size,band);
                 if(target.h<=0)continue;
@@ -235,6 +273,39 @@ private:
             const auto c=chrome(size);
             const Rect body{c.body.x,c.body.y,c.body.w,size.height-c.body.y-c.gap};
             p.fill({0,0,size.width,size.height},t.background);
+            if(app_.way_) {                                    // The way has the whole page; everything else is laid over it.
+                app_.way_->paint(p,t);
+                const int scale=t.textScale,small=scale>=3?2:1;
+                // Down the left side under the way's own button, clear of a notice across the page's head: the four counts.
+                const Rect counts=wayCounts(size,scale);
+                const skateboard::Theme over=overTheme(t);const int figure=overFigure(scale);
+                for(int i=0;i<4;++i) {
+                    const Rect tile=cell(counts,i,1,4,wayEdge-2);
+                    const auto& metric=app_.cardsModel().cards[i];
+                    p.fill(tile,t.background);p.outline(tile,t.border);
+                    p.label({tile.x+6,tile.y+4,tile.w-8,7*small},metric.label,t.muted,Align::Left,small);
+                    p.label({tile.x+6,tile.y+7*small+7,tile.w-8,7*figure},metric.value,over.bright,Align::Left,figure);
+                }
+                if(app_.secondary_)secondary(size).paint(p,over);
+                // At the foot's right: the button that starts or stops the recording, and over it what the recording is doing.
+                const Rect button=wayButton(size,app_.wayPrimary_?app_.wayPrimary_:"",scale);
+                if(app_.wayPrimary_)p.button(button,app_.wayPrimary_,over,false);
+                if(app_.wayStatus_[0]) {
+                    const Rect chip=wayChip(size,scale);
+                    p.fill(chip,t.background);p.outline(chip,t.border);
+                    p.fill({chip.x+3*t.textScale,chip.y+chip.h/2-2*t.textScale,4*t.textScale,4*t.textScale},skateboard::color(t,app_.wayStatusRole_));
+                    p.label({chip.x+9*t.textScale,chip.y,chip.w-10*t.textScale,chip.h},app_.wayStatus_,skateboard::color(t,app_.wayStatusRole_),Align::Left,t.textScale);
+                }
+                // The scan's plan, when it is known, over what the recording is doing: the line the page without
+                // a way has under its figures. Lit when the drive itself has made it BALANCE (scan_pace_auto.h).
+                if(const auto& live=app_.live();live.pace<wifidwell::Count) {
+                    const Rect chip=wayPlan(size,scale);const int word=5*6*small;
+                    p.fill(chip,t.background);p.outline(chip,t.border);
+                    p.label({chip.x+4*small,chip.y,word,chip.h},"PLAN",t.muted,Align::Left,small);
+                    p.label({chip.x+4*small+word,chip.y,chip.w-4*small-word,chip.h},wifidwell::label(live.pace),live.paceAuto?t.success:t.text,Align::Left,small);
+                }
+                return;
+            }
             const Rect action=secondary(size).rect;
             const int y=action.y-1;
             const int distanceH=size.height>size.width?26:18;
@@ -299,7 +370,37 @@ private:
             }
         }
     private:
-        static constexpr int labelHeight=18,tickHeight=9;
+        static constexpr int labelHeight=18,tickHeight=9,wayEdge=6;
+    public:
+        static skateboard::Rect wayRoom(skateboard::Size size) {          // From the header to the page's end.
+            const int top=skateboard::chrome(size).header.h;
+            return {0,top,size.width,size.height-top};
+        }
+    private:
+        // Over the way: the counts between its two corner buttons, and the recording's button at its lower right.
+        static skateboard::Rect wayCounts(skateboard::Size size,int scale) {
+            const auto room=wayRoom(size);
+            const int gap=wayEdge-2;
+            return {room.x+wayEdge,room.y+overDrop(room)+wayEdge+overHigh(scale)+gap,overColumn(scale),4*overTile(scale)+3*gap};
+        }
+        static skateboard::Rect wayButton(skateboard::Size size,const char* label,int scale) {
+            const auto room=wayRoom(size);
+            const int wide=std::max(skateboard::buttonWidths[1],overWide(label,scale)),high=overHigh(scale);
+            return {room.x+room.w-wayEdge-wide,room.y+room.h-wayEdge-high,wide,high};
+        }
+        // What the recording is doing, over the button, or in its place when there is none.
+        skateboard::Rect wayChip(skateboard::Size size,int scale) const {
+            const auto button=wayButton(size,app_.wayPrimary_?app_.wayPrimary_:"",scale);
+            const int wide=std::min(size.width/2,(static_cast<int>(std::strlen(app_.wayStatus_))*6+10)*scale),high=7*scale+10;
+            return {size.width-wayEdge-wide,(app_.wayPrimary_?button.y-wayEdge:button.y+button.h)-high,wide,high};
+        }
+        // The scan's plan: a small line's worth over that, as wide as the longest plan's name.
+        skateboard::Rect wayPlan(skateboard::Size size,int scale) const {
+            const int small=scale>=3?2:1,wide=(5+7)*6*small+8*small,high=7*small+8;
+            const auto button=wayButton(size,app_.wayPrimary_?app_.wayPrimary_:"",scale);
+            const int under=app_.wayStatus_[0]?wayChip(size,scale).y:app_.wayPrimary_?button.y:button.y+button.h;
+            return {size.width-wayEdge-wide,under-(wayEdge-2)-high,wide,high};
+        }
         skateboard::Rect bandPlot(skateboard::Size size,int band) const {
             const auto c=skateboard::chrome(size);
             const auto control=secondary(size).rect;
@@ -308,6 +409,11 @@ private:
         }
         skateboard::Control secondary(skateboard::Size size) const {
             const auto c=skateboard::chrome(size);
+            if(app_.way_) {                                    // Over the way's corner.
+                const auto room=wayRoom(size);
+                const int scale=app_.theme().textScale,wide=overWide(app_.secondary_?app_.secondary_:"POI",scale);
+                return {{room.x+room.w-wayEdge-wide,room.y+overDrop(room)+wayEdge,wide,overHigh(scale)},app_.secondary_,ButtonA};
+            }
             const int bodyHeight=size.height-c.body.y-c.gap;
             // On the portrait handheld, the lower 70% of the body is about half the display.
             const int summaryHeight=size.height>size.width?bodyHeight*3/10:bodyHeight/3+12;
@@ -316,6 +422,12 @@ private:
         const DriveApp& app_;
     };
     Dashboard dashboard_{*this};
+    // What the page's foot says: on the frame, or with a way over the way's corner.
+    void said(const char* label,R role) {
+        if(!way_){status(label,role);return;}
+        std::snprintf(wayStatus_,sizeof wayStatus_,"%s",label);wayStatusRole_=role;
+    }
+    DriveWay* way_=nullptr;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
     Networks source_=nullptr;const void* context_=nullptr;
     std::array<int,recon::lowChannels.size()> low_{};
     std::array<int,ReconApp::surveyHighChannels.size()> high_{};
@@ -326,6 +438,6 @@ private:
     DriveReport live_{},saved_{};
     uint32_t marks_=0,markAt_=0;
     Mark mark_=Mark::None;
-    bool requested_=false,stopping_=false,automatic_=false,hasSaved_=false,inputChanged_=false,disabled_=false,sending_=false;
+    bool requested_=false,stopping_=false,automatic_=false,hasSaved_=false,inputChanged_=false,disabled_=false,sending_=false,sends_=true;
 };
 }

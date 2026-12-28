@@ -55,41 +55,10 @@ Give the files in name order. Without taking the card out: flash a build with
 `-DLOOKOUT_DEVICE_LOG_DUMP`, capture its serial output, and
 `tools/journal_from_dump.py CAPTURE DIRECTORY` writes the files back out.
 
-## Evidence
+## What it costs, and what is not known
 
-**Desk** (`tests/journal_test.cpp`): twelve minutes of passes give two sealed
-windows and one unsealed; a stream cut part way through a line leaves the
-earlier windows sealed; the pass limit closes a window; lines refused for want
-of room leave no gap; and through a storage owner into a card that refuses a
-write, the files read as one journal with repeats at the join and nothing
-missing.
-
-**Measured**, November 12, 2026, one Waveshare C5 3.5, both scans active,
-windows shortened to 30 s by `-DLOOKOUT_JOURNAL_WINDOW_MS=30000`, about two
-minutes, then the board was reflashed with a window open:
-
-| | |
-| --- | --- |
-| Windows on the card | 5: 4 sealed, 1 unsealed (the one open at the reflash) |
-| Passes journalled | 63 |
-| Torn, rejected, stray records, repeats | none |
-| Lines that found no room, card errors | none |
-| Bytes in the file | 7,965 |
-| Internal memory free, journal and match log both open | 36.7 KB |
-| Internal memory, lowest | 31.7 KB |
-| Largest free internal block | 20.5 KB |
-
-The journal costs about 14 KB of internal memory against the build before it
-(free 50, lowest 45): the card is now mounted from the first pass and a second
-file is open.
-
-**Unknown:** a five-minute window on the device (only 30 s windows were run);
-a refused write while journalling on the device (the recovery is desk-tested
-and the match log's was measured, but not this file's); what a real power cut
-leaves, as against a reflash; the cost to frame times of a card write every
-second; a full day's file size (about 130 bytes a record, some 10 records a
-minute from this room, so of the order of 2 MB a day: an estimate, not
-measured).
+The journal takes about 14 KB of internal memory. Not known: what a real power cut leaves on the card, as against a restart; how big a
+full day's file is (about 130 bytes a record).
 
 ## The route of a recording
 

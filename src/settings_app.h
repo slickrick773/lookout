@@ -1,4 +1,5 @@
 #pragma once
+#include "card_holds.h"
 #include "handheld_sections.h"
 #include "time_zone.h"
 #include "skateboard/frame.h"
@@ -25,7 +26,7 @@ public:
                                OpenUpdate=skateboard::navigateTo(handheld::Settings,handheld::target::settingsUpdate),
                                OpenChameleon=skateboard::navigateTo(handheld::Settings,handheld::target::settingsChameleon),
                                OpenTouch=skateboard::navigateTo(handheld::Settings,handheld::target::settingsTouch),
-                               OpenConnections=0xFFFFF100u,OpenUploads=0xFFFFF101u,OpenNodeUpdate=0xFFFFF102u};
+                               OpenConnections=0xFFFFF100u,OpenUploads=0xFFFFF101u,OpenNodeUpdate=0xFFFFF102u,OpenBoardUpdate=0xFFFFF103u};
     enum class BridgeApp : uint8_t { WarDriveGo, Biscuit };
     // Every stored value, in one place.
     struct Values {
@@ -49,6 +50,8 @@ public:
         uint8_t crewMore=0;                                   // The crew's themes after the first eight, a bit each.
         uint8_t scanCustom=wifidwell::customDefault;          // SCAN PLAN's CUSTOM: how often each group of channels is called on (wifi_dwell.h). Every byte is a plan.
         bool scanLongStay=false;                              // CUSTOM: the longer stay on 1, 6 and 11.
+        bool sharePosition=false;                             // Say where this board is, once a second, on the node link, for a board that shows the ride. Off until asked for: it is not encrypted, and anyone in range who knows the form reads it.
+        bool takeAll=false;                                   // TAKE ALL: this board takes a node from a board that is only on (board_standing.h). Off until the owner sets it; nothing without NODES.
         constexpr uint16_t opened() const {return static_cast<uint16_t>(crew|crewMore<<8);}
     };
     // A saved record is believed for its length and no further: a value outside what its row can show is put
@@ -109,6 +112,7 @@ public:
     uint8_t wifiDwell() const {return values_.wifiDwell%wifidwell::Count;}
     uint8_t scanCustom() const {return values_.scanCustom;}
     bool scanLongStay() const {return values_.scanLongStay;}
+    bool sharePosition() const {return values_.sharePosition;}
     // A drive on the move has the scan at BALANCE whatever is set (scan_pace_auto.h): the row says so.
     void drivingNow(bool yes) {if(drivingNow_!=yes){drivingNow_=yes;rebuild();}}
     BridgeApp bridgeApp() const {return values_.bridgeApp;}
@@ -120,21 +124,52 @@ public:
         rebuild();
     }
     bool bridge() const {return values_.bridge;}
-    void setNodes(bool on){if(values_.nodes!=on){values_.nodes=on;++revision_;rebuild();}}
+    void setNodes(bool on){if(values_.nodes!=on){values_.nodes=on;if(!on)values_.takeAll=false;++revision_;rebuild();}}
+    // TAKE ALL. Taking all is managing, so it switches NODES on; NODES switched off takes nothing afterwards.
+    void setTakeAll(bool on){if(values_.takeAll!=on || (on && !values_.nodes)){values_.takeAll=on;if(on)values_.nodes=true;++revision_;rebuild();}}
     void setBridge(bool on){if(values_.bridge!=on){values_.bridge=on;++revision_;rebuild();}}
+    // The NODES page's own switches for these two (connections_app.h).
+    void setSharePosition(bool on){if(values_.sharePosition!=on){values_.sharePosition=on;++revision_;rebuild();}}
+    void setListenOnly(bool on){if(values_.listenOnly!=on){values_.listenOnly=on;++revision_;rebuild();}}
+    void nextWifiDwell(){values_.wifiDwell=static_cast<uint8_t>((values_.wifiDwell+1)%wifidwell::Count);++revision_;rebuild();}
     bool nodes() const {return values_.nodes;}
+    bool takeAll() const {return values_.nodes && values_.takeAll;}
+    // This board's standing among boards that manage, as the node link counts it: 0 off, 1 on, 2 take all.
+    uint8_t standing() const {return !values_.nodes?0:values_.takeAll?2:1;}
     // A count that moves whenever a value changes, for a product that saves them; and the way back in.
     uint32_t revision() const {return revision_;}
     uint32_t restores() const {return restores_;}          // Moves when RESTORE DEFAULTS is confirmed: every setting it puts back was chosen then.
-    void load(const Values& saved) {values_=saved;repair(values_);if(!themeOpen(values_.theme,values_.opened()))values_.theme=defaultTheme;rebuild();}
+    // A record that has TAKE ALL without NODES is put right: NODES switched on later must not come up taking all.
+    void load(const Values& saved) {values_=saved;repair(values_);if(!values_.nodes)values_.takeAll=false;if(!themeOpen(values_.theme,values_.opened()))values_.theme=defaultTheme;rebuild();}
     // What VERSION shows: the product says what it is. Kept by pointer.
     void version(const char* text) {version_=text?text:"";rebuild();}
+    // A board that takes a new image of its own firmware without the cable has a row for that page beside
+    // NODE UPDATE (board_update_app.h). A handheld never says so, and has none.
+    void boardUpdate(bool there) {if(there==boardUpdate_)return;boardUpdate_=there;rebuild();}
+    // Whose map a board with one draws, for ABOUT to say with where its licence is read.
+    void mapCredit(const char* text) {std::snprintf(mapCredit_,sizeof mapCredit_,"%s",text?text:"");rebuild();}
+    // More for ABOUT, from a board that has it to say (the manager's map packs): a caption, a value and a word
+    // under it for each, shown after MAP as they are given. Kept by whoever gives them.
+    struct AboutLine {const char* label,*value,*hint;};
+    void aboutLines(const AboutLine* lines,std::size_t count) {aboutLines_=lines;aboutCount_=lines?static_cast<uint8_t>(std::min<std::size_t>(count,8)):0;rebuild();}
     // This board's own addresses, for ABOUT. Shown there and nowhere else: not logged, not recorded.
+    // A board that sends nothing on Bluetooth gives no address for it, and ABOUT then says nothing of one.
     void deviceAddress(const uint8_t wifi[6],const uint8_t ble[6]) {
         const auto put=[](char (&to)[18],const uint8_t* a) {std::snprintf(to,sizeof to,"%02X:%02X:%02X:%02X:%02X:%02X",a[0],a[1],a[2],a[3],a[4],a[5]);};
-        put(address_,wifi);put(bleAddress_,ble);
+        put(address_,wifi);
+        if(!ble){bleAddress_[0]=airName_[0][0]=airName_[1][0]=0;rebuild();return;}
+        put(bleAddress_,ble);
         std::snprintf(airName_[0],sizeof airName_[0],"Lookout-%02X%02X%02X",ble[3],ble[4],ble[5]);      // As the phone bridge names itself (ble_bridge.h).
         std::snprintf(airName_[1],sizeof airName_[1],"Biscuit-%02X%02X%02X",ble[3],ble[4],ble[5]);
+        rebuild();
+    }
+    // What the card holds that no flasher wrote (card_holds.h), for ABOUT: the makers' names and each node image's build.
+    // A product that never says shows none of it.
+    void cardHolds(const cardholds::Holds& now) {
+        if(now==holds_)return;
+        holds_=now;
+        cardholds::namesText(cardText_[0],sizeof cardText_[0],now);
+        for(std::size_t b=0;b<cardholds::boards;++b)cardholds::imageText(cardText_[1+b],sizeof cardText_[1+b],now,b);
         rebuild();
     }
     // A code was typed: the crew's theme `i` joins THEME and is put on. Below nought hides them all again.
@@ -291,8 +326,15 @@ private:
             if(index==0)v.autoRec=!v.autoRec;
             else if(index==1)v.captureWithRec=!v.captureWithRec;
             break;
+        case Nodes:
+            if(boardUpdate_ && index>2)--index;                 // A board with BOARD UPDATE has that row third; the rest are one down.
+            if(index==2)v.sharePosition=!v.sharePosition;
+            else if(index==3)v.listenOnly=!v.listenOnly;        // These two are SCANNING's as well: the same settings, in both places.
+            else if(index==4)v.wifiDwell=static_cast<uint8_t>((v.wifiDwell+1)%wifidwell::Count);
+            else if(index==5){const bool on=!(v.nodes && v.takeAll);v.takeAll=on;if(on)v.nodes=true;}   // The NODES page's switch, here as well.
+            break;
         case About:
-            if(index==(address_[0]?5u:1u))asking_=true;  // RESTORE asks first.
+            if(index==restoreRow_)asking_=true;                 // RESTORE asks first.
             break;
         default: break;
         }
@@ -391,16 +433,30 @@ private:
             items_[n-1].action=OpenConnections;
             add("NODE UPDATE",K::Command,"OPEN","NEW FIRMWARE BY RADIO");
             items_[n-1].action=OpenNodeUpdate;
+            if(boardUpdate_){add("BOARD UPDATE",K::Command,"OPEN","THIS BOARD'S OWN FIRMWARE");items_[n-1].action=OpenBoardUpdate;}
+            add("SHARE POSITION",K::Toggle,"","+ SCANS, UNENCRYPTED",v.sharePosition);
+            add("PASSIVE SCAN",K::Toggle,"","NODES TOO: LISTEN ONLY",v.listenOnly);
+            add(wifidwell::heading,K::Choice,wifidwell::label(v.wifiDwell),v.nodes?wifidwell::nodesHint:wifidwell::hint(v.wifiDwell,false));
+            add("TAKE ALL",K::Toggle,"","FROM OTHER BOARDS TOO",v.nodes && v.takeAll);
             break;
         case About:
             add("VERSION",K::Info,version_,"");
+            if(holds_.looked) {
+                // What the card holds, by each file's own word. An image is checked whole when an update is started.
+                static constexpr const char* images[cardholds::boards]={"XIAO IMAGE","DONGLE IMAGE","S31 IMAGE"};
+                add("NAMES FILE",K::Info,cardText_[0],holds_.names.state==cardholds::File::There?"VENDORS.BIN ON THE CARD":"VENDORS.BIN, FOR NAMES");
+                for(std::size_t b=0;b<cardholds::boards;++b)if(cardholds::shown(holds_,b))add(images[b],K::Info,cardText_[1+b],holds_.image[b].state==cardholds::File::There?"ON THE CARD, FOR NODES":"FOR NODE UPDATE");
+            }
             if(address_[0]) {
                 // What this board looks like in somebody's list, so its owner knows it in their own.
                 add("WIFI",K::Info,address_,"");
-                add("BLE",K::Info,bleAddress_,"");
+                if(bleAddress_[0])add("BLE",K::Info,bleAddress_,"");
                 add("MAKER",K::Info,"ESPRESSIF","");
-                add("BLE NAME",K::Info,!v.bridge?"NOT SENT":airName_[v.bridgeApp==BridgeApp::Biscuit],"");
+                if(bleAddress_[0])add("BLE NAME",K::Info,!v.bridge?"NOT SENT":airName_[v.bridgeApp==BridgeApp::Biscuit],"");
             }
+            if(mapCredit_[0])add("MAP",K::Info,mapCredit_,std::strstr(mapCredit_,"OPENSTREETMAP")?"OPENSTREETMAP.ORG/COPYRIGHT":"");
+            for(std::size_t i=0;i<aboutCount_ && n+1<items_.size();++i)add(aboutLines_[i].label,K::Info,aboutLines_[i].value,aboutLines_[i].hint);
+            restoreRow_=static_cast<uint8_t>(n);
             add("DEFAULTS",K::Command,"RESTORE","WI-FI AND KEYS ARE KEPT");
             break;
         default: break;
@@ -420,9 +476,12 @@ private:
     Page page_=Top;Values values_{};
     std::array<int,pages+1> offsets_{};int pending_=0;uint32_t pendingGeneration_=0;
     bool asking_=false,valid_=false,hosted_=false,drivingNow_=false;char scanCost_[28]{};
-    uint32_t revision_=0,restores_=0;const char* version_="DEV";char address_[18]{},bleAddress_[18]{},airName_[2][16]{};
+    uint32_t revision_=0,restores_=0;const char* version_="DEV";char address_[18]{},bleAddress_[18]{},airName_[2][16]{},mapCredit_[40]{};
+    const AboutLine* aboutLines_=nullptr;uint8_t aboutCount_=0,restoreRow_=1;
     skateboard::StatusItem shell_{};skateboard::Action shellAction_=0;
     std::array<std::array<char,12>,4> text_{};
+    bool boardUpdate_=false;
+    cardholds::Holds holds_{};char cardText_[1+cardholds::boards][20]{};
     std::array<skateboard::SettingItem,12> items_{};
     std::array<char,12> upload_{};skateboard::Role uploadRole_=skateboard::Role::Text;
     // SETTINGS has eight rows; TIME ZONE shows at most twelve at once.

@@ -8,7 +8,7 @@
 // saved drive's TRACK page draws. Made by the same reading that counts the drive
 // (drive_summary.h), from the drive's own two files, so a drive from before this page has it too.
 //
-// Not a map of every network: that was built and taken out (docs/ROADMAP.md, 2026-12-01). Only
+// Not a map of every network: that was built and taken out. Only
 // what the watch list tells at once is marked, by the list as it is today: a maker added since the
 // drive is found in it. The sightings file carries an address, a name and a maker number, so what is known
 // by a Bluetooth service alone, and what is told only for staying near, is not marked here.

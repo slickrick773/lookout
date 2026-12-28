@@ -3,8 +3,8 @@
 build/wdgwars-mock-test sends made-up recordings with the request the board builds
 (src/upload_plan.h). The server here takes the body apart and answers as the test asks: what
 arrived must be the recording byte for byte, and each answer must be read as docs/UPLOADS.md says.
-What the real service answers is not known from this; the answers are made up from the public
-pages (docs/WDGWARS-PLAN.md).
+What the real service answers is not known from this; the answers are made up from its public
+pages.
 """
 import email
 import http.server

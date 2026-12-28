@@ -1,0 +1,13 @@
+# Added to sdkconfig.defaults for a build that listens for Bluetooth itself (-DS31_BLE=1), and with the phone
+# link shows up to one phone and serves it: it advertises while NODES + PHONE's bridge is on and takes one
+# connection, never makes one. The host's memory is taken from external memory. A build folder made before
+# the roles changed keeps the old ones: use a new folder.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y

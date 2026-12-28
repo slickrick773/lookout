@@ -2,7 +2,8 @@
 // SCAN PLAN, a setting: how the Wi-Fi scan shares its time between the channels. ("Dwell", in names here and
 // on the serial line, is the stay on one channel; until 2026-12-23 the setting was SCAN PACE and its choices
 // were named for how the holder moved.) With NODES on the nodes do the scanning and this board stays on one
-// channel, so the page says so; it counts again when the nodes leave channels uncovered.
+// channel, so the page says so; it counts again when the nodes leave channels uncovered. The plan is the
+// nodes' as well: what each choice means for the round they are dealt is node_scan_plan.h.
 //
 // The channels are in four groups, and beside the Bluetooth scan a scan call costs about the same whatever
 // its channel or its stay (0.295 s, from the passes of 2026-12-22), so a plan is how often each group is
@@ -101,6 +102,8 @@ inline constexpr const char* hints[Count]={"LONG STAY ON 1 6 11","EVEN, ALL CHAN
 inline constexpr const char* words[Count]={"busy_longer","normal","balanced","custom"};
 constexpr const char* label(uint8_t choice) {return labels[choice%Count];}
 constexpr const char* hint(uint8_t choice,bool nodes) {return nodes?"NODES DO THE SCANNING":hints[choice%Count];}
+// The row on the NODES page of SETTINGS while the nodes are on: the plan shapes their round (node_scan_plan.h).
+inline constexpr const char* nodesHint="THE NODES' ROUND TOO";
 constexpr const char* word(uint8_t choice) {return words[choice%Count];}
 // CUSTOM's rows on the page.
 inline constexpr const char* groupLabels[Groups]={"1 6 11","BUSY 5G","OTHER 5G","OTHER 2.4G"};

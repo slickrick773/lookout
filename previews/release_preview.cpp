@@ -192,10 +192,12 @@ public:
     // hollow at its centre and uneven with the echoes of a room, not a dome; one old slow beacon, which is a
     // dome; Bluetooth hopping, its three advertising channels busiest; two narrow Zigbee channels. Each burst
     // is a glimpse, so a network shows in some sweeps and not in others.
+    // Before the first sweep: the steps of a board whose radio is tuned to Wi-Fi channels alone. None: the band's own.
+    void sweepPlan(lookout::spectrum::Plan plan) {sweepPlan_=plan;}
     void sweep(int sweeps) {
         using namespace lookout::spectrum;
         // One sweep kept from call to call: the page takes a new one as the band having been changed.
-        if(!taking_){taking_=std::make_unique<Sweep>(0);transform_=std::make_unique<Transform>();}
+        if(!taking_){taking_=std::make_unique<Sweep>(0);transform_=std::make_unique<Transform>();taking_->plan(sweepPlan_);}
         auto& taking=taking_;auto& transform=transform_;
         std::normal_distribution<double> hiss(0,1.5);std::uniform_real_distribution<double> part(0,1);
         struct Tone {double mhz,size,phase;};
@@ -311,6 +313,7 @@ private:
     std::unique_ptr<lookout::SpectrumRoom> room_=std::make_unique<lookout::SpectrumRoom>();
     std::unique_ptr<lookout::airalert::Findings> air_=std::make_unique<lookout::airalert::Findings>();
     bool moving_=false;std::unique_ptr<lookout::Radar> radar_;
+    lookout::spectrum::Plan sweepPlan_{};
     std::unique_ptr<lookout::spectrum::Sweep> taking_;std::unique_ptr<lookout::spectrum::Transform> transform_;std::unique_ptr<K> app_;
     uint32_t ms_=0;unsigned bursts_=0;
 };

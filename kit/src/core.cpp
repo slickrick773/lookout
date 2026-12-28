@@ -20,7 +20,7 @@ bool supported(Size s) { return s.width >= 120 && s.height >= 120 && s.width <= 
 Chrome chrome(Size s) {
     if (!supported(s)) return {};
     const int gap = std::max(4, std::min(s.width, s.height) / 40);
-    const int band = std::max(22, std::min(44, s.height / 5));
+    const int band = std::max(22, std::min(largePage(s) ? 60 : 44, s.height / 5));
     return {{0,0,s.width,band}, {gap,band+gap,s.width-2*gap,s.height-2*band-2*gap},
             {gap,s.height-band,s.width-2*gap,band-gap}, gap};
 }

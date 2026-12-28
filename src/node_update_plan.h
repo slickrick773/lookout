@@ -16,8 +16,10 @@ namespace lookout::nodeupdate {
 namespace link=skateboard::core::nodelink;
 
 constexpr uint16_t firstBuild=11;                  // The first node build that takes an image over the air. Older ones are updated by USB.
-constexpr uint8_t boardXiao=1,boardDongle=2;       // The numbers a node's firmware is built with (LOOKOUT_NODE_BOARD).
-constexpr std::size_t boardCount=2;
+// The numbers a node's firmware is built with (LOOKOUT_NODE_BOARD). 3 is the ESP32-S31-Zero, which is groundwork
+// and not yet a node: its image is looked for and offered as the others are.
+constexpr uint8_t boardXiao=1,boardDongle=2,boardS31=3;
+constexpr std::size_t boardCount=3;
 constexpr uint32_t largestImage=3264u*1024u;       // What a node's flash has room for (its two image places are this size each).
 // The two files for a board, in the card's top folder.
 inline void imagePath(char* out,std::size_t room,uint8_t board) {std::snprintf(out,room,"/lookout_node_%u.bin",static_cast<unsigned>(board));}
@@ -121,11 +123,10 @@ public:
     };
     struct Counts {uint8_t heard=0,kept=0,current=0,tooOld=0,noImage=0,failed=0,toDo=0;};
 
-    // The images found good on the card: none, one or both.
-    void images(const Image* xiao,const Image* dongle) {
-        have_[0]=xiao!=nullptr;have_[1]=dongle!=nullptr;
-        if(xiao)image_[0]=*xiao;
-        if(dongle)image_[1]=*dongle;
+    // The images found good on the card: any of them, or none.
+    void images(const Image* xiao,const Image* dongle,const Image* s31=nullptr) {
+        const Image* found[boardCount]={xiao,dongle,s31};
+        for(std::size_t b=0;b<boardCount;++b){have_[b]=found[b]!=nullptr;if(found[b])image_[b]=*found[b];}
     }
     // A node said hello. The image to offer it now, or nullptr.
     const Image* hello(const uint8_t id[3],uint16_t build,uint32_t now) {
@@ -217,11 +218,12 @@ private:
     }
     static bool inHand(const Node& n) {return n.state==State::Offered || n.state==State::Fetching || n.state==State::Restarting || n.state==State::Trial;}
     // The image for a node: its board's, or, until it has said which board it is, the one
-    // with the later build (a node of the other board refuses it and says so).
+    // with the latest build (a node of another board refuses it and says so).
     const Image* imageFor(const Node& n) const {
         if(n.board)return n.board<=boardCount && have_[n.board-1]?&image_[n.board-1]:nullptr;
-        if(have_[0] && have_[1])return image_[1].build>image_[0].build?&image_[1]:&image_[0];
-        return have_[0]?&image_[0]:have_[1]?&image_[1]:nullptr;
+        const Image* latest=nullptr;
+        for(std::size_t b=0;b<boardCount;++b)if(have_[b] && (!latest || image_[b].build>latest->build))latest=&image_[b];
+        return latest;
     }
     void sort(Node& n) const {
         const Image* image=imageFor(n);

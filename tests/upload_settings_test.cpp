@@ -189,4 +189,27 @@ int main() {
         app.open();app.status(A::Card::NoCard);assert(value(6)=="NO CARD");
         std::printf("uploads at %dx%d: fields, networks, typing with symbols, save and wipe hold\n",size.width,size.height);
     }
+    // A board whose radio has no 5 GHz, with nodes that hear both bands (the 4.3" board): a name heard only
+    // up there says so. It is still there to pick, and a handheld's list is as it was.
+    {
+        recon::NetworkStore both;recon::NetworkTable t{};
+        auto on=[&](uint32_t id,const char* name,int8_t signal,uint8_t security,uint8_t channel){auto r=net(id,name,signal,security);r.channel=channel;t.rows[t.count++]=r;};
+        on(1,"Up High",-40,1,149);on(2,"Both Bands",-50,1,36);on(3,"Both Bands",-70,1,6);on(4,"Down Low",-60,0,11);on(5,"No Channel",-65,1,0);on(6,"High And Open",-80,0,44);
+        assert(both.publish(t));
+        for(Size whole:{Size{480,320},Size{320,480},Size{800,480}}) {
+            const Size size=navBarContent(whole);
+            Input input;A app(input,size);app.hosted(true);app.networks(&both);
+            const auto& rows=app.listModel();
+            const auto second=[&](const char* name) {for(std::size_t i=0;i<rows.count;++i)if(!std::strcmp(rows.rows[i].label,name))return std::string(rows.rows[i].subtitle);return std::string("NOT LISTED");};
+            app.perform(SectionApp::RowBase+0);assert(app.page()==A::Networks && rows.count==6 && !std::strcmp(rows.rows[1].label,"Up High"));
+            assert(second("Up High")=="LOCKED" && second("High And Open")=="OPEN");                    // A handheld joins on either band.
+            app.perform(SectionApp::Navigate);assert(app.page()==A::Fields);
+            app.only24(true);app.perform(SectionApp::RowBase+0);assert(app.page()==A::Networks && rows.count==6);
+            assert(second("Up High")=="HEARD ON 5 GHZ ONLY" && second("High And Open")=="HEARD ON 5 GHZ ONLY" && second("Both Bands")=="LOCKED" &&
+                   second("Down Low")=="OPEN" && second("No Channel")=="LOCKED");
+            {Labels l;app.paint(l,size,app.theme());assert(l.cut==0 && l.has("HEARD ON 5 GHZ ONLY") && l.has("-50 DBM"));}
+            app.perform(SectionApp::RowBase+1);assert(app.page()==A::Typing && !std::strcmp(app.edits().value[0],"Up High"));
+        }
+        std::printf("uploads on a board with no 5 GHz: a name heard only there says so\n");
+    }
 }

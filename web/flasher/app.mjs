@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
-// The page: connect, say which board it is, save, write, read back. Everything
+// The page: connect, say which board it is, save, write, read back; and, for a
+// running handheld, put the card's files on its card through the cable. Everything
 // happens between this browser and the board; nothing read from the board is
 // sent anywhere. The connect and catch steps are the ESP32-C5-BSP web doctor's.
 import { Transport } from './vendor/esptool-js-0.7.0.js';
-import { C5Rom, reach, writeAndVerify } from './rom.mjs';
+import { Rom, reach, restart, writeAndVerify, ESPRESSIF, BRIDGE } from './rom.mjs';
 import * as F from './flasher.mjs';
 import { md5 } from './md5.mjs';
+import { CardStep, cardOf, describe } from './card_step.mjs';
 
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(done => setTimeout(done, ms));
@@ -14,6 +16,12 @@ const plans = {};   // kind -> checked plan, fetched once
 let moved = '';        // Said when the folder serves another pack than the one loaded.
 let asked = 0;         // Counts the packs asked for: an answer to an earlier choice is dropped.
 let bench = false;     // A folder still being worked on says so in its index; a release does not.
+// The card step. Without card files in the folder none of this is used, and the page is as it was before.
+let cardInFolder = null;       // What the folder's index says of the card pack its handheld pack carries, or null.
+let cardRun = null;            // The step, while it runs.
+let cardPort = null;           // The port a handheld was last read, written or answered on: asked first, without the list.
+let cardDoneOn = null;         // Which port and pack the files below went to.
+const cardDone = new Set();    // Files a run that did not finish put on the card: the next press carries on after them.
 
 function say(text) { $('status').textContent = text; }
 function show(id, text) { $(id).textContent = text; $(id).hidden = !text; }
@@ -25,7 +33,7 @@ function controls() {
   const able = 'serial' in navigator && window.isSecureContext, confirmed = board && F.tailMatches($('confirm').value, board.tail);
   $('connect').disabled = !able || busy;
   $('confirm').disabled = busy || !board;
-  const sized = board && plan ? F.flashProblem(plan, facts.flashBytes) : '', fits = board && plan && !sized, against = board && plan ? F.kindProblem(plan.kind, board.tail) : '';
+  const sized = board && plan ? F.flashProblem(plan, facts.flashBytes) : '', fits = board && plan && !sized, against = board && plan ? F.chipProblem(plan.kind, facts.chip) || F.kindProblem(plan.kind, board.tail) : '';
   const layoutOk = board && plan && (board.sameTable(plan) || $('newlayout').checked);
   // The chip cannot say which board it is soldered to: the owner says, for this pack and this connection.
   $('thiskindline').hidden = !(board && plan);
@@ -33,7 +41,7 @@ function controls() {
   $('thiskind').disabled = busy;
   const kindOk = board && plan && $('thiskind').checked;
   const carries = board && plan ? board.family : '';
-  $('carries').textContent = carries && carries !== (plan.kind === 'handheld' ? 'handheld' : 'node')
+  $('carries').textContent = carries && carries !== F.familyOf(plan.kind)
     ? `What is on this board now is laid out as a ${carries}'s. The pack is for a ${F.KIND_NAMES[plan.kind]}. Look at the board before going on.` : '';
   $('kind').disabled = busy;
   $('newlayoutline').hidden = !(board && plan && !board.sameTable(plan));
@@ -47,6 +55,8 @@ function controls() {
   show('packcommit', plan ? `pack ${said.commit || 'with no commit'}${plan.nodeBuild ? `, node build ${plan.nodeBuild}` : ''}` : '');
   show('packwhen', said.when);
   show('packwarn', [moved, said.warning].filter(Boolean).join(' '));
+  $('cardput').disabled = !able || busy || !cardInFolder;
+  $('cardstop').hidden = !cardRun;
 }
 
 // The pack ages while the page is open, and the folder may be assembled again under it.
@@ -65,9 +75,8 @@ async function letGo() {
   transport = loader = null;
 }
 
-const ESPRESSIF = 0x303A;
 const GONE = 'The board went away and the browser cannot tell which one came back. Connect again and choose it.';
-const granted = async () => (await navigator.serial.getPorts()).filter(p => p.getInfo().usbVendorId === ESPRESSIF);
+const granted = async () => (await navigator.serial.getPorts()).filter(p => [ESPRESSIF, BRIDGE].includes(p.getInfo().usbVendorId));
 
 // Reach the chip, trying again for a while: a board that restarts over and over
 // is only on USB for a moment at a time. Only the board that was chosen is tried.
@@ -84,14 +93,14 @@ async function catchChip(first, seconds = 30) {
     try {
       port = candidate;
       transport = new Transport(port);
-      loader = new C5Rom({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, write: log, writeLine: log } });
+      loader = new Rom({ transport, baudrate: 115200, romBaudrate: 115200, terminal: { clean() {}, write: log, writeLine: log } });
       facts = await reach(loader, 2);
       return;
     } catch (why) {
       problem = why;
       log(String(why?.message || why));
       await letGo();
-      if (/not an ESP32-C5|locked/.test(why?.message || '')) throw why;
+      if (/not a chip Lookout runs on|locked/.test(why?.message || '')) throw why;
       candidate = null;
       await pause(100);
       say('The board comes and goes. Still trying to catch it…');
@@ -120,9 +129,9 @@ $('connect').onclick = async () => {
   $('log').textContent = ''; show('report', ''); show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first'; bar(0, 1);
   try {
     await letGo();
-    say('Choose the board in the list. It is called "USB JTAG/serial debug unit".');
+    say('Choose the board in the list. It is called "USB JTAG/serial debug unit"; the 4.3" board is called "USB Single Serial".');
     let picked;
-    try { picked = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }] }); }
+    try { picked = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }, { usbVendorId: BRIDGE }] }); }
     catch (problem) { if (problem?.name === 'NotFoundError') { say('No board was chosen.'); return; } throw problem; }
     say('Asking the chip…');
     await catchChip(picked);
@@ -130,6 +139,7 @@ $('connect').onclick = async () => {
     const flashId = await loader.readFlashId();
     const tableNow = await loader.readFlashSlow(F.TABLE_AT, F.TABLE_SIZE);
     board = { tail, sameTable: p => F.sameTable(tableNow, p.parts[1].data), family: F.layoutFamily(tableNow) };
+    cardPort = board.family === 'handheld' ? port : null;
     show('tail', tail || 'address not read'); $('thisboard').textContent = tail || 'not read';
     show('who', F.nameOf(tail));
     say('Reading what is on the board…');
@@ -224,8 +234,11 @@ $('write').onclick = async () => {
     await writeThese(plan.parts);
     say('Written and read back correctly. Reading the board again…');
     show('report', [`chip:        ${facts.chip}`, `flash:       ${facts.flash}`, `address:     ends ${board.tail}`, ...await readBoard()].join('\n'));
+    const started = await restart(loader);
     await letGo();
-    say(`Done: ${F.KIND_NAMES[plan.kind]} ${plan.commit.slice(0, 7)}${plan.nodeBuild ? ', node build ' + plan.nodeBuild : ''} written to ${board.tail}, every piece read back by MD5. Press RST on the board once to start it.`);
+    cardPort = plan.kind === 'handheld' ? port : null;
+    say(`Done: ${F.KIND_NAMES[plan.kind]} ${plan.commit.slice(0, 7)}${plan.nodeBuild ? ', node build ' + plan.nodeBuild : ''} written to ${board.tail}, every piece read back by MD5. ${started ? 'The board is starting.' : 'Press RST on the board once to start it.'}`
+      + (cardInFolder && plan.kind === 'handheld' ? ' Then step 3 puts the card\'s files on.' : ''));
   } catch (problem) {
     say(`Stopped: ${problem.message}`);
     log(String(problem?.stack || problem));
@@ -279,8 +292,80 @@ if ('serial' in navigator) navigator.serial.addEventListener('disconnect', async
   if (busy || gone.target !== port) return;
   await letGo(); board = null; $('confirm').value = ''; $('thiskind').checked = false;
   show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first';
-  say('The board was unplugged. Connect again.'); controls();
+  // A handheld just written goes away for a moment when RST is pressed: that is not the end of what can be done with it.
+  say(cardInFolder && cardPort === port ? 'The board restarted or was unplugged. To write it, connect again. To put the card\'s files on, go to step 3 once its screen is up.'
+    : 'The board was unplugged. Connect again.'); controls();
 });
+
+// ---- The card's files, through the cable, to a handheld that is running Lookout (card_step.mjs).
+const megabytes = bytes => (bytes / (1 << 20)).toFixed(1) + ' MB';
+function cardList(card, marks) {
+  show('cardlist', card.files.map(f => `${f.file.padEnd(19)} ${String(f.bytes).padStart(8)}  ${(marks[f.file] || '').padEnd(12)} ${describe(f)}`).join('\n'));
+}
+
+$('cardput').onclick = async () => {
+  const tell = text => { $('cardstatus').textContent = text; };
+  busy = true; controls(); $('cardprogress').hidden = false; $('cardprogress').value = 0;
+  try {
+    // The board: the handheld this page last dealt with, while the browser still shows it; otherwise chosen from the list.
+    let chosen = cardPort && (await granted()).includes(cardPort) ? cardPort : null;
+    if (!chosen) {
+      tell('Choose the handheld in the list. It is called "USB JTAG/serial debug unit".');
+      try { chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }] }); }
+      catch (problem) { if (problem?.name === 'NotFoundError') { tell('No board was chosen.'); return; } throw problem; }
+    }
+    // The chip's loader, if Connect left it on this port, lets go: what was read of the board no longer holds.
+    if (loader && port === chosen) {
+      await letGo(); board = null; $('confirm').value = ''; $('thiskind').checked = false;
+      show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first';
+      say('The port went to step 3. Connect again before writing.');
+    }
+    // What the folder serves now, asked afresh and checked: each file is fetched and compared before one is sent.
+    const base = new URL('packs/handheld/', location.href);
+    const answer = await fetch(new URL('plan.json', base), { cache: 'no-store' });
+    if (!answer.ok) throw Error('This folder has no handheld pack.');
+    const card = cardOf(F.validatePlan(await answer.json()));
+    if (!card) throw Error('This folder carries no card files.');
+    const where = `${card.pack} ${card.files.map(f => f.sha256.slice(0, 8)).join('')}`;
+    if (cardDoneOn?.port !== chosen || cardDoneOn?.where !== where) cardDone.clear();
+    cardDoneOn = { port: chosen, where };
+    let goneSince = 0;
+    const link = {
+      async open() {
+        // Only the port that was chosen: a port cannot say which board it is.
+        if (!(await granted()).includes(chosen)) { goneSince ||= Date.now(); throw Object.assign(Error('not shown'), { final: Date.now() - goneSince > 5000 }); }
+        goneSince = 0;
+        await chosen.open({ baudRate: 115200 });
+        // Without these two lines raised the board's program keeps its text to itself (the board package's doctor measured it).
+        try { await chosen.setSignals({ dataTerminalReady: true, requestToSend: true }); }
+        catch (problem) { try { await chosen.close(); } catch { /* already closed */ } throw problem; }
+        return chosen;
+      },
+      async close() { try { await chosen.close(); } catch { /* already closed */ } },
+    };
+    const marks = {};
+    cardRun = new CardStep({ link, card, say: tell,
+      get: async name => {
+        const piece = await fetch(new URL(`${card.folder}/${name}`, base), { cache: 'no-store' });
+        if (!piece.ok) throw Error(`${name} could not be fetched.`);
+        return new Uint8Array(await piece.arrayBuffer());
+      },
+      bar: (sent, total) => { $('cardprogress').value = total ? Math.round(100 * sent / total) : 0; },
+      mark: (file, state) => { marks[file] = state; cardList(card, marks); } });
+    controls();
+    const outcome = await cardRun.run(cardDone);
+    tell(outcome.text);
+    log(`card step: ${outcome.why}${outcome.how ? ' ' + outcome.how : ''}${outcome.word ? ' ' + outcome.word : ''}, ${outcome.onCard} of ${outcome.of} on the card, ${Math.round(outcome.seconds)} s`
+      + (outcome.ok ? `, ${outcome.unanswered} answers missed, ${outcome.refused} lines sent again` : ''));
+    if (outcome.ok) cardDone.clear();
+    // A board that never answered may not be the handheld: the next press asks which one.
+    cardPort = outcome.why === 'unreached' ? null : chosen;
+  } catch (problem) {
+    tell(`Stopped: ${problem.message}`);
+    log(String(problem?.stack || problem));
+  } finally { cardRun = null; busy = false; controls(); }
+};
+$('cardstop').onclick = () => cardRun?.stop();
 $('kind').onchange = choose;
 setInterval(lookAgain, 30000);
 window.addEventListener('focus', lookAgain);
@@ -292,6 +377,12 @@ window.addEventListener('focus', lookAgain);
     for (const kind of index.packs.filter(k => F.KINDS.includes(k)))
       $('kind').add(new Option(F.KIND_NAMES[kind], kind));
     bench = index.bench === true;
+    // The card pack the handheld's pack carries, if it carries one: then step 3 has something to put on a card.
+    const carried = index.card;
+    if (index.packs.includes('handheld') && carried && typeof carried.pack === 'string' && Number.isInteger(carried.files) && Number.isInteger(carried.bytes)) {
+      cardInFolder = carried;
+      $('cardnote').textContent = `In this folder: ${carried.pack.slice(0, 60)}, ${carried.files} files, ${megabytes(carried.bytes)}.`;
+    }
     // Such a folder may carry a list of its own boards; nothing else asks for one.
     if (bench) await fetch('bench_boards.json').then(got => got.ok ? got.json() : null).then(table => F.know(table)).catch(() => {});
   } catch { show('pack', 'No packs in this folder.'); }

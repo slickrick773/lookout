@@ -99,11 +99,16 @@ public:
         const int gap = (model_.secondaryVisible || model_.moreCount) && size.width > size.height ? 4 : c.gap;
         l.gap = gap;
         const int x = c.body.x, w = c.body.w;
-        const bool under = model_.buttonCount && size.height > size.width, beside = model_.buttonCount && !under;
+        // The buttons: along the foot on an upright page and on a large one, which has the height; else beside.
+        const bool under = model_.buttonCount && (size.height > size.width || (largePage(size) && size.height >= 400)), beside = model_.buttonCount && !under;
         const int bottom = under ? c.footer.y - gap / 2 : size.height - gap;
-        if (under) for (std::size_t i = 0; i < model_.buttonCount; ++i) l.button[i] = buttonBounds(c.footer, model_.buttons.data(), model_.buttonCount, i, c.gap);
+        // On a large page they share the foot's whole width, as three do on an upright handheld.
+        if (under) for (std::size_t i = 0; i < model_.buttonCount; ++i)
+            l.button[i] = largePage(size) ? cell(c.footer, static_cast<int>(i), static_cast<int>(model_.buttonCount), 1, c.gap)
+                                          : buttonBounds(c.footer, model_.buttons.data(), model_.buttonCount, i, c.gap);
         int y = c.body.y + (model_.inset > 0 ? model_.inset : 0);
         const int line = 7 * textScale;                               // One line of body text.
+        const int tiny = 7 * captionScale(textScale);                 // One line of a caption.
         const int large = 7 * (textScale + 1);                        // The state, one size up.
         const int air = gap < c.gap ? 4 : 0;                          // On the tight page the two lines sat against the band's edges.
         const int bandH = large + line + 3 * gap + air;               // A large line, a small one, room around them.
@@ -134,11 +139,11 @@ public:
             l.secondaryNote = {x + gap, y + height - gap - line, cw - 2 * gap, line};
             y += height + gap;
         }
-        const int caption = 7 + gap / 2;                              // A caption is one line of the smallest text.
+        const int caption = tiny + gap / 2;                           // A caption is one line of the smallest text.
         int tilesW = w;
         const auto tiles = [&] {
             if (model_.tilesCaption[0]) { l.tilesCaption = {x, y, tilesW, caption}; y += caption; }
-            const int tileH = 7 + line + gap + gap / 2;               // A small label over a word in the page's text.
+            const int tileH = tiny + line + gap + gap / 2;            // A small label over a word in the page's text.
             const Rect strip{x, y, tilesW, tileH};
             for (std::size_t i = 0; i < model_.tileCount; ++i)
                 l.tile[i] = cell(strip, static_cast<int>(i), static_cast<int>(model_.tileCount), 1, gap);
@@ -147,7 +152,7 @@ public:
         if (model_.tileCount && !model_.moreCount) tiles();
         if (model_.countCount && model_.countsCaption[0]) { l.countsCaption = {x, y, cw, caption}; y += caption; }
         if (model_.countCount) {
-            int countH = 7 + 7 * (textScale + 1) + 3 * gap;           // A small label over a large figure.
+            int countH = tiny + 7 * (textScale + 1) + 3 * gap;        // A small label over a large figure.
             if (model_.moreCount) {                                   // Two rows on a full, wide screen give up room around the words, not the words.
                 const int over = y + 2 * countH + gap + (model_.moreCaption[0] ? caption : 0) - size.height + 1;
                 if (over > 0) countH -= std::min((over + 1) / 2, 2 * gap);
@@ -162,7 +167,7 @@ public:
                 for (std::size_t i = 0; i < model_.moreCount; ++i)
                     l.more[i] = cell(second, static_cast<int>(i), static_cast<int>(model_.moreCount), 1, gap);
                 y += countH + gap;
-                const int need = (model_.tilesCaption[0] ? caption : 0) + 7 + line + gap + gap / 2;
+                const int need = (model_.tilesCaption[0] ? caption : 0) + tiny + line + gap + gap / 2;
                 const int most = under ? bottom : size.height - gap / 2;
                 if (beside) {                                         // Under the buttons when there is room, else next to them.
                     const int last = static_cast<int>(model_.buttonCount) - 1, spaces = last + 1;
@@ -211,19 +216,19 @@ public:
             p.label(l.secondaryName, model_.secondary.name, color(t, model_.secondary.role), Align::Left, t.textScale);
             p.label(l.secondaryNote, model_.secondary.note, t.text, Align::Left, t.textScale);
         }
-        const int pad = l.gap;
-        if (l.tilesCaption.h) p.label(l.tilesCaption, model_.tilesCaption, t.muted, Align::Left, 1);
+        const int pad = l.gap, small = captionScale(t.textScale), tiny = 7 * small;
+        if (l.tilesCaption.h) p.label(l.tilesCaption, model_.tilesCaption, t.muted, Align::Left, small);
         for (std::size_t i = 0; i < model_.tileCount; ++i) {
             const Rect r = l.tile[i];
             if (!r.h) continue;
             const OverviewTile& tile = model_.tiles[i];
             p.fill(r, t.panel);
             p.outline(r, t.border);
-            p.label({r.x + pad / 2, r.y + pad / 4, r.w - pad, 7 + pad / 2}, tile.label, t.muted, Align::Left, 1);
-            p.label({r.x + pad / 2, r.y + 7 + pad / 2, r.w - pad, r.h - 7 - pad / 2 - pad / 4}, tile.value, color(t, tile.role), Align::Left, t.textScale);
+            p.label({r.x + pad / 2, r.y + pad / 4, r.w - pad, tiny + pad / 2}, tile.label, t.muted, Align::Left, small);
+            p.label({r.x + pad / 2, r.y + tiny + pad / 2, r.w - pad, r.h - tiny - pad / 2 - pad / 4}, tile.value, color(t, tile.role), Align::Left, t.textScale);
         }
-        if (l.countsCaption.h) p.label(l.countsCaption, model_.countsCaption, t.muted, Align::Left, 1);
-        if (l.moreCaption.h) p.label(l.moreCaption, model_.moreCaption, color(t, model_.moreRole), Align::Left, 1);
+        if (l.countsCaption.h) p.label(l.countsCaption, model_.countsCaption, t.muted, Align::Left, small);
+        if (l.moreCaption.h) p.label(l.moreCaption, model_.moreCaption, color(t, model_.moreRole), Align::Left, small);
         for (std::size_t k = 0; k < model_.countCount + model_.moreCount; ++k) {
             const bool under = k >= model_.countCount;
             const std::size_t i = under ? k - model_.countCount : k;
@@ -231,8 +236,8 @@ public:
             const OverviewCount& count = under ? model_.more[i] : model_.counts[i];
             p.fill(r, t.panel);
             p.outline(r, t.border);
-            p.label({r.x + pad, r.y + pad / 2, r.w - 2 * pad, 7 + pad}, count.label, t.muted, Align::Left, 1);
-            p.label({r.x + pad, r.y + 7 + pad, r.w - 2 * pad, r.h - 7 - pad - pad / 2}, count.figure,
+            p.label({r.x + pad, r.y + pad / 2, r.w - 2 * pad, tiny + pad}, count.label, t.muted, Align::Left, small);
+            p.label({r.x + pad, r.y + tiny + pad, r.w - 2 * pad, r.h - tiny - pad - pad / 2}, count.figure,
                     count.role == Role::Count ? t.bright : color(t, count.role), Align::Left, t.textScale + 1);
         }
         for (std::size_t i = 0; i < model_.buttonCount; ++i)

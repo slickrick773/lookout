@@ -56,7 +56,7 @@ int main() {
             // Every switch, one at a time, holding each byte that is not a switch: it comes back as a new
             // board has it, and nothing that sends or records is switched on by damage.
             #define LOOKOUT_SWITCHES(X) X(portrait) X(sound) X(cameras) X(trackers) X(droneId) X(vehicles) X(keyClick) \
-                X(listenOnly) X(autoRec) X(bridge) X(nodes) X(captureWithRec) X(toys) X(gear)
+                X(listenOnly) X(autoRec) X(bridge) X(nodes) X(captureWithRec) X(toys) X(gear) X(sharePosition) X(takeAll)
             for(const int damage:{2,3,0x55,0x80,0xff}) {
                 #define X(name) { storage::Saved hurt{storage::layout,{}}; \
                     std::memset(static_cast<void*>(&hurt.values.name),damage,1); \
@@ -72,7 +72,7 @@ int main() {
                 LOOKOUT_SWITCHES(X)
                 #undef X
                 storage::Values got; assert(storage::decode(&hurt,sizeof hurt,got));
-                assert(got.listenOnly && !got.bridge && !got.nodes && !got.autoRec && !got.captureWithRec);
+                assert(got.listenOnly && !got.bridge && !got.nodes && !got.autoRec && !got.captureWithRec && !got.sharePosition && !got.takeAll);
             }
             #undef LOOKOUT_SWITCHES
             lookout::SettingsApp::Values same=fresh;assert(!lookout::SettingsApp::repair(same));
@@ -129,6 +129,17 @@ int main() {
             record.layout=11;record.values.crewMore=1;       // Layout 11 ended before the second byte of crew's themes.
             assert(storage::decode(&record,storage::layout11Size,decoded) && decoded.zone==6 && decoded.crewMore==0 && !storage::decode(&record,sizeof record,decoded));
             record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.zone==6 && decoded.crewMore==1);record.values.crew=record.values.zone=record.values.crewMore=0;
+            // Layout 13, saved before SHARE POSITION: read as it was, and this board says nothing of where it is.
+            record.layout=13;record.values.scanLongStay=true;record.values.sharePosition=true;
+            assert(storage::decode(&record,storage::layout13Size,decoded) && decoded.scanLongStay && !decoded.sharePosition && !storage::decode(&record,sizeof record,decoded));
+            record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.sharePosition);
+            record.values.scanLongStay=record.values.sharePosition=false;
+            // Layout 14, saved before NODES had TAKE ALL: read as it was, and this board takes no node from another.
+            const bool nodesWas=record.values.nodes;
+            record.layout=14;record.values.nodes=true;record.values.takeAll=true;
+            assert(storage::decode(&record,storage::layout14Size,decoded) && decoded.nodes && !decoded.takeAll && !storage::decode(&record,sizeof record,decoded));
+            record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.nodes && decoded.takeAll);
+            record.values.nodes=nodesWas;record.values.takeAll=false;
         }
         // A first start: BALANCE, scans that only listen, and no capture beside a recording.
         assert(lookout::SettingsApp::Values{}.wifiDwell==lookout::wifidwell::Balance && !lookout::SettingsApp::Values{}.captureWithRec && lookout::SettingsApp::Values{}.listenOnly);
@@ -187,6 +198,9 @@ int main() {
                 if(choice==d::Custom)assert(!std::strcmp(app.listModel().items[1].hint,"ABOUT 22 CH, 6.5 S"));   // CUSTOM says what it costs.
                 else assert(!std::strcmp(app.listModel().items[1].hint,d::hints[choice]));
                 v.nodes=true;app.load(v);assert(!std::strcmp(app.listModel().items[1].hint,"NODES DO THE SCANNING"));
+                // And on NODES + PHONE the row says the plan is the nodes' as well (src/node_scan_plan.h); with the nodes off, what the plan is.
+                app.open(A::Nodes);assert(!std::strcmp(app.listModel().items[4].label,"SCAN PLAN") && !std::strcmp(app.listModel().items[4].hint,d::nodesHint));
+                v.nodes=false;app.load(v);app.open(A::Nodes);assert(!std::strcmp(app.listModel().items[4].hint,d::hints[choice]));
             }
         }
         std::puts("settings: no text below the page's size, long values wrap, nothing cut off");
@@ -435,6 +449,12 @@ int main() {
         app.perform(A::actionFor(0));settle();assert(app.autoRec());
         assert(!std::strcmp(app.listModel().items[1].label,"REC CAPTURE") && !app.captureWithRec());
         app.perform(A::actionFor(1));settle();assert(app.captureWithRec() && app.listModel().items[1].on);
+        // NODES + PHONE. SHARE POSITION is off until tapped, and says what it is.
+        app.perform(A::Navigate);app.perform(A::PageBase+A::Nodes);
+        assert(!std::strcmp(app.listModel().items[2].label,"SHARE POSITION") && !app.sharePosition() && !app.listModel().items[2].on);
+        {Labels l;app.paint(l,size,app.theme());assert((l.has("SHARE POSITION") || (l.has("SHARE") && l.has("POSITION"))) && l.has("+ SCANS, UNENCRYPTED") && l.cut==0);}   // Upright, its name takes two lines.
+        app.perform(A::actionFor(2));settle();assert(app.sharePosition() && app.listModel().items[2].on);
+        app.perform(A::actionFor(2));settle();assert(!app.sharePosition());
         // SCANNING. Both scans only listen until asked. SCAN PLAN: BALANCE first; each tap the next choice, round again; every value fits.
         app.perform(A::Navigate);app.perform(A::PageBase+A::Scanning);
         assert(app.listenOnly());app.perform(A::actionFor(0));settle();assert(!app.listenOnly() && !app.listModel().items[0].on);
@@ -472,10 +492,32 @@ int main() {
         }
         for(int tap=0;tap<3;++tap){app.perform(A::actionFor(1));settle();}        // On from BALANCE: CUSTOM, LINGER, EVEN.
         assert(app.wifiDwell()==lookout::wifidwell::Even);
-        // NODES + PHONE: two pages of the host's.
+        // NODES + PHONE: two pages of the host's, one switch, and SCANNING's two again: the same settings in both places.
         app.perform(A::Navigate);app.perform(A::PageBase+A::Nodes);
-        assert(app.listModel().count==2 && app.listModel().items[0].action==A::OpenConnections && app.listModel().items[1].action==A::OpenNodeUpdate);
+        assert(app.listModel().count==6 && app.listModel().items[0].action==A::OpenConnections && app.listModel().items[1].action==A::OpenNodeUpdate);
+        assert(!std::strcmp(app.listModel().items[2].label,"SHARE POSITION") && !app.listModel().items[2].on);
+        assert(!std::strcmp(app.listModel().items[3].label,"PASSIVE SCAN") && !std::strcmp(app.listModel().items[4].label,"SCAN PLAN") && !std::strcmp(app.listModel().items[4].value,"EVEN"));
+        {const bool passive=app.listenOnly();app.perform(A::actionFor(3));settle();assert(app.listenOnly()==!passive);app.perform(A::actionFor(3));settle();assert(app.listenOnly()==passive);
+         app.perform(A::actionFor(4));settle();assert(app.wifiDwell()==lookout::wifidwell::Balance);
+         for(int tap=0;tap<3;++tap){app.perform(A::actionFor(4));settle();}assert(app.wifiDwell()==lookout::wifidwell::Even);}
         app.setBridge(true);assert(!std::strcmp(app.topModel().rows[6].value,"PHONE"));app.setNodes(true);assert(app.bridge() && app.nodes() && !std::strcmp(app.topModel().rows[6].value,"BOTH"));
+        {   // TAKE ALL: this board's standing is off, on or take all. Taking all switches NODES on; NODES off takes nothing, and on again is only on.
+            assert(app.standing()==1 && !app.takeAll());
+            app.setTakeAll(true);assert(app.nodes() && app.takeAll() && app.standing()==2);
+            app.setTakeAll(false);assert(app.nodes() && !app.takeAll() && app.standing()==1);
+            app.setTakeAll(true);app.setNodes(false);assert(!app.takeAll() && app.standing()==0 && !app.values().takeAll);
+            app.setTakeAll(true);assert(app.nodes() && app.standing()==2);
+            app.setNodes(false);app.setNodes(true);assert(app.standing()==1 && !app.takeAll());
+            {   // A saved record with TAKE ALL and no NODES (a save can write one): put right as it is read, so NODES on alone is on.
+                auto odd=app.values();odd.nodes=false;odd.takeAll=true;app.load(odd);
+                assert(!app.values().takeAll && app.standing()==0);
+                app.setNodes(true);assert(app.standing()==1 && !app.takeAll());
+            }
+            // The same switch on this page: its sixth row.
+            assert(app.listModel().count==6 && !std::strcmp(app.listModel().items[5].label,"TAKE ALL") && !app.listModel().items[5].on);
+            app.perform(A::actionFor(5));settle();assert(app.takeAll() && app.listModel().items[5].on);
+            app.perform(A::actionFor(5));settle();assert(!app.takeAll() && app.nodes());
+        }
         // The list says what was chosen.
         app.perform(A::Navigate);
         assert(!std::strcmp(app.topModel().rows[1].value,"100%") && !std::strcmp(app.topModel().rows[3].value,"ACTIVE") && !std::strcmp(app.topModel().rows[4].value,"AUTO"));
@@ -489,6 +531,11 @@ int main() {
             assert(l.cut==0 && l.has("WIFI") && l.has(shown) && about.listModel().count==6);
             assert(!std::strcmp(about.listModel().items[4].value,"NOT SENT"));about.setBridge(true);assert(!std::strcmp(about.listModel().items[4].value,"Lookout-1D1E1F"));
             about.perform(A::actionFor(2));assert(!about.asking());about.perform(A::actionFor(5));assert(about.asking());
+            // A board that sends nothing on Bluetooth: its Wi-Fi address and maker only, and RESTORE under them.
+            Input third;A plain(third,size);plain.perform(A::PageBase+A::About);plain.setBridge(true);
+            plain.deviceAddress(own,nullptr);Labels p;plain.paint(p,size,plain.theme());
+            assert(p.has("WIFI") && p.has(shown) && !p.has("BLE") && !p.has("BLE NAME") && plain.listModel().count==4);
+            plain.perform(A::actionFor(2));assert(!plain.asking());plain.perform(A::actionFor(3));assert(plain.asking());
         }
         app.perform(A::PageBase+A::About);settle();
         // Nothing made up is on it, and the version is what the product says it is.

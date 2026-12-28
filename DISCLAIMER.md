@@ -22,12 +22,25 @@ hobby project, not a safety device.
 
 ## What it sends
 
-From the factory it only listens. It transmits when you turn PASSIVE SCAN off, turn on nodes or the phone
-bridge, connect a Chameleon Ultra, or tap SEND to upload. A powered node calls for a handheld.
-It asks for scan responses only on the handheld's instruction. It returns to passive scanning after
+**A handheld** only listens from the factory. It transmits when you turn PASSIVE SCAN off, turn on NODES, SHARE POSITION or the
+phone bridge, connect a Chameleon Ultra, or tap SEND to upload.
+
+- **SHARE POSITION** says where the handheld is, and hands a 4.3" board the networks and devices it hears, for as long as it is on. It is
+  not encrypted: anyone near with the right radio can read it.
+
+**The 4.3" board** transmits from its first start, because NODES starts on there: it answers nodes and handhelds near it. It also
+says each alert out loud by radio for the handhelds beside it, up to 24 times, with the address and name of what it found. That
+is not encrypted either, and has no switch in this version.
+
+**A powered node** calls for a handheld or a 4.3" board.
+It asks for scan responses only on that board's instruction. It returns to passive scanning after
 15 unanswered visits. On build 16 that took about 45 seconds once with the link switched off.
 Powering off the handheld was desk-checked only. If its saved settings cannot be read at power-on it starts as from
 the factory and writes nothing over them until they read again; most settings you touch meanwhile are kept as you set them. It has no jamming, no password guessing and no fake networks.
+
+**Lookout boards do not check who is talking.** There is no pairing and no password between them. With NODES on, another board near
+you, or somebody pretending to be one, can start or stop your handheld's recording. With SHARE POSITION on as well, another 4.3" board can take
+your handheld as its node. Near other people's Lookout boards, look at REC now and then, or turn both off.
 
 ## What it keeps
 

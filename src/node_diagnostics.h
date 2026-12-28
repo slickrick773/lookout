@@ -29,6 +29,13 @@ struct NodeDiagnostics {
     uint32_t dropped=0;                     // Networks it let go because that queue was full.
     uint32_t delivered=0,retries=0;         // Frames this handheld acknowledged; sends asked again.
     uint32_t notDelivered=0;                // Frames given up on.
+    // How warm its chip is, in whole degrees Celsius by the chip's own sensor, if its firmware says (the
+    // link's Chip frame: node build 21 on). A node that has not said shows that it has not.
+    bool chipSaid=false;int8_t chipCelsius=0;
+    // A handheld heard saying where it is, on a board that manages (manager_page.h): it is on its own plan
+    // and says none of the above, only this. The NODES page gives it a row of its own kind.
+    bool handheld=false,handFix=false,handRecording=false;uint8_t handSatellites=0,handNodes=0;
+    uint32_t handNetworks=0,handBluetooth=0;uint16_t handAlerts=0;
 
     enum class Plan : uint8_t {Unknown,Applied,Pending};
     enum class Level : uint8_t {Good,Watch,Bad,Unknown};
@@ -77,6 +84,13 @@ struct NodeDiagnostics {
         if(detailed)count(value,room,"RETRY",retries);
         else std::snprintf(value,room,"UNKNOWN");
     }
+    // How warm the chip is. In the table the figure alone, under a heading that gives the unit, and a dash for
+    // a node that has not said; on the node's own page with the unit, or UNKNOWN.
+    // Shown in Fahrenheit, by the owner's word (2026-12-24). A node says whole degrees Celsius over the link,
+    // which is not changed: the figure is turned here, to the nearest whole degree.
+    static constexpr int fahrenheit(int celsius) {return (celsius*9+(celsius<0?-2:2))/5+32;}
+    void chipCell(char* out,std::size_t room) const {if(chipSaid)std::snprintf(out,room,"%d",fahrenheit(chipCelsius));else std::snprintf(out,room,"-");}
+    void chipFact(char* out,std::size_t room) const {if(chipSaid)std::snprintf(out,room,"%d F",fahrenheit(chipCelsius));else std::snprintf(out,room,"UNKNOWN");}
     // A word and a count in few characters: whole up to 999, then thousands, then millions.
     static void count(char* out,std::size_t room,const char* word,uint32_t n) {
         if(n<1000)std::snprintf(out,room,"%s %lu",word,static_cast<unsigned long>(n));

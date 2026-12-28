@@ -19,13 +19,31 @@ public:
         const char* trouble=nullptr;                    // Said across the plots in place of a picture.
         const char* note="";                            // Said over the hills once there is a sweep.
         std::array<uint16_t,6> heat=heatChoices[0];     // The theme's set.
+        bool lowOnly=false;                             // A radio with 2.4 GHz alone: the other band's button is shown and cannot be pressed.
     };
     SpectrumPage(const spectrum::Sweep& sweep,const State& state,SpectrumTerrain& terrain):sweep_(sweep),state_(state),terrain_(terrain) {}
 
     struct Layout {skateboard::Rect header,back,buttons,hills,axis,past,busy,reading;};
+    // A page wider than a handheld's long side is laid out for a large board lying on its side (large()).
+    static constexpr int handheldWide=480;
+    static bool large(skateboard::Size size) {return size.width>handheldWide;}
     static Layout layout(skateboard::Size size) {
         Layout l;const int head=skateboard::chrome(size).header.h,tall=size.height>size.width,w=size.width;
         l.header={0,0,w,head};l.back={0,0,52,head};
+        if(large(size)) {
+            // The hills wide across the top and the flat sweeps under them, about seven parts to three; the reading and
+            // the channels in one strip at the foot. Under the header a band is left for the words said over the
+            // hills: a notice is laid there (the kit's bannerBounds), and then covers nothing of the plots.
+            const int top=head+head*2/3;
+            l.back={0,0,70,head};l.buttons={w-476,4,470,head-9};
+            l.reading={8,size.height-58,w*56/100-12,54};
+            l.busy={w*56/100+4,size.height-56,w*44/100-12,50};
+            const int bottom=l.reading.y-4,pastH=std::clamp((bottom-top-28)*3/10,1,static_cast<int>(spectrum::Sweep::rows));
+            l.past={0,bottom-pastH,w,pastH};
+            l.axis={0,l.past.y-28,w,28};
+            l.hills={0,top,w,std::min(l.axis.y-top,SpectrumTerrain::mostHigh)};
+            return l;
+        }
         l.buttons=tall?skateboard::Rect{8,head+7,w-16,skateboard::buttonHeight}:skateboard::Rect{170,4,w-176,head-9};
         const int top=tall?head+48:head+2;
         l.reading=tall?skateboard::Rect{8,size.height-56,w-16,52}:skateboard::Rect{8,size.height-44,w*56/100-12,42};
@@ -77,38 +95,54 @@ public:
     }
     // What changes from sweep to sweep: not the header and buttons.
     static skateboard::Rect moving(skateboard::Size size) {
-        const Layout l=layout(size);return {0,l.hills.y,size.width,size.height-l.hills.y};
+        const Layout l=layout(size);const int from=large(size)?l.header.h:l.hills.y;
+        return {0,from,size.width,size.height-from};
     }
 
     void paint(skateboard::Painter& p,skateboard::Size size,const skateboard::Theme& t) const override {
         using namespace skateboard;
         const Layout l=layout(size);
-        p.fill({0,0,size.width,size.height},t.background);
-        p.fill(l.header,t.panel);p.fill({0,l.header.h-1,size.width,1},t.border);
-        paintBack(p,l.back,t);
-        p.label({l.back.w+10,0,size.height>size.width?150:106,l.header.h-1},"SPECTRUM",t.accentHigh,Align::Left,t.textScale);
-        if(size.height>size.width) {
-            const uint16_t lamp=state_.paused?t.warning:t.success;
-            p.label({size.width-84,0,74,l.header.h-1},state_.paused?"HELD":"LIVE",lamp,Align::Right,t.textScale);
-        }
-        for(int i=0;i<4;++i)button(l,i).paint(p,t);
-        if(state_.trouble) {
-            const Rect box{8,l.hills.y+8,size.width-16,l.past.y+l.past.h-l.hills.y-8};
-            p.panel(box,t);p.text({box.x+6,box.y,box.w-12,box.h},state_.trouble,t.warning,t.textScale);
-            return;
-        }
+        if(frame(p,l,size,t,state_,sweep_.bandIndex()))return;
         terrain_.paint(p,l.hills.x,l.hills.y);
         if(!sweep_.sweeps())p.text(l.hills,"LISTENING",t.muted,t.textScale+1);
-        else if(state_.note[0])p.label({10,l.hills.y,size.width-20,18},state_.note,t.muted,Align::Left,t.textScale);
+        else if(state_.note[0])p.label(large(size)?Rect{10,l.header.h,size.width-20,l.hills.y-l.header.h}:Rect{10,l.hills.y,size.width-20,18},state_.note,t.muted,Align::Left,t.textScale);
         paintAxis(p,l,t);paintPast(p,l);paintMark(p,l,t);paintBusy(p,l,t);paintReading(p,l,t);
     }
     skateboard::HitList hits(skateboard::Size size) const override {
         skateboard::HitList hits;const Layout l=layout(size);
         hits.add(l.back,Leave);
-        for(int i=0;i<4;++i)button(l,i).addHit(hits);
+        for(int i=0;i<4;++i)button(l,i,state_,sweep_.bandIndex()).addHit(hits);
+        return hits;
+    }
+    // The page with no sweeps to draw it from, for a board that has the page's room only while the page is open
+    // (spectrum_app.h): the same header and buttons, and across the plots the trouble, or that it listens, as
+    // the page says before its first sweep. Only the way back takes a press.
+    static void paintBare(skateboard::Painter& p,skateboard::Size size,const skateboard::Theme& t,const State& state,uint8_t band) {
+        const Layout l=layout(size);
+        if(!frame(p,l,size,t,state,band))p.text(l.hills,"LISTENING",t.muted,t.textScale+1);
+    }
+    static skateboard::HitList bareHits(skateboard::Size size) {
+        skateboard::HitList hits;hits.add(layout(size).back,Leave);
         return hits;
     }
 private:
+    // The header, the buttons, and the trouble across the plots where there is one. True: that was the page.
+    static bool frame(skateboard::Painter& p,const Layout& l,skateboard::Size size,const skateboard::Theme& t,const State& state,uint8_t band) {
+        using namespace skateboard;
+        p.fill({0,0,size.width,size.height},t.background);
+        p.fill(l.header,t.panel);p.fill({0,l.header.h-1,size.width,1},t.border);
+        paintBack(p,l.back,t);
+        p.label({l.back.w+10,0,size.height>size.width || large(size)?150:106,l.header.h-1},"SPECTRUM",t.accentHigh,Align::Left,t.textScale);
+        if(size.height>size.width || large(size)) {
+            const uint16_t lamp=state.paused?t.warning:t.success;
+            p.label({(large(size)?l.buttons.x:size.width)-84,0,74,l.header.h-1},state.paused?"HELD":"LIVE",lamp,Align::Right,t.textScale);
+        }
+        for(int i=0;i<4;++i)button(l,i,state,band).paint(p,t);
+        if(!state.trouble)return false;
+        const Rect box{8,l.hills.y+8,size.width-16,l.past.y+l.past.h-l.hills.y-8};
+        p.panel(box,t);p.text({box.x+6,box.y,box.w-12,box.h},state.trouble,t.warning,t.textScale);
+        return true;
+    }
     struct Group {const char* label;uint16_t from,to;};
     const Group& group(int i) const {
         static constexpr Group low[]={{"1",2403,2421},{"6",2428,2446},{"11",2453,2471}};
@@ -126,13 +160,14 @@ private:
         }
         return rows?static_cast<int>(hit*100/rows):0;
     }
-    skateboard::Control button(const Layout& l,int i) const {
+    static skateboard::Control button(const Layout& l,int i,const State& state,uint8_t band) {
         static constexpr skateboard::Action does[]={Low,High,Hold,Forget};
-        const char* says[]={spectrum::bands[0].label,spectrum::bands[1].label,state_.paused?"GO":"HOLD","CLEAR"};
+        const char* says[]={spectrum::bands[0].label,spectrum::bands[1].label,state.paused?"GO":"HOLD","CLEAR"};
         // Widths by the length of the words, so that none is drawn smaller than the others.
         static constexpr int from[]={0,32,56,76,100};
         const int x=l.buttons.x+l.buttons.w*from[i]/100,to=l.buttons.x+l.buttons.w*from[i+1]/100-(i<3?4:0);
-        return {{x,l.buttons.y,to-x,l.buttons.h},says[i],does[i],skateboard::Availability::Available,(i<2 && sweep_.bandIndex()==i) || (i==2 && state_.paused)};
+        const auto can=i==1 && state.lowOnly?skateboard::Availability::Unavailable:skateboard::Availability::Available;
+        return {{x,l.buttons.y,to-x,l.buttons.h},says[i],does[i],can,(i<2 && band==i) || (i==2 && state.paused)};
     }
     static void paintBack(skateboard::Painter& p,skateboard::Rect r,const skateboard::Theme& t) {
         p.fill({r.x,r.y,r.w,r.h-1},t.background);p.fill({r.x+r.w-1,r.y,1,r.h},t.border);
@@ -159,17 +194,17 @@ private:
     void paintPast(skateboard::Painter& p,const Layout& l) const {
         using namespace skateboard;
         const Rect show=p.kept(l.past);if(show.h<=0)return;
-        const int cells=static_cast<int>(sweep_.band().cells());std::array<uint16_t,SpectrumTerrain::mostWide> line;
+        const int cells=static_cast<int>(sweep_.band().cells()),wide=std::min(l.past.w,SpectrumTerrain::mostWide);std::array<uint16_t,SpectrumTerrain::mostWide> line;
         for(int y=show.y;y<show.y+show.h;++y) {
             const std::size_t row=static_cast<std::size_t>(y-l.past.y);
             if(row>=sweep_.rowsFilled())break;
-            for(int x=0;x<l.past.w;++x) {
+            for(int x=0;x<wide;++x) {
                 const int at=std::clamp(x*cells*16/l.past.w-8,0,(cells-1)*16),c=at/16,part=at&15;
                 const int a=sweep_.past(row,static_cast<std::size_t>(c)),b=sweep_.past(row,static_cast<std::size_t>(std::min(c+1,cells-1)));
                 const int db=((a==spectrum::Sweep::unheard?0:a)*(16-part)+(b==spectrum::Sweep::unheard?0:b)*part)/16;
                 line[static_cast<std::size_t>(x)]=ramp_[(db-3)*64/46];
             }
-            p.pixels(0,y,line.data(),l.past.w);
+            p.pixels(0,y,line.data(),wide);
         }
     }
     // A line up from the place read out, and a ring where the live sweep crosses it.
@@ -187,9 +222,10 @@ private:
         for(int i=0;i<n;++i) {
             const Rect r=cell(l.busy,i,n,1,6);const int of=busy(i);
             char word[16];std::snprintf(word,sizeof word,n>3?"%s":"CH %s",group(i).label);
-            p.label({r.x,r.y,r.w,r.h-10},word,t.text,Align::Left,t.textScale);
+            const int bar=r.h>=44?12:7;                 // Taller where the page is large.
+            p.label({r.x,r.y,r.w,r.h-bar-3},word,t.text,Align::Left,t.textScale);
             const int bars=r.w/6;
-            for(int b=0;b<bars;++b)p.fill({r.x+b*6,r.y+r.h-8,4,7},b*100<of*bars?ramp_[18+b*40/bars]:blend(t.background,t.border,90));
+            for(int b=0;b<bars;++b)p.fill({r.x+b*6,r.y+r.h-bar-1,4,bar},b*100<of*bars?ramp_[18+b*40/bars]:blend(t.background,t.border,90));
         }
     }
     // A Wi-Fi network is 20 MHz of nearly one loudness, and its loudest place may be anywhere in that: a network
@@ -207,11 +243,11 @@ private:
         if(channel)std::snprintf(what,sizeof what,"%s CH %u",state_.chosen<0?"LOUDEST":"PICKED",channel);
         else std::snprintf(what,sizeof what,state_.chosen<0?"LOUDEST":"PICKED");
         if(now==spectrum::Sweep::unheard)std::snprintf(level,sizeof level,"--");else std::snprintf(level,sizeof level,"+%u",unsigned(now));
-        const int left=r.w*60/100;
+        const int left=r.w*60/100,unit=t.textScale>=3?40:26;   // Room for "dB" at the page's own size.
         p.label({r.x,r.y,left,r.h/2},where,t.bright,Align::Left,t.textScale);
         p.label({r.x,r.y+r.h/2,left,r.h/2},what,t.accentHigh,Align::Left,t.textScale);
-        p.label({r.x+left,r.y,r.w-left-28,r.h},level,t.bright,Align::Right,t.textScale+2);
-        p.label({r.x+r.w-26,r.y+r.h/2-2,26,r.h/2},"dB",t.muted,Align::Right,t.textScale);
+        p.label({r.x+left,r.y,r.w-left-unit-2,r.h},level,t.bright,Align::Right,t.textScale+2);
+        p.label({r.x+r.w-unit,r.y+r.h/2-2,unit,r.h/2},"dB",t.muted,Align::Right,t.textScale);
     }
     const spectrum::Sweep& sweep_;
     const State& state_;

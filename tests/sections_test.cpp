@@ -2,6 +2,7 @@
 #include "alerts_app.h"
 #include "status_app.h"
 #include "files_app.h"
+#include "manager_upload.h"
 #include "skateboard/navbar.h"
 #include <cassert>
 #include <cstdio>
@@ -464,10 +465,13 @@ int main() {
                     b.act(F::No);assert(app.page()==F::Pick && app.wantsUpload()==sends && !app.uploadDriveCount());
                     b.act(F::Primary);b.act(F::Yes);
                     assert(app.page()==F::Upload && app.wantsUpload()==sends+1 && !app.uploadFile()[0] && app.uploadDriveCount()==2 && app.uploadDrives()[0]==12 && app.uploadDrives()[1]==3);
+                    // The 4.3" board's run is told the same: the drives by the numbers their recordings go by.
+                    {const auto a=lookout::manager::sending::Asked::of(app);assert(a.tickedCount==2 && a.ticked[0]==1012 && a.ticked[1]==1003 && !a.onlyFile && a.named());}
                     // One ticked is that one recording. SEND ALL after it names none.
                     F::Uploads idle;idle.state=F::Uploads::Idle;app.uploads(idle);
                     app.openRecordings();app.list(several,4,4,0,true);b.act(F::Primary);b.tap(b.row(1));b.act(F::Primary);assert(b.drawn().has("SEND 1 DRIVE?"));b.act(F::Yes);
                     assert(!std::strcmp(app.uploadFile(),"lookout_wardrive_1012.csv") && !app.uploadDriveCount());
+                    {const auto a=lookout::manager::sending::Asked::of(app);assert(a.onlyFile==1012+1 && !a.tickedCount);}
                     app.uploads(idle);app.openRecordings();
                 }
                 // A folder that is not a drive opens as before.
@@ -494,6 +498,54 @@ int main() {
             app.list(&legacy,1,1,0,true);b.tap(b.row(0));
             assert(!app.listing().folder[0] && app.listing().accepts(files[1]));
             b.act(F::Navigate);assert(!std::strcmp(app.listing().folder,folders::drives));
+        }
+        // ---- FILES > UPLOAD on a board that stays up while it sends (the 4.3" board, src/manager_upload.h)
+        {
+            using F=FilesApp;using Asked=lookout::manager::sending::Asked;
+            Bench b(size);F app(b.input,size);Runtime runtime(app,size,b.strip,480*8);b.use(app,runtime);
+            const F::Entry files[]={{"lookout_wardrive_002.csv",41280,false,1704067200}};
+            app.list(files,1,1,99,true);
+            F::Uploads u;u.state=F::Uploads::Idle;u.network=true;u.stays=true;
+            u.service[0]={true,true,3,1,0,false};u.service[1]={true,true,2,2,1,false};u.service[2]={true,true,1,0,0,false};
+            app.uploads(u);
+            // One recording: the question says what this board gives up, not what a handheld does.
+            b.tap(b.row(0));b.act(F::ButtonB);
+            {const auto page=b.drawn();assert(app.page()==F::SendOne && page.has("NODE LINK PAUSES.") && !page.has("RESTARTS. SCANS PAUSE.") && !page.cut);}
+            b.tap(b.answer(0));assert(app.page()==F::Upload && app.wantsUpload()==1);
+            // What was asked, as the board's run is told it: the handheld's own reading of the page.
+            {const Asked a=Asked::of(app);assert(a.onlyFile==2+1 && !a.onlyFileBytes && !a.tickedCount && a.named());}
+            // While the run is on nothing on the page leads away: its other pages would show a board with no nodes. CANCEL is still the page's.
+            u.state=F::Uploads::Sending;u.job=1;u.jobs=1;u.to=1;app.uploads(u);
+            b.tap(b.tab(0));assert(app.page()==F::Upload);b.tap(b.tab(1));assert(app.page()==F::Upload);b.act(F::Navigate);assert(app.page()==F::Upload);
+            assert(b.drawn().has("CANCEL"));b.act(F::Primary);assert(app.wantsCancel()==1 && app.page()==F::Upload);
+            u.state=F::Uploads::Resting;app.uploads(u);
+            {const auto page=b.drawn();assert(page.has("BACK WITH NODES") && page.has("CANCEL") && !page.cut);}
+            b.tap(b.tab(0));assert(app.page()==F::Upload);
+            {auto busy=u;busy.state=F::Uploads::Idle;busy.ended=F::Uploads::RadioBusy;app.uploads(busy);const auto page=b.drawn();assert(page.has("RADIO IS BUSY") && !page.cut);app.uploads(u);}
+            u.state=F::Uploads::Finishing;app.uploads(u);
+            {const auto page=b.drawn();assert(page.has("LEAVING WI-FI") && !page.has("RESTARTING") && !page.cut);}
+            b.tap(b.tab(0));assert(app.page()==F::Upload);
+            {auto restarts=u;restarts.stays=false;app.uploads(restarts);assert(b.drawn().has("RESTARTING") && !b.drawn().has("LEAVING WI-FI"));app.uploads(u);}
+            // Over, and the network was not joined. New keys forgive that, and the count that follows them brings the old word, still forgiven.
+            u.state=F::Uploads::Idle;u.ended=F::Uploads::NotJoined;app.uploads(u);assert(b.drawn().has("NOT JOINED"));
+            app.keysSaved();assert(!b.drawn().has("NOT JOINED"));
+            app.uploads(u);assert(!b.drawn().has("NOT JOINED"));
+            // No restart forgets that the keys were saved, so SEND does: what the next run comes to is news.
+            b.act(F::Primary);
+            {const auto page=b.drawn();assert(app.page()==F::Send && page.has("NODE LINK PAUSES.") && page.has("SEND 3 RECORDINGS?") && !page.cut);}
+            b.tap(b.answer(0));assert(app.wantsUpload()==2 && !Asked::of(app).named());
+            app.uploads(u);assert(b.drawn().has("NOT JOINED") && b.drawn().has("CHECK IT"));
+            // Once it is over the page is left as ever.
+            b.tap(b.tab(0));assert(app.page()==F::Files);
+            // A handheld restarts for every run and forgets there: until then the old word stays forgiven, as it did.
+            {
+                Bench hb(size);F hand(hb.input,size);Runtime hr(hand,size,hb.strip,480*8);hb.use(hand,hr);
+                auto h=u;h.stays=false;hand.openUploads();hand.uploads(h);assert(hb.drawn().has("NOT JOINED"));
+                hand.keysSaved();hb.act(F::Primary);assert(hb.drawn().has("RESTARTS. SCANS PAUSE."));hb.tap(hb.answer(0));
+                hand.uploads(h);assert(!hb.drawn().has("NOT JOINED"));
+                // And it is left while it sends, as it was: it has restarted to do nothing else.
+                h.state=F::Uploads::Sending;hand.uploads(h);hb.tap(hb.tab(0));assert(hand.page()==F::Files);
+            }
         }
         // ---- STATUS, CHECKS and LOGS
         {

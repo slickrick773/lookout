@@ -18,6 +18,10 @@ namespace lookout {
 //
 // The round is dealt to the live nodes one entry each in turn (see `skipped`). A node
 // alone cannot be sent a whole round (an Assign holds 64 channels), so it gets the plain list.
+//
+// A node whose radio has no 5 GHz takes no part in that deal. Such nodes share the round's
+// 2.4 GHz visits among themselves (`shareLow`), and the others share the whole round as if
+// those were not there, so no visit to a 5 GHz channel rests on a radio that cannot make it.
 struct NodeRotation {
     static constexpr uint8_t plain[]={2,3,4,5,6,7,8,9,10,11,12,13,36,40,44,48,52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,144,
                                       149,153,157,161,165};
@@ -79,6 +83,19 @@ struct NodeRotation {
             return n;
         }
         for(std::size_t i=place;i<sizeof plain && n<room;i+=total)out[n++]=plain[i];
+        return n;
+    }
+    // The round's visits to 2.4 GHz, thirty of them, in the round's order: for the node at
+    // `place` among `total` live ones that have no 5 GHz. One alone gets all thirty.
+    static constexpr std::size_t lowLength=30;
+    static std::size_t shareLow(std::size_t place,std::size_t total,uint8_t* out,std::size_t room) {
+        if(!total || place>=total)return 0;
+        std::size_t n=0,seen=0;
+        for(std::size_t i=0;i<roundLength;++i) {
+            const uint8_t channel=at(i);
+            if(channel>14)continue;
+            if(seen++%total==place && n<room)out[n++]=channel;
+        }
         return n;
     }
 };

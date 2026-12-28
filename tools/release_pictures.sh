@@ -10,6 +10,20 @@ for n in home alerts; do png -i build/release-landscape-$n.ppm "$out/$n-landscap
 png -i "$out/home.png" -i "$out/alert.png" -i "$out/find.png" -filter_complex hstack=inputs=3 "$out/sheet-1.png"
 png -i "$out/radar.png" -i "$out/spectrum.png" -i "$out/drive-live.png" -filter_complex hstack=inputs=3 "$out/sheet-2.png"
 png -i "$out/alerts.png" -i "$out/air-alert.png" -i "$out/air-alert-2.png" -filter_complex hstack=inputs=3 "$out/sheet-3.png"
+# The 4.3" board's pages, where its preview is (it is not in the public copy): HOME, DRIVE, NODES and RADAR.
+if [ -f previews/manager_preview.cpp ]; then
+  make manager-card-test; mkdir -p build/manager-renders
+  kit=$(for n in core presentation views catalog_views canvas font5x7 skateboard; do echo kit/src/$n.cpp; done)
+  c++ -std=c++17 -O2 -DLOOKOUT_SPECTRUM_WIDE=800 -Ikit/include -Isrc -Ipreviews $kit previews/manager_preview.cpp -o build/manager-pictures
+  (cd build/manager-renders && ../manager-pictures)
+  # DRIVE over a real map: squares of downtown Chicago drawn by tools/render_squares.py, kept out of the tree.
+  maps=${LOOKOUT_PICTURE_MAP:-$PWD/build/map-card/maps}
+  (cd build/manager-renders && ../manager-pictures "$maps")
+  for n in home drive-chicago nodes radar; do png -i build/manager-renders/release-landscape-$n.ppm "$out/board-$n.png"; done
+  mv "$out/board-drive-chicago.png" "$out/board-drive.png"
+  png -i "$out/board-home.png" -i "$out/board-drive.png" -i "$out/board-nodes.png" -i "$out/board-radar.png" \
+    -filter_complex '[0][1]hstack[a];[2][3]hstack[b];[a][b]vstack' "$out/board-sheet.png"
+fi
 # The film, upright for a phone: the same walk, three times the size in the middle of 1080x1920.
 (cd build && ./release-preview film && tail -2 film.txt | head -1 >> film.txt)
 long=$(awk '/^duration/{t+=$2} END{print t}' build/film.txt)

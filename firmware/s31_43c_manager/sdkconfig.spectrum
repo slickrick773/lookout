@@ -1,0 +1,7 @@
+# Added to sdkconfig.defaults for a build with SPECTRUM (-DS31_SPECTRUM=1): the chip's 802.15.4 driver, whose
+# energy detect is what the page reads (main/manager_spectrum_run.h), and the coexistence that shares the one
+# 2.4 GHz radio between it, Wi-Fi and Bluetooth. A build folder of its own.
+CONFIG_IEEE802154_ENABLED=y
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+# Both were already set in a build of this board without this file (read from its sdkconfig, 2026-12-25, ESP-IDF
+# 6.1): this file keeps the option from resting on a default. The driver takes its memory only once switched on.

@@ -10,6 +10,12 @@ bool contains(Rect r, int x, int y);
 Rect intersect(Rect a, Rect b);
 // Supported logical dimensions: 120..4096 on each axis.
 bool supported(Size size);
+// A wide page on fine glass (800 by 480 at 4.3 inches is a third finer than the handhelds): bands, rows and
+// body text are a third larger there, so they are the same size in the hand. By width alone, which a page
+// keeps when a band is taken off its height.
+constexpr bool largePage(Size size) { return size.width >= 720; }
+// The size of a caption beside body text of `textScale`: the smallest, and the next where the body is large.
+constexpr int captionScale(int textScale) { return textScale >= 3 ? 2 : 1; }
 struct Chrome { Rect header, body, footer; int gap; };
 Chrome chrome(Size size);
 Rect cell(Rect area, int index, int columns, int rows, int gap);
@@ -30,7 +36,7 @@ struct Theme {
 constexpr Theme sized(Theme theme, Size size) {
     const int shorter = size.width < size.height ? size.width : size.height;
     const int longer = size.width < size.height ? size.height : size.width;
-    theme.textScale = shorter >= 300 && longer >= 400 ? 2 : 1;
+    theme.textScale = shorter >= 440 && longer >= 720 ? 3 : shorter >= 300 && longer >= 400 ? 2 : 1;
     return theme;
 }
 

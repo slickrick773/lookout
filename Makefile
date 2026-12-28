@@ -9,17 +9,17 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra $(if $(filter 1,$(STRICT)),-Werror)
 SKATEBOARD ?= kit
 KIT = $(addprefix $(SKATEBOARD)/src/,core.cpp presentation.cpp views.cpp catalog_views.cpp canvas.cpp font5x7.cpp skateboard.cpp)
 INCLUDES = -I$(SKATEBOARD)/include -Isrc
-TESTS = recon sections settings upload_settings node_update_app charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup
+TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup air_kept
 # The crew pad's test holds the codes as they are typed, and is not in the public copy.
 ifeq ($(wildcard tests/crew_test.cpp),)
 TESTS := $(filter-out crew,$(TESTS))
 endif
-PREVIEWS = recon settings shell release
+PREVIEWS = recon settings shell release card_holds
 
 .PHONY: test free-number-test board-clock-test pin-check logging-check journal-read previews $(addsuffix -test,$(TESTS)) $(addsuffix -preview,$(PREVIEWS))
 
 # Built files go in build/, which git ignores.
-test: passive-start-test wifi-memory-test crew-scan-test flasher-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test air-wiring-test $(addsuffix -test,$(TESTS))
+test: public-export-test passive-start-test wifi-memory-test crew-scan-test flasher-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test air-wiring-test $(addsuffix -test,$(TESTS))
 	@echo "lookout: all desk tests passed"
 
 .PHONY: air-wiring-test
@@ -35,6 +35,10 @@ passive-start-test:
 wifi-memory-test:
 	python3 tests/wifi_memory_test.py
 
+.PHONY: public-export-test
+public-export-test:
+	@if [ -f tests/public_export_test.py ]; then python3 tests/public_export_test.py; else echo "public export test: not in this copy"; fi
+
 .PHONY: crew-scan-test
 crew-scan-test:
 	@if [ -f tests/crew_scan_test.py ]; then python3 tests/crew_scan_test.py; else echo "crew scan test: not in this copy"; fi
@@ -46,7 +50,7 @@ flasher-test:
 
 .PHONY: radar-bench-test
 radar-bench-test:
-	python3 tests/radar_bench_test.py
+	@if [ -f tests/radar_bench_test.py ]; then python3 tests/radar_bench_test.py; else echo "radar bench test: not in this copy"; fi
 
 .PHONY: vendor-index-test
 vendor-index-test:
@@ -185,6 +189,20 @@ wdgwars-mock-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/wdgwars_mock_test.cpp -o build/wdgwars-mock-test
 	python3 tests/wdgwars_mock_test.py
 
+# The card's small files through the cable (docs/CARD_OVER_USB.md): the handheld's logic, then the
+# two computer-side tools and the flasher page's card step against that logic as a program with a
+# folder for a card. No port is opened.
+.PHONY: card-put-test
+test: card-put-test
+card-put-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/card_put_test.cpp -o build/card-put-test
+	./build/card-put-test
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/card_put_device.cpp -o build/card-put-device
+	python3 tests/card_send_test.py
+	node --test web/flasher/test/card_put.test.mjs
+	node --test web/flasher/test/card_step.test.mjs
+
 # The zip WiGLE is sent, opened by Python's reader.
 .PHONY: wigle-zip-test
 test: wigle-zip-test
@@ -230,6 +248,22 @@ node-update-plan-test:
 node-image-check:
 	@python3 tests/node_image_test.py
 
+# The card pack (tools/card_pack.py) on made-up images and a key made for the test, with folders under build/ for cards.
+.PHONY: card-pack-check
+test: card-pack-check
+card-pack-check:
+	@python3 tests/card_pack_test.py
+
+# Node images in the handheld's own flash: the reader (src/node_pack.h) from a buffer, then the tool
+# (tools/node_pack.py) on made-up images, its pack read back by that reader.
+.PHONY: node-pack-test
+test: node-pack-test
+node-pack-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_pack_test.cpp -o build/node-pack-test
+	./build/node-pack-test
+	@python3 tests/node_pack_test.py
+
 .PHONY: node-roles-test
 test: node-roles-test
 node-roles-test:
@@ -237,12 +271,325 @@ node-roles-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_roles_test.cpp -o build/node-roles-test
 	./build/node-roles-test
 
+.PHONY: manager-map-test
+test: manager-map-test
+manager-map-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_map_test.cpp -o build/manager-map-test
+	./build/manager-map-test
+	python3 tests/make_squares_test.py
+	python3 tests/render_squares_test.py
+
+.PHONY: manager-watch-test
+test: manager-watch-test
+manager-watch-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_watch_test.cpp -o build/manager-watch-test
+	./build/manager-watch-test
+.PHONY: manager-deal-test
+test: manager-deal-test
+manager-deal-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_deal_test.cpp -o build/manager-deal-test
+	./build/manager-deal-test
+.PHONY: manager-roster-test
+test: manager-roster-test
+manager-roster-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_roster_test.cpp -o build/manager-roster-test
+	./build/manager-roster-test
+.PHONY: manager-record-test
+test: manager-record-test
+manager-record-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_record_test.cpp -o build/manager-record-test
+	./build/manager-record-test
+
+.PHONY: manager-update-test
+test: manager-update-test
+manager-update-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_update_test.cpp -o build/manager-update-test
+	./build/manager-update-test
+# The 4.3" board's own update (src/manager_ota.h): the build stamp, a description, the card's files checked in
+# order, one update from the check to the restart, and an image on trial. No card and no flash.
+.PHONY: manager-ota-test
+test: manager-ota-test
+manager-ota-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_ota_test.cpp -o build/manager-ota-test
+	./build/manager-ota-test
+# The same update fetched from the release page (src/manager_ota_fetch.h): where the two files are, what is asked,
+# an answer's first lines, and which answers that send the board elsewhere are followed. No network: made-up answers.
+.PHONY: manager-ota-fetch-test
+test: manager-ota-fetch-test
+manager-ota-fetch-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_ota_fetch_test.cpp -o build/manager-ota-fetch-test
+	./build/manager-ota-fetch-test
+# The board's signing tool (tools/board_image.py) on a made-up image and keys made for the test and thrown away; and
+# what it writes checked by src/manager_ota.h itself, built once for each key header (tests/board_image_device.cpp).
+.PHONY: board-image-check
+test: board-image-check
+board-image-check:
+	@mkdir -p build
+	@python3 tests/board_image_test.py
+# BOARD UPDATE at 800 by 480 as the application shows it, from made-up builds: build/board-update-renders/*.ppm.
+ifneq ($(wildcard previews/board_update_preview.cpp),)
+.PHONY: board-update-preview
+board-update-preview:
+	@mkdir -p build/board-update-renders
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/board_update_preview.cpp -o build/board-update-preview
+	cd build/board-update-renders && ../board-update-preview
+endif
+# A drive sent to the services from the 4.3" board (src/manager_upload.h): the keys file, what is due, the
+# run and its marks, on a made-up card under build/manager-upload and a made-up network. Nothing is joined.
+.PHONY: manager-upload-test
+test: manager-upload-test
+manager-upload-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_upload_test.cpp -o build/manager-upload-test
+	./build/manager-upload-test
+.PHONY: manager-near-test
+test: manager-near-test
+manager-near-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_near_test.cpp -o build/manager-near-test
+	./build/manager-near-test
+.PHONY: manager-drive-test
+test: manager-drive-test
+manager-drive-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_drive_test.cpp -o build/manager-drive-test
+	./build/manager-drive-test
+.PHONY: manager-drive-report-test
+test: manager-drive-report-test
+manager-drive-report-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(KIT) tests/manager_drive_report_test.cpp -o build/manager-drive-report-test
+	./build/manager-drive-report-test
+.PHONY: manager-pace-test
+test: manager-pace-test
+manager-pace-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_pace_test.cpp -o build/manager-pace-test
+	./build/manager-pace-test
+.PHONY: manager-holds-test
+test: manager-holds-test
+manager-holds-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_holds_test.cpp -o build/manager-holds-test
+	./build/manager-holds-test
+.PHONY: manager-mount-test
+test: manager-mount-test
+manager-mount-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) tests/manager_mount_test.cpp -o build/manager-mount-test
+	./build/manager-mount-test
+.PHONY: manager-matches-test
+test: manager-matches-test
+manager-matches-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_matches_test.cpp -o build/manager-matches-test
+	./build/manager-matches-test
+.PHONY: manager-names-test
+test: manager-names-test
+manager-names-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_names_test.cpp -o build/manager-names-test
+	./build/manager-names-test
+.PHONY: manager-sound-test
+test: manager-sound-test
+manager-sound-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_sound_test.cpp -o build/manager-sound-test
+	./build/manager-sound-test
+.PHONY: manager-keep-test
+test: manager-keep-test
+manager-keep-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_keep_test.cpp -o build/manager-keep-test
+	./build/manager-keep-test
+.PHONY: manager-clients-test
+test: manager-clients-test
+manager-clients-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_clients_test.cpp -o build/manager-clients-test
+	./build/manager-clients-test
+# CAPTURE on a manager: a capture written to a made-up card under build/manager-capture and read back; then
+# Lookout's own CAPTURE page and REC CAPTURE setting over it, at the board's size.
+.PHONY: manager-capture-test
+test: manager-capture-test
+manager-capture-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_capture_test.cpp -o build/manager-capture-test
+	./build/manager-capture-test
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(KIT) tests/manager_capture_app_test.cpp -o build/manager-capture-app-test
+	./build/manager-capture-app-test
+# A manager's track, what its drive came to and its POI; then its card laid out as a handheld's, the files
+# beside a drive and a saved drive read back. The second writes a made-up card under build/manager-card.
+.PHONY: manager-track-test manager-card-test
+test: manager-track-test manager-card-test
+manager-track-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_track_test.cpp -o build/manager-track-test
+	./build/manager-track-test
+manager-card-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_card_test.cpp -o build/manager-card-test
+	./build/manager-card-test
+.PHONY: manager-packs-test
+test: manager-packs-test
+manager-packs-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_packs_test.cpp -o build/manager-packs-test
+	./build/manager-packs-test
+	python3 tests/map_pack_test.py
+# SPECTRUM on the 4.3" board from sixteen energy readings (src/manager_spectrum.h): its arithmetic and its page.
+.PHONY: manager-spectrum-test
+test: manager-spectrum-test
+manager-spectrum-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_spectrum_test.cpp -o build/manager-spectrum-test
+	./build/manager-spectrum-test
+# SPECTRUM's bursts of raw samples on the 4.3" board (src/manager_burst.h): the rate, the marker, the bands,
+# the sweep's side of the radio's arbiter, a burst's shape and the sweep's steps on that board.
+.PHONY: manager-burst-test manager-burst-preview
+ifneq ($(wildcard tests/manager_burst_test.cpp),)
+test: manager-burst-test
+endif
+manager-burst-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_burst_test.cpp -o build/manager-burst-test
+	./build/manager-burst-test
+# The cable's words that only that board's bench build knows (firmware/s31_43c_manager/bench). Not in the public copy.
+.PHONY: bench-words-test
+ifneq ($(wildcard tests/bench_words_test.cpp),)
+test: bench-words-test
+endif
+bench-words-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ifirmware/s31_43c_manager/bench tests/bench_words_test.cpp -o build/bench-words-test
+	./build/bench-words-test
+# The handheld's SPECTRUM page at 800 by 480 as that build shows it, from made-up air, and a handheld's own beside it: build/burst-renders/*.ppm.
+ifneq ($(wildcard previews/manager_burst_preview.cpp),)
+manager-burst-preview:
+	@mkdir -p build/burst-renders
+	$(CXX) $(CXXFLAGS) -DLOOKOUT_SPECTRUM_WIDE=800 $(INCLUDES) -Ipreviews $(KIT) previews/manager_burst_preview.cpp -o build/manager-burst-preview
+	cd build/burst-renders && ../manager-burst-preview
+endif
+# SPECTRUM's page on a board wider than a handheld (src/spectrum_page.h), its picture 800 across.
+.PHONY: spectrum-wide-test
+test: spectrum-wide-test
+spectrum-wide-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -DLOOKOUT_SPECTRUM_WIDE=800 $(INCLUDES) $(KIT) tests/spectrum_wide_test.cpp -o build/spectrum-wide-test
+	./build/spectrum-wide-test
+.PHONY: manager-logs-test
+test: manager-logs-test
+manager-logs-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_logs_test.cpp -o build/manager-logs-test
+	./build/manager-logs-test
+	python3 tests/manager_logs_report_test.py
+.PHONY: manager-feed-test
+test: manager-feed-test
+manager-feed-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_feed_test.cpp -o build/manager-feed-test
+	./build/manager-feed-test
+# That board's own Wi-Fi scan while it holds no node (src/manager_solo.h).
+.PHONY: manager-solo-test
+test: manager-solo-test
+manager-solo-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_solo_test.cpp -o build/manager-solo-test
+	./build/manager-solo-test
+# RADAR on a board with many ears: a mark lies by the radio that hears the thing loudest.
+# A handheld's sweep handed to that board (src/hand_over.h).
+.PHONY: hand-over-test
+test: hand-over-test
+hand-over-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/hand_over_test.cpp -o build/hand-over-test
+	./build/hand-over-test
+.PHONY: manager-radar-test
+test: manager-radar-test
+manager-radar-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_radar_test.cpp -o build/manager-radar-test
+	./build/manager-radar-test
+.PHONY: manager-phone-test
+test: manager-phone-test
+manager-phone-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_phone_test.cpp -o build/manager-phone-test
+	./build/manager-phone-test
+.PHONY: manager-page-test
+test: manager-page-test
+manager-page-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_page_test.cpp -o build/manager-page-test
+	./build/manager-page-test
+
+.PHONY: position-say-test
+test: position-say-test
+position-say-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/position_say_test.cpp -o build/position-say-test
+	./build/position-say-test
+
+# A manager's alerts said on to the handhelds beside it: the sender's repeats and the listener telling each once
+# with half the frames lost (src/told_alerts.h), then the same through two boards' pages.
+.PHONY: told-alerts-test told-app-test
+test: told-alerts-test told-app-test
+told-alerts-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/told_alerts_test.cpp -o build/told-alerts-test
+	./build/told-alerts-test
+told-app-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(KIT) tests/told_app_test.cpp -o build/told-app-test
+	./build/told-app-test
+
+# Alerts on the board that manages the nodes, as the handheld has them (src/manager_alerts.h): told again, the
+# holder's own devices kept, a tag's places, a notice lighting the screen, a drone's own words. Then that the
+# board's firmware is wired to it, read from its source.
+.PHONY: manager-alerts-test
+test: manager-alerts-test
+manager-alerts-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) -I$(SKATEBOARD)/platform $(KIT) tests/manager_alerts_test.cpp -o build/manager-alerts-test
+	./build/manager-alerts-test
+	python3 tests/manager_alerts_wiring_test.py
+
 .PHONY: node-rotation-test
 test: node-rotation-test
 node-rotation-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_rotation_test.cpp -o build/node-rotation-test
 	./build/node-rotation-test
+
+.PHONY: node-board-choice-test
+test: node-board-choice-test
+node-board-choice-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_board_choice_test.cpp -o build/node-board-choice-test
+	./build/node-board-choice-test
+
+.PHONY: node-kept-handheld-test
+test: node-kept-handheld-test
+node-kept-handheld-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_kept_handheld_test.cpp -o build/node-kept-handheld-test
+	./build/node-kept-handheld-test
+
+.PHONY: node-scan-plan-test
+test: node-scan-plan-test
+node-scan-plan-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_scan_plan_test.cpp -o build/node-scan-plan-test
+	./build/node-scan-plan-test
 
 .PHONY: node-record-test
 test: node-record-test
@@ -336,6 +683,39 @@ finder-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/finder_test.cpp -o build/finder-test
 	./build/finder-test
 
+# Who has a managing board's own radio (src/own_radio.h): the meeting channel, a sweep's turns, FIND's hold.
+.PHONY: own-radio-test
+test: own-radio-test
+own-radio-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/own_radio_test.cpp -o build/own-radio-test
+	./build/own-radio-test
+
+# A node lent to a managing board to sit on a channel for it (src/manager_lend.h, src/node_lend.h), each word
+# between them as its frame. The frames are Skateboard's (Lend, Lent, Readings).
+.PHONY: manager-lend-test
+test: manager-lend-test
+manager-lend-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_lend_test.cpp -o build/manager-lend-test
+	./build/manager-lend-test
+
+# FIND through a lent node: what is asked at each pass and what the page says (src/manager_lend_follow.h), the
+# dealing with a node lent out (src/manager_deal.h), and a node that cannot after all (src/node_lend.h).
+.PHONY: manager-lend-follow-test
+test: manager-lend-follow-test
+manager-lend-follow-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_lend_follow_test.cpp -o build/manager-lend-follow-test
+	./build/manager-lend-follow-test
+
+.PHONY: manager-row-pace-test
+test: manager-row-pace-test
+manager-row-pace-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_row_pace_test.cpp -o build/manager-row-pace-test
+	./build/manager-row-pace-test
+
 # What a saved drive came to (src/drive_summary.h), and the same reader on a computer.
 .PHONY: drive-summary-test read-drive
 test: drive-summary-test
@@ -346,3 +726,11 @@ drive-summary-test:
 read-drive:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tools/read_drive.cpp -o build/read-drive
+
+# The handheld's own count of what SEND ALL would send, taken word for word from its firmware and run at the
+# desk: it fails if that count returns nothing for drives that are due.
+.PHONY: handheld-send-all-check
+test: handheld-send-all-check
+handheld-send-all-check:
+	@mkdir -p build
+	python3 tests/handheld_send_all_check.py

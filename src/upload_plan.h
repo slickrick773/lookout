@@ -24,7 +24,7 @@
 //             `file` part (a filename and the payload), Basic authentication with the API name
 //             and token, answered 200 with `success` and transaction ids. At most 180 MiB.
 //             "One or more files may be enclosed within a zip": so the recording goes as one.
-//   WDG Wars  its public pages, wdgwars.pl/press and /changelog (docs/WDGWARS-PLAN.md; the full
+//   WDG Wars  its public pages, wdgwars.pl/press and /changelog (the full
 //             description is behind its login and was not read): POST /api/upload-csv, multipart
 //             like WiGLE's, the key in X-API-Key, answered in the same connection. Those pages do
 //             not say what the part is called (`file`, as the operator's own public client has it),

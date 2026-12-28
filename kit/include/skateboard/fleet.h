@@ -4,6 +4,7 @@
 #include "skateboard/slick.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 
 namespace skateboard {
@@ -11,7 +12,12 @@ namespace skateboard {
 // frame. A roster longer than the grid holds goes on in more grids to the right, reached by
 // dragging sideways; `offset` is how far it has been dragged, in pixels. The product supplies
 // identities, text and actions; both paint and input use the same layout.
-struct FleetRow {char name[20]{},state[36]{};Role role=Role::Muted;Action action=0;};
+// `cells` are a row's figures for the table (FleetColumn), after its name.
+struct FleetRow {char name[20]{},state[36]{};Role role=Role::Muted;Action action=0;char cells[8][8]{};};
+// The table: with columns given, the roster is one row to a node under a strip of the page's switches, scrolled
+// up and down, and the bridges are a page of their own (`bridges`). Without, it is the grid of tiles beside them.
+struct FleetControl {const char* caption="";const char* value="";Action action=0;bool on=false;};
+struct FleetColumn {const char* heading="";uint8_t chars=0;bool right=false;};
 struct FleetChannel {uint8_t channel=0;bool known=false;uint32_t attempts=0,empty=0,aps=0;};
 struct FleetModel {
     const FleetRow* nodes=nullptr;size_t count=0,offset=0;   // offset: the roster's sideways scroll, in pixels.
@@ -22,6 +28,10 @@ struct FleetModel {
     const char* channelState="";
     const char* accessoryState="";
     Action previous=0,next=0,diagnostics=0;
+    const FleetControl* controls=nullptr;size_t controlCount=0;
+    const FleetColumn* columns=nullptr;size_t columnCount=0;   // The first is the row's name; the rest its cells in order.
+    bool bridges=false;
+    const char* empty="";                                      // Said in the table's place while it has no row.
 };
 
 class FleetScreen final : public Screen {
@@ -30,26 +40,64 @@ public:
     static constexpr int railHeight=6,widestTile=100;
     // Tiles in one grid: as many across as are 100 pixels wide or more (three on a tall screen,
     // two beside the bridges on a wide one), and as many rows as fit; twelve either way.
-    int columns(Size s) const {return std::max(2,listArea(s).w/widestTile);}
-    static int tileHeight(Size s) {return s.width>s.height?30:36;}
+    // On a large page (core.h) a tile is wider and taller, for its name in the page's text and its second
+    // line a size under it: two across beside the bridges, fourteen at once.
+    int columns(Size s) const {return std::max(2,listArea(s).w/(largePage(s)?180:widestTile));}
+    static int tileHeight(Size s) {return largePage(s)?42:s.width>s.height?30:36;}
+    static int tileSecond(Size s) {return largePage(s)?17:11;}          // The second line's height, and its text's size.
+    static int tileSecondScale(Size s) {return largePage(s)?2:1;}
     int rows(Size s) const {
         const Rect a=listArea(s);
         const int filled=int((m_.count+size_t(columns(s))-1)/size_t(columns(s)));
-        const int fit=std::max(1,(a.h-rosterStart-railHeight)/tileHeight(s));
+        const int fit=std::max(1,(a.h-rosterStart(s)-railHeight)/tileHeight(s));
         return std::max(1,std::min(fit,std::max(1,filled)));
     }
     int capacity(Size s) const {
         const Rect a=listArea(s);
-        return columns(s)*std::max(1,(a.h-rosterStart-railHeight)/tileHeight(s));
+        return columns(s)*std::max(1,(a.h-rosterStart(s)-railHeight)/tileHeight(s));
     }
     int pages(Size s) const {return std::max(1,int((m_.count+size_t(capacity(s))-1)/size_t(capacity(s))));}
     // Where the roster's tiles are, and how far it can be dragged sideways.
-    Rect rosterViewport(Size s) const {const Rect a=listArea(s);return {a.x,a.y+rosterStart,a.w,rows(s)*tileHeight(s)};}
-    int rosterLimit(Size s) const {return (pages(s)-1)*listArea(s).w;}
+    // In the table: the rows' room, and how far they can be dragged up.
+    bool table() const {return m_.columns && m_.columnCount;}
+    static int controlHeight(Size s){return largePage(s)?46:34;}
+    static int headingHeight(Size s){return largePage(s)?18:11;}
+    static int rowHeight(Size s){return largePage(s)?30:22;}
+    // The strip: each switch as wide as its words need, the spare shared out; in two rows when one will not hold them.
+    static int stripGap(Size s){return largePage(s)?6:4;}
+    static int controlNeed(const FleetControl& c,Size s) {
+        const int small=largePage(s)?2:1,big=largePage(s)?3:2;
+        const int caption=int(std::strlen(c.caption)),value=int(std::strlen(c.value));
+        return (value?std::max(caption*6*small,value*6*big):caption*6*big)+(largePage(s)?10:6);
+    }
+    int stripNeed(Size s,size_t from,size_t to) const {int sum=0;for(size_t i=from;i<to;++i)sum+=controlNeed(m_.controls[i],s);return sum+stripGap(s)*std::max(0,int(to-from)-1);}
+    int stripRows(Size s) const {return m_.controlCount>1 && stripNeed(s,0,m_.controlCount)>body(s).w?2:1;}
+    int stripHeight(Size s) const {return stripRows(s)*controlHeight(s)+(stripRows(s)-1)*stripGap(s);}
+    Rect controlBounds(Size s,size_t index) const {
+        const Rect b=body(s);const int rows=stripRows(s),gap=stripGap(s);
+        const size_t first=rows==2?(m_.controlCount+1)/2:m_.controlCount;
+        const size_t from=index<first?0:first,to=index<first?first:m_.controlCount;
+        const int room=b.w-gap*(int(to-from)-1),need=stripNeed(s,from,to)-gap*(int(to-from)-1);
+        int x=b.x;Rect out{};
+        for(size_t i=from;i<=index;++i) {
+            const int own=controlNeed(m_.controls[i],s);
+            const int w=i+1==to?b.x+b.w-x:need<=room?own+(room-need)/int(to-from):own*room/std::max(1,need);
+            out={x,b.y+(index<first?0:controlHeight(s)+gap),w,controlHeight(s)};x+=w+gap;
+        }
+        return out;
+    }
+    Rect rosterViewport(Size s) const {
+        if(table()){const Rect b=body(s);const int top=stripHeight(s)+4+headingHeight(s);return {b.x,b.y+top,b.w,std::max(0,b.h-top)};}
+        const Rect a=listArea(s);return {a.x,a.y+rosterStart(s),a.w,rows(s)*tileHeight(s)};
+    }
+    int rosterLimit(Size s) const {
+        if(table())return std::max(0,int(m_.count)*rowHeight(s)-rosterViewport(s).h);
+        return (pages(s)-1)*listArea(s).w;
+    }
     Rect detailViewport(Size s) const {return body(s);}
     int detailHeight(Size s) const {
         const int cols=factColumns(s);
-        return int((m_.factCount+cols-1)/cols)*factHeight(s)+tableHeading+int(std::max<size_t>(1,m_.channelCount))*channelHeight;
+        return int((m_.factCount+cols-1)/cols)*factHeight(s)+tableHeading(s)+int(std::max<size_t>(1,m_.channelCount))*channelHeight(s);
     }
     int detailLimit(Size s) const {return m_.live?std::max(0,detailHeight(s)-body(s).h):0;}
     Rect acceptBounds(Size s) const {
@@ -68,21 +116,27 @@ private:
         if(controls_.accept)r.h-=buttonHeight+4;
         return r;
     }
-    static constexpr int nodeButtonWidth=58,nodeButtonHeight=32,rosterStart=nodeButtonHeight+2;   // Lower than a button, so that twelve nodes show at once.
+    // Lower than a button, so that twelve nodes show at once.
+    static int nodeButtonWidth(Size s){return largePage(s)?84:58;}
+    static int nodeButtonHeight(Size s){return largePage(s)?40:32;}
+    static int rosterStart(Size s){return nodeButtonHeight(s)+2;}
     static constexpr int bridgeHeight=154,sectionGap=24,stackGap=12;   // Side by side; one above the other.
     Rect other(Size s) const {
         auto r=body(s);
         if(s.width>s.height){r.w=(r.w-sectionGap)/2;r.x+=r.w+sectionGap;}
         else {
-            const int end=rosterStart+rows(s)*tileHeight(s)+(pages(s)>1?railHeight:0);
+            const int end=rosterStart(s)+rows(s)*tileHeight(s)+(pages(s)>1?railHeight:0);
             r.y+=controls_.accept?r.h-bridgeHeight:std::min(end+stackGap,r.h-bridgeHeight);
             r.h=bridgeHeight;
         }
         return r;
     }
-    static constexpr int tableHeading=38,channelHeight=21;
-    static int factColumns(Size s){return s.width>s.height?4:3;}
-    static int factHeight(Size s){return s.width>s.height?30:34;}
+    // On a large page a fact has its label a size up and its value in the page's text, three across.
+    static int tableTitle(Size s){return largePage(s)?26:20;}
+    static int tableHeading(Size s){return largePage(s)?52:38;}
+    static int channelHeight(Size s){return largePage(s)?27:21;}
+    static int factColumns(Size s){return largePage(s)?3:s.width>s.height?4:3;}
+    static int factHeight(Size s){return largePage(s)?44:s.width>s.height?30:34;}
     void paintDetail(Painter& painter,Size size,const Theme& theme) const {
         const Rect view=body(size);
         ClippedPainter p(painter,view);
@@ -98,17 +152,19 @@ private:
             p.fill(r,theme.panel);
             // Every label at the one small size, with the value clear below it: at the page's size a
             // long label shrank and a short one did not, and the value sat against both.
-            p.label({r.x+3,r.y+2,r.w-6,7},m_.facts[i].label,theme.muted,Align::Left,1);
-            p.label({r.x+3,r.y+11,r.w-6,r.h-12},m_.facts[i].value,theme.bright,Align::Left,theme.textScale);
+            const int small=largePage(size)?2:1;
+            p.label({r.x+3,r.y+2,r.w-6,7*small},m_.facts[i].label,theme.muted,Align::Left,small);
+            p.label({r.x+3,r.y+4+7*small,r.w-6,r.h-5-7*small},m_.facts[i].value,theme.bright,Align::Left,theme.textScale);
         }
         top+=int((m_.factCount+cols-1)/cols)*height;
-        p.label({view.x,top,width,20},"SCAN TOTALS",theme.accentHigh,Align::Left,theme.textScale);
+        const int title=tableTitle(size),rowHigh=channelHeight(size);
+        p.label({view.x,top,width,title},"SCAN TOTALS",theme.accentHigh,Align::Left,theme.textScale);
         const char* headings[]={"CH","TRIES","EMPTY","APs"};
-        for(int j=0;j<4;++j)p.label(cell({view.x,top+20,width,18},j,4,1,2),headings[j],theme.muted,Align::Right,theme.textScale);
-        top+=tableHeading;
-        if(!m_.channelCount)p.label({view.x,top,width,channelHeight},m_.channelState,theme.muted,Align::Left,theme.textScale);
+        for(int j=0;j<4;++j)p.label(cell({view.x,top+title,width,tableHeading(size)-title-2},j,4,1,2),headings[j],theme.muted,Align::Right,theme.textScale);
+        top+=tableHeading(size);
+        if(!m_.channelCount)p.label({view.x,top,width,rowHigh},m_.channelState,theme.muted,Align::Left,theme.textScale);
         for(size_t i=0;i<m_.channelCount;++i){
-            Rect r{view.x,top+int(i)*channelHeight,width,channelHeight-1};
+            Rect r{view.x,top+int(i)*rowHigh,width,rowHigh-1};
             if(!intersect(view,r).h)continue;
             const auto& c=m_.channels[i];
             const uint32_t values[]={c.channel,c.attempts,c.empty,c.aps};
@@ -138,16 +194,21 @@ private:
             }
             if(hits)c.addHit(*hits);
         };
-        const Rect a=listArea(s),b=other(s);
+        const Rect a=listArea(s),b=m_.bridges?body(s):other(s);
         const size_t total=m_.detail?m_.channelCount:m_.count;
         if(m_.detail){
             if(p)paintDetail(*p,s,t);
             return;
+        }else if(table() && !m_.bridges){
+            renderTable(p,hits,s,t);
+            return;
         }else{
-            label({a.x,a.y,a.w-nodeButtonWidth-4,nodeButtonHeight},"NODES",t.accentHigh);
-            if(hits && m_.diagnostics)hits->add({a.x,a.y,a.w-nodeButtonWidth-4,nodeButtonHeight},m_.diagnostics,true);
-            control({a.x+a.w-nodeButtonWidth,a.y,nodeButtonWidth,nodeButtonHeight},controls_.rows[0].enabled?"ON":"OFF",controls_.rows[0].toggle,true);
-            if(!total)label({a.x,a.y+rosterStart,a.w,44},controls_.rows[0].state,t.muted);
+          if(!m_.bridges){
+            const int buttonWide=nodeButtonWidth(s),buttonHigh=nodeButtonHeight(s);
+            label({a.x,a.y,a.w-buttonWide-4,buttonHigh},"NODES",t.accentHigh);
+            if(hits && m_.diagnostics)hits->add({a.x,a.y,a.w-buttonWide-4,buttonHigh},m_.diagnostics,true);
+            control({a.x+a.w-buttonWide,a.y,buttonWide,buttonHigh},controls_.rows[0].enabled?"ON":"OFF",controls_.rows[0].toggle,true);
+            if(!total)label({a.x,a.y+rosterStart(s),a.w,44},controls_.rows[0].state,t.muted);
             {
                 // The grid: page by page from the left, each page filled row by row, two across.
                 const Rect view=rosterViewport(s);
@@ -162,9 +223,10 @@ private:
                     const auto& item=m_.nodes[i];
                     if(clipped){
                         clipped->fill(r,t.panel);clipped->outline(r,t.border);
-                        clipped->label({r.x+5,r.y+1,r.w-8,r.h-11},item.name,t.text,Align::Left,std::max(1,fitScale({0,0,r.w-8,r.h-11},item.name,t.textScale)));
+                        const int second=tileSecond(s);
+                        clipped->label({r.x+5,r.y+1,r.w-8,r.h-second},item.name,t.text,Align::Left,std::max(1,fitScale({0,0,r.w-8,r.h-second},item.name,t.textScale)));
                         // The second line is smaller, so that the tile stays narrow.
-                        clipped->label({r.x+5,r.y+r.h-11,r.w-8,10},item.state,color(t,item.role),Align::Left,1);
+                        clipped->label({r.x+5,r.y+r.h-second,r.w-8,second-1},item.state,color(t,item.role),Align::Left,tileSecondScale(s));
                     }
                     if(hits){const Rect seen=intersect(view,r);if(seen.w>0 && seen.h>0)hits->add(seen,item.action,true);}
                 }
@@ -175,6 +237,7 @@ private:
                     p->fill(rail,t.panel);p->fill({rail.x+scroll*(rail.w-thumb)/rosterLimit(s),rail.y,thumb,rail.h},t.accentHigh);
                 }
             }
+          }
             const auto& phone=controls_.rows[1];
             label({b.x,b.y,b.w,24},"BRIDGES",t.accentHigh);
             const bool narrow=b.w<280;                                 // Half a page on its side: the three choices take two rows, at full size.
@@ -191,7 +254,67 @@ private:
             label({link.x+5,link.y,link.w-10,25},controls_.accessoryLabel,t.text);
             label({link.x+5,link.y+25,link.w-10,22},m_.accessoryState,t.muted);
             if(hits)hits->add(link,controls_.accessory,true);
-            if(controls_.accept)control(acceptBounds(s),controls_.acceptLabel,controls_.accept);
+            if(controls_.accept && !m_.bridges)control(acceptBounds(s),controls_.acceptLabel,controls_.accept);
+        }
+    }
+    // The table: the page's switches in one strip, each its caption over what it is set to; the columns'
+    // headings; then a row to a node, as many columns as the width holds, the rightmost left out first.
+    void renderTable(Painter* p,HitList* hits,Size s,const Theme& t) const {
+        const bool large=largePage(s);
+        const int small=large?2:1;
+        for(size_t i=0;i<m_.controlCount;++i) {
+            const auto& c=m_.controls[i];
+            const Rect r=controlBounds(s,i);
+            if(p) {
+                p->fill(r,c.on?t.accent:t.panel);p->outline(r,c.on?t.accentHigh:t.border);
+                const uint16_t ink=c.on?t.background:t.text;
+                if(c.value[0]) {
+                    p->label({r.x+2,r.y+3,r.w-4,7*small},c.caption,c.on?t.background:t.muted,Align::Center,std::max(1,fitScale({0,0,r.w-4,7*small},c.caption,small)));
+                    const Rect value{r.x+2,r.y+5+7*small,r.w-4,r.h-7-7*small};
+                    p->label(value,c.value,ink,Align::Center,std::max(1,fitScale(value,c.value,t.textScale)));
+                } else p->label({r.x+2,r.y,r.w-4,r.h},c.caption,ink,Align::Center,std::max(1,fitScale({0,0,r.w-4,r.h},c.caption,t.textScale)));
+            }
+            if(hits && c.action)hits->add(r,c.action,true);
+        }
+        const Rect view=rosterViewport(s);
+        const int wide=6*t.textScale,gap=large?10:6;
+        // Which columns the width holds.
+        size_t shown=0;int used=0;
+        while(shown<m_.columnCount && used+int(m_.columns[shown].chars)*wide+gap<=view.w){used+=int(m_.columns[shown].chars)*wide+gap;++shown;}
+        const int spare=shown?(view.w-used)/int(shown):0;       // Shared out, so the table fills its room.
+        if(p) {
+            int x=view.x;
+            for(size_t j=0;j<shown;++j) {
+                const int w=int(m_.columns[j].chars)*wide+gap+spare;
+                p->label({x+gap/2,view.y-headingHeight(s),w-gap,headingHeight(s)-1},m_.columns[j].heading,t.muted,m_.columns[j].right?Align::Right:Align::Left,small);
+                x+=w;
+            }
+        }
+        if(!m_.count){if(p)p->label({view.x,view.y,view.w,std::min(view.h,44)},m_.empty,t.muted,Align::Left,std::max(1,fitScale({0,0,view.w,44},m_.empty,t.textScale)));return;}
+        const int limit=rosterLimit(s),scroll=std::clamp(int(m_.offset),0,limit),each=rowHeight(s),width=view.w-(limit?6:0);
+        std::optional<ClippedPainter> clipped;
+        if(p)clipped.emplace(*p,view);
+        for(size_t i=0;i<m_.count;++i) {
+            const Rect r{view.x,view.y+int(i)*each-scroll,width,each-2};
+            if(r.y+r.h<=view.y || r.y>=view.y+view.h)continue;
+            const auto& item=m_.nodes[i];
+            if(clipped) {
+                clipped->fill(r,t.panel);
+                int x=r.x;
+                for(size_t j=0;j<shown;++j) {
+                    const int w=int(m_.columns[j].chars)*wide+gap+spare;
+                    const char* text=j?item.cells[j-1]:item.name;
+                    // The second column says what the row is, in its role's colour; the rest are figures.
+                    clipped->label({x+gap/2,r.y,std::min(w-gap,width-(x-r.x)-gap/2),r.h},text,j==1?color(t,item.role):t.text,m_.columns[j].right?Align::Right:Align::Left,t.textScale);
+                    x+=w;
+                }
+            }
+            if(hits){const Rect seen=intersect(view,r);if(seen.w>0 && seen.h>0)hits->add(seen,item.action,true);}
+        }
+        if(p && limit) {
+            const int thumb=std::max(12,view.h*view.h/(int(m_.count)*each));
+            const Rect rail{view.x+view.w-3,view.y,3,view.h};
+            p->fill(rail,t.panel);p->fill({rail.x,rail.y+scroll*(view.h-thumb)/limit,rail.w,thumb},t.accentHigh);
         }
     }
 };

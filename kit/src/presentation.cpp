@@ -38,9 +38,10 @@ ListLayout listLayout(Size size,std::size_t count,std::size_t first,int rowLines
 // Rows are finger-sized where there is room: 44 pixels on a full page, 36 on a
 // page shortened by a frame's bands, and 24 only on small displays.
 int listRowPitch(Size s,int rowLines) {
-    if(rowLines==denseListRows)return 34+listRowGap(s,rowLines);
-    if(rowLines==compactListRows)return 40+listRowGap(s,rowLines);
-    return std::max(1,std::min(2,rowLines))*(s.width<240 || s.height<200?24:s.height<240?36:44)+chrome(s).gap;}
+    const bool large=largePage(s) && s.height>=240;
+    if(rowLines==denseListRows)return (large?46:34)+listRowGap(s,rowLines);
+    if(rowLines==compactListRows)return (large?54:40)+listRowGap(s,rowLines);
+    return std::max(1,std::min(2,rowLines))*(s.width<240 || s.height<200?24:s.height<240?36:large?58:44)+chrome(s).gap;}
 namespace {
 Rect scrollViewport(Size s,bool footer=true,int rowLines=1) {
     auto body=chrome(s).body;
@@ -137,7 +138,8 @@ void ListScreen::paint(Painter& p,Size size,const Theme& t) const {
         const uint16_t valueInk=tint(row.valueRole);
         if(row.subtitle) {
             const int bars=row.signalBars<0?0:std::min(5,row.signalBars);
-            const int barWidth=row.signalBars>=0?42:
+            const int unit=t.textScale>=3?3:2;                // The signal bars: half as large again beside large text.
+            const int barWidth=row.signalBars>=0?21*unit:
                 row.value && row.value[0]?static_cast<int>(std::strlen(row.value))*6*t.textScale+8:0;
             const bool compact=row.smallerSecondary && model_.rowLines>=compactListRows;
             // A dense row with two lines gives the title the larger share, so it clears the top edge.
@@ -170,7 +172,7 @@ void ListScreen::paint(Painter& p,Size size,const Theme& t) const {
             if(row.signalBars<0 && barWidth)ink.label({x+width-barWidth,rect.y,barWidth,titleHeight},row.value,valueInk,Align::Right,t.textScale);
             if(row.signalBars>=0)for(int b=0;b<5;++b) {
                 const int h=std::max(3,(b+1)*std::max(1,tallest)/5);
-                const Rect segment{x+width-38+b*8,foot-h,5,h};
+                const Rect segment{x+width-19*unit+b*4*unit,foot-h,5*unit/2,h};
                 if(b<bars)ink.fill(segment,tint(row.signalRole));
                 else ink.outline(segment,t.border);
             }

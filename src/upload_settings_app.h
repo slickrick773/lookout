@@ -27,6 +27,10 @@ public:
     ~UploadSettingsApp() {forget();}
 
     void networks(const recon::NetworkStore* store) {store_=store;}
+    // A board whose radio has no 5 GHz (the 4.3" board) while its nodes hear both bands: a name heard only
+    // up there is one this board cannot join as far as it has heard, and NETWORKS says so beside it. It can
+    // still be picked: the network may be on both bands and not yet heard on the lower.
+    void only24(bool yes) {only24_=yes;}
     // Coming in from UPLOAD: what was typed and not saved is gone, and the file is read again.
     void open() {forget();current_=Fields;scroll()=0;card_=Card::Reading;++statusAsked_;rebuild();}
     // The same, straight to one field's keyboard; OK or back there leads to the page.
@@ -87,7 +91,9 @@ protected:
             row("TYPE A NAME","HIDDEN");
             for(std::size_t n=0;n<heardCount_;++n) {
                 auto& r=row(heard_[n].name,text("%d DBM",heard_[n].signal));
-                r.subtitle=heard_[n].open?"OPEN":"LOCKED";r.smallerSecondary=r.elideTitle=true;
+                const bool beyond=only24_ && !heard_[n].low;
+                r.subtitle=beyond?"HEARD ON 5 GHZ ONLY":heard_[n].open?"OPEN":"LOCKED";r.smallerSecondary=r.elideTitle=true;
+                if(beyond)r.valueRole=R::Warning;
             }
             break;
         }
@@ -147,7 +153,7 @@ protected:
     }
 
 private:
-    struct Heard {char name[33];int8_t signal;bool open;};
+    struct Heard {char name[33];int8_t signal;bool open;bool low;};     // `low`: heard on a 2.4 GHz channel, where every board's radio reaches.
     static constexpr std::size_t mostHeard=maxRows-1;
     Page under() const {return current_==Ask?asked_:current_;}
     void save() {if(edits_.any() && card_!=Card::Saving && card_!=Card::Reading){card_=Card::Saving;++saveAsked_;}}
@@ -182,8 +188,9 @@ private:
             if(!n.name[0])continue;
             Heard* same=nullptr;
             for(std::size_t h=0;h<heardCount_;++h)if(!std::strcmp(heard_[h].name,n.name))same=&heard_[h];
-            if(same){if(n.signal>same->signal){same->signal=n.signal;same->open=n.security==0;}continue;}
-            Heard next{};std::snprintf(next.name,sizeof next.name,"%s",n.name);next.signal=n.signal;next.open=n.security==0;
+            const bool low=n.channel<=14;                    // No channel said counts as within reach.
+            if(same){if(n.signal>same->signal){same->signal=n.signal;same->open=n.security==0;}same->low=same->low || low;continue;}
+            Heard next{};std::snprintf(next.name,sizeof next.name,"%s",n.name);next.signal=n.signal;next.open=n.security==0;next.low=low;
             if(heardCount_<mostHeard)heard_[heardCount_++]=next;
             else {
                 auto weakest=std::min_element(heard_.begin(),heard_.end(),[](const Heard& a,const Heard& b){return a.signal<b.signal;});
@@ -197,7 +204,7 @@ private:
     Page current_=Fields,asked_=Fields;Field typing_=Field::WifiName;Card card_=Card::Reading;
     bool leaving_=false;upload::KeyEdits edits_{};upload::KeyStatus known_{};
     uint32_t statusAsked_=0,saveAsked_=0;
-    const recon::NetworkStore* store_=nullptr;
+    const recon::NetworkStore* store_=nullptr;bool only24_=false;
     std::array<Heard,mostHeard> heard_{};std::size_t heardCount_=0;
 };
 }

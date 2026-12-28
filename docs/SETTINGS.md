@@ -48,9 +48,5 @@ Not in the example yet: touch calibration, and OTA update.
   run loop in both orientations: live theme, brightness limits, text size,
   rotation with a resize, tabs that keep their scroll position, and RESTORE
   with cancel.
-- Board, November 11, 2026: on one Waveshare C5 3.5 the owner confirmed that
-  BRIGHTNESS changes the backlight, ROTATION turns the screen with taps still
-  landing correctly, and THEME changes the colours at once. The other tabs
-  were not reported on item by item. Nothing was measured.
 - Every page uses plain names. There is no alternative set of branded names
-  and no setting for one: the owner ruled that out.
+  and no setting for one.

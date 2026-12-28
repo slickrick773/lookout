@@ -25,6 +25,9 @@
 // The serial port gets counts, statuses and file numbers only: never a key, a network name or
 // anything from a recording. The server's certificate is checked against the built-in bundle.
 #include "upload_plan.h"
+#include "node_pack.h"
+#include <esp_partition.h>
+#include <esp_heap_caps.h>
 #include <esp_tls.h>
 #include <esp_crt_bundle.h>
 #include <lwip/sockets.h>
@@ -97,7 +100,7 @@ static constexpr bool dryRun=false;
 #endif
 
 // ---- The card's side: runs in the card task ----
-enum class Op : uint8_t {None,Keys,List,Marks,Read,Mark,Close,Join,Leave,Plain};
+enum class Op : uint8_t {None,Keys,List,Marks,Read,Mark,Close,Join,Leave,Plain,Part};
 struct Found {uint16_t number;uint32_t size;};
 static constexpr size_t mostFound=512,ioBytes=16384;
 static struct {
@@ -150,6 +153,21 @@ static void cardService() {
         esp_wifi_set_ps(powerSaveBefore);                 // Joining a network can turn modem sleep on: put back what was.
         if(nodes::on)c5::NodeRadio::channel(nodes::link::reportChannel);
         result=0;
+    } else if(op==Op::Part) {
+        // A stretch of a part of the flash, by the part's name: the node images the firmware carries
+        // (node_update_run.h). From this task for the reason above. A kilobyte at a time through
+        // internal memory that is given back, and never mapped whole: the mapping's entries are
+        // shared with external memory, and what asks keeps its buffer there. No card is needed.
+        // Asked for no bytes, the answer is the part's size; less than nought for no such part.
+        namespace pack=lookout::nodepack;
+        const esp_partition_t* part=esp_partition_find_first(static_cast<esp_partition_type_t>(pack::partitionType),ESP_PARTITION_SUBTYPE_ANY,ask.name);
+        if(part && !ask.length)result=static_cast<int>(part->size);
+        else if(part) {
+            auto* piece=static_cast<uint8_t*>(heap_caps_malloc(pack::pieceBytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+            if(pack::inPieces([part](uint32_t at,uint8_t* into,size_t bytes){return esp_partition_read(part,at,into,bytes)==ESP_OK;},
+                              part->size,ask.offset,ask.buffer,ask.length,piece,pack::pieceBytes))result=static_cast<int>(ask.length);
+            heap_caps_free(piece);
+        }
     } else if(matchlog::Sink::mount()) switch(op) {
     case Op::Keys: {
         // A change made on the board that power-off cut short leaves the keys under another name. All of the
@@ -320,6 +338,7 @@ static unsigned count(const up::Keys& keys,bool listAgain=true) {
             default: break;
             }
         }
+        if(owes)++due;
     }
     show([&](View& v){v.network=keys.network();for(size_t s=0;s<up::serviceCount;++s){const bool stopped=v.service[s].stopped;v.service[s]=totals[s];v.service[s].stopped=stopped;}});
     return due;

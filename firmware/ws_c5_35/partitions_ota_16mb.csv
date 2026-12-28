@@ -2,7 +2,7 @@
 #
 # nvs and otadata keep the standard offsets/sizes (0x9000/0x5000 and
 # 0xe000/0x2000) so saved settings survive a table change. App slots are 6 MB
-# each against a ~1.5 MB image -- the C5 build links large (Arduino core 3 /
+# each against a ~3.4 MB image -- the C5 build links large (Arduino core 3 /
 # IDF 5.5) and the 16 MB part has the room.
 #
 #   0x009000   20 KB  nvs
@@ -10,7 +10,11 @@
 #   0x010000    6 MB  app0
 #   0x610000    6 MB  app1
 #   0xC10000   64 KB  coredump
-#   0xC20000  ~3.9 MB (free)      unassigned
+#   0xC20000  3,968 KB nodes      the radio nodes' signed images (tools/node_pack.py,
+#                                 docs/NODE_UPDATES.md): read only, to the end of the 16 MB
+#
+# Everything above `nodes` is where it was before that part was added, so a board on
+# the older table keeps its settings and its program through the change.
 #
 # Name,   Type, SubType, Offset,    Size,     Flags
 nvs,      data, nvs,     0x9000,    0x5000,
@@ -18,3 +22,4 @@ otadata,  data, ota,     0xe000,    0x2000,
 app0,     app,  ota_0,   0x10000,   0x600000,
 app1,     app,  ota_1,   0x610000,  0x600000,
 coredump, data, coredump,0xC10000,  0x10000,
+nodes,    0x40, 0x00,    0xC20000,  0x3E0000, readonly

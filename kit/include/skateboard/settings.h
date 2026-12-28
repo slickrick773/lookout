@@ -138,8 +138,8 @@ public:
         } else if (item.kind == SettingKind::Toggle) {
             const int height = r.control.h - 4, width = height * 2;
             r.value = {r.control.x + r.control.w - width, r.control.y + 2, width, height};
-        } else if (item.kind == SettingKind::Command && buttonWidth(item.value) <= r.control.w && r.control.h >= buttonHeight - 4) {
-            const int w = buttonWidth(item.value), h = std::min(buttonHeight, r.control.h);
+        } else if (item.kind == SettingKind::Command && commandWidth(item.value, scale) <= r.control.w && r.control.h >= buttonHeight - 4) {
+            const int w = commandWidth(item.value, scale), h = std::min(buttonHeight * std::max(scale, 2) / 2, r.control.h);
             r.value = {r.control.x + r.control.w - w, r.row.y + (r.row.h - h) / 2, w, h};
         } else {
             r.value = r.control;
@@ -237,6 +237,14 @@ public:
     }
 
 private:
+    // A command's button: the kit's own widths at the ordinary text size, and as much wider as the text is larger,
+    // so that a word that fits at one size fits at every size.
+    static int commandWidth(const char* label, int scale) {
+        if (scale <= 2) return buttonWidth(label);
+        const int words = label ? static_cast<int>(std::strlen(label)) * 6 * scale + 2 * scale : 0;
+        for (int w : buttonWidths) if (words <= w * scale / 2) return w * scale / 2;
+        return words;
+    }
     static bool wraps(SettingKind kind) { return kind == SettingKind::Choice || kind == SettingKind::Info || kind == SettingKind::Command; }
     static int splitOf(SettingKind kind, int width) { return kind == SettingKind::Step ? width / 2 : width * 11 / 20; }
     // Where the label's side ends in a row `w` wide. The shares are fixed so that values line up;

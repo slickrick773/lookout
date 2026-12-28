@@ -35,6 +35,29 @@ int main() {
     assert(NodeRoles::deal(many.data(),17)==3 && many[2].bluetooth && count(many)==3);
     for(std::size_t i=11;i<17;++i)many[i].live=false;
     assert(NodeRoles::deal(many.data(),17)==1 && many[0].bluetooth && count(many)==1);
+    // A node whose radio has no 5 GHz is first for the role, wherever it sits: it takes it from
+    // the one that had it, and keeps it at the next deal.
+    std::vector<One> narrow(6,One{true,true,false});
+    assert(NodeRoles::deal(narrow.data(),narrow.size())==1 && narrow[0].bluetooth);
+    narrow[4].first=true;
+    assert(NodeRoles::deal(narrow.data(),narrow.size())==1 && narrow[4].bluetooth && !narrow[0].bluetooth && count(narrow)==1);
+    assert(NodeRoles::deal(narrow.data(),narrow.size())==1 && narrow[4].bluetooth && count(narrow)==1);
+    // Two such nodes and one wanted: the one that has it keeps it, though the other sits lower.
+    narrow[2].first=true;
+    assert(NodeRoles::deal(narrow.data(),narrow.size())==1 && narrow[4].bluetooth && !narrow[2].bluetooth && count(narrow)==1);
+    // It goes silent: the other such node takes it, not the lowest place.
+    narrow[4].live=false;
+    assert(NodeRoles::deal(narrow.data(),narrow.size())==1 && narrow[2].bluetooth && !narrow[0].bluetooth && count(narrow)==1);
+    // Being first does not make a node able, nor make the role wanted of two.
+    std::vector<One> unable{{true,true,false},{true,true,false},{true,false,false,true}};
+    assert(NodeRoles::deal(unable.data(),unable.size())==1 && unable[0].bluetooth && !unable[2].bluetooth);
+    std::vector<One> pair{{true,true,false},{true,true,false,true}};
+    assert(NodeRoles::deal(pair.data(),pair.size())==0 && count(pair)==0);
+    // Twelve with one such node: it and the lowest other. Then down to eleven: it alone.
+    std::vector<One> dozen(12,One{true,true,false});dozen[7].first=true;
+    assert(NodeRoles::deal(dozen.data(),dozen.size())==2 && dozen[7].bluetooth && dozen[0].bluetooth && count(dozen)==2);
+    dozen[11].live=false;
+    assert(NodeRoles::deal(dozen.data(),dozen.size())==1 && dozen[7].bluetooth && !dozen[0].bluetooth && count(dozen)==1);
     // A place marked for the role that is not live does not hold it.
     std::vector<One> stale{{false,true,true},{true,true,false},{true,true,false},{true,true,false}};
     assert(NodeRoles::deal(stale.data(),stale.size())==1 && !stale[0].bluetooth && stale[1].bluetooth);
