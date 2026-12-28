@@ -1,0 +1,11 @@
+Apache Mynewt NimBLE
+Copyright 2015-2021 The Apache Software Foundation
+Modifications Copyright 2017-2026 Espressif Systems (Shanghai) CO., LTD.
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+Portions of this software were developed at
+Runtime Inc, copyright 2015.
+
+Licensed under the Apache License 2.0: Apache-2.0.txt.

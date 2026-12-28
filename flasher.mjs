@@ -4,15 +4,21 @@
 // parseTable, describeApp and readInBlocks are the ESP32-C5-BSP web doctor's
 // (web/doctor/doctor.mjs), unchanged in what they do.
 
-export const BOOTLOADER_AT = 0x2000;   // On the C5 the ROM loads the bootloader from here, not from 0.
+export const BOOTLOADER_AT = 0x2000;   // On the C5 and the S31 the ROM loads the bootloader from here, not from 0.
 export const TABLE_AT = 0x8000;
 export const TABLE_SIZE = 0xC00;
 export const IMAGE_MAGIC = 0xE9;
 export const SAVE_SIZE = 0x10000;      // The first 64 KB: bootloader, table, saved settings, start-up choice.
 // What a pack is for, and the number a node image's own mark gives its board.
-export const KINDS = ['handheld', 'xiao', 'tdongle'];
+export const KINDS = ['handheld', 'xiao', 'tdongle', 'manager43'];
 export const KIND_NAMES = { handheld: 'Lookout handheld (Waveshare ESP32-C5-Touch-LCD-3.5)', xiao: 'Lookout node (Seeed XIAO ESP32-C5)',
-  tdongle: 'Lookout node (LilyGO T-Dongle C5)' };
+  tdongle: 'Lookout node (LilyGO T-Dongle C5)', manager43: 'Lookout 4.3" board (Waveshare ESP32-S31-Touch-LCD-4.3C)' };
+// The chip each is built round: a plan's word for it, and the loader's.
+export const CHIP_NAMES = { esp32c5: 'ESP32-C5', esp32s31: 'ESP32-S31' };
+export const chipOf = kind => kind === 'manager43' ? 'esp32s31' : 'esp32c5';
+// Why this pack must not go on a board with this chip, or ''.
+export const chipProblem = (kind, chip) => chip === CHIP_NAMES[chipOf(kind)] ? ''
+  : `This board's chip is an ${chip || 'unknown one'}; the pack is for an ${CHIP_NAMES[chipOf(kind)]}. Nothing will be written.`;
 export const NODE_BOARD = { xiao: 1, tdongle: 2 };
 
 function text(raw, at, n) {
@@ -173,9 +179,25 @@ export function nodeMark(data) {
   const [build, board] = [...found][0].split(' ').map(Number);
   return { build, board };
 }
+// What the 4.3" board's program says of itself: which board it is for and its build. null without exactly one such mark.
+export function boardMark(data) {
+  const text = new TextDecoder('latin1').decode(data), found = new Set();
+  for (const m of text.matchAll(/LOOKOUT-BOARD-IMAGE board=(\d{1,3}) build=([0-9A-Za-z.+-]{1,40})\0/g)) found.add(m[1] + ' ' + m[2]);
+  if (found.size !== 1) return null;
+  const [board, build] = [...found][0].split(' ');
+  return { board: Number(board), build };
+}
 // Why this program is not the one the plan describes, or ''. The layouts of the handheld and the nodes
 // are the same in another product of the same boards, so the table alone cannot tell.
 export function markProblem(plan, data) {
+  if (plan.kind === 'manager43') {
+    const own = boardMark(data);
+    if (!own) return 'its program does not say which board it is for';
+    if (own.board !== 1) return `its program is marked for board ${own.board}, not this pack's (1)`;
+    if (own.build.endsWith('+') || !own.build.toUpperCase().endsWith('-' + plan.commit.slice(0, 7).toUpperCase()))
+      return `its program is build ${own.build}, not the commit the pack names (${plan.commit.slice(0, 7)})`;
+    return '';
+  }
   const mark = imageMark(data);
   if (!mark) return 'its program does not say what it is';
   if (mark.product !== 'LOOKOUT') return `its program is ${mark.product[0] + mark.product.slice(1).toLowerCase()}'s, not Lookout's`;
@@ -194,17 +216,71 @@ export function markProblem(plan, data) {
   return '';
 }
 
+// The radio nodes' signed images as a handheld carries them in its own flash (src/node_pack.h, made by
+// tools/node_pack.py): one sector that says what is where, then each image. What it lists, or null if this
+// is not such a file whole: [{ board, build, offset, bytes }].
+export const NODES_FILE = 'nodes.bin', NODES_PART = ['nodes', 0x40, 0, 0xC20000, 0x3E0000];
+export function crc32(data) {
+  let crc = 0xFFFFFFFF;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+  }
+  return ~crc >>> 0;
+}
+export function nodeImages(data) {
+  const SECTOR = 4096;
+  if (!(data instanceof Uint8Array) || data.length < SECTOR || text(data, 0, 8) !== 'LKNODES1') return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (crc32(data.subarray(0, SECTOR - 4)) !== view.getUint32(SECTOR - 4, true)) return null;
+  const count = data[8], found = [];
+  if (!count || count > 8 || data[9] || data[10] || data[11] || view.getUint32(12, true) !== data.length) return null;
+  let from = SECTOR;
+  for (let i = 0; i < count; i++) {
+    const at = 16 + 16 * i, board = data[at], build = view.getUint16(at + 2, true), offset = view.getUint32(at + 4, true), bytes = view.getUint32(at + 8, true);
+    if (!board || data[at + 1] || !build || !bytes || offset % SECTOR || offset < from || offset + bytes > data.length || found.some(f => f.board === board)) return null;
+    found.push({ board, build, offset, bytes });
+    from = offset + bytes;
+  }
+  return found;
+}
+// Why a handheld pack's node images are not the ones its plan describes, or ''. Each image says for itself
+// which node board and build it is, whose it is, and from which commit, as a node's own pack must.
+export function nodesProblem(plan, data) {
+  const found = nodeImages(data);
+  if (!found) return 'its node images are not a whole file of them';
+  const said = Array.isArray(plan.nodeImages) ? plan.nodeImages : [];
+  if (JSON.stringify(said.map(n => [n.board, n.build, n.bytes])) !== JSON.stringify(found.map(f => [f.board, f.build, f.bytes])))
+    return 'its node images are not the boards, builds and sizes its plan names';
+  for (const f of found) {
+    const kind = Object.keys(NODE_BOARD).find(k => NODE_BOARD[k] === f.board), image = data.subarray(f.offset, f.offset + f.bytes);
+    if (!kind) return `one of its node images is for a board this page does not know (${f.board})`;
+    if (image[0] !== IMAGE_MAGIC) return `its node image for the ${kind} is not a program`;
+    const why = markProblem({ kind, commit: plan.commit, nodeBuild: f.build }, image);
+    if (why) return `of its node image for the ${kind}: ${why}`;
+  }
+  return '';
+}
+
 // A pack's plan from the site, checked before anything is trusted: four pieces
 // (bootloader, table, a blank start-up choice, the program) at the addresses
 // its own table says, nothing below 0x2000, nothing overlapping, nothing into
-// the saved settings.
+// the saved settings. A handheld's pack may have a fifth, the node images for
+// the part of its flash that carries them; a handheld pack from before that has four.
 export function validatePlan(plan) {
   const bad = why => { throw Error('This pack is not usable: ' + why); };
-  if (!plan || plan.chip !== 'esp32c5' || !KINDS.includes(plan.kind) || !Array.isArray(plan.parts) || plan.parts.length !== 4) bad('wrong shape');
+  if (!plan || !KINDS.includes(plan.kind) || plan.chip !== chipOf(plan.kind) || !Array.isArray(plan.parts)) bad('wrong shape');
+  const withNodes = plan.kind === 'handheld' && plan.parts.length === 5;
+  if (plan.parts.length !== 4 && !withNodes) bad('wrong shape');
   if (!/^[0-9a-f]{7,40}$/.test(plan.commit || '')) bad('no commit');
   if (plan.flashBytes !== LAYOUT_BYTES[plan.kind]) bad('no flash size, or not that board\'s');
   if (plan.kind in NODE_BOARD && (plan.nodeBoard !== NODE_BOARD[plan.kind] || !Number.isInteger(plan.nodeBuild))) bad('its image is marked for another board');
-  const want = [['bootloader.bin', BOOTLOADER_AT, 0x6000], ['partitions.bin', TABLE_AT, 0x1000], ['otadata.bin', null, 0x2000], ['firmware.bin', null, null]];
+  const want = [['bootloader.bin', BOOTLOADER_AT, 0x6000], ['partitions.bin', TABLE_AT, 0x1000], ['otadata.bin', null, 0x2000], ['firmware.bin', null, null],
+    [NODES_FILE, NODES_PART[3], NODES_PART[4]]];
+  const listed = plan.nodeImages;
+  if (withNodes !== (listed !== undefined)) bad('its node images and its plan\'s word for them do not go together');
+  if (withNodes && (!Array.isArray(listed) || !listed.length || listed.length > 8 ||
+    listed.some(n => !n || ![n.board, n.build, n.bytes].every(v => Number.isInteger(v) && v > 0)))) bad('its plan does not say which node images it carries');
   plan.parts.forEach((p, i) => {
     if (p.file !== want[i][0]) bad('unexpected file ' + p.file);
     if (!Number.isInteger(p.offset) || !Number.isInteger(p.bytes) || p.bytes <= 0 || p.bytes % 4) bad('bad size for ' + p.file);
@@ -224,27 +300,35 @@ export function validatePlan(plan) {
 }
 
 // The layouts this page may write, by what the pack is for: label, type, subtype, offset, size. A pack
-// whose own table is anything else is not written, whatever its plan says of itself.
-const HANDHELD_LAYOUT = [['nvs', 1, 2, 0x9000, 0x5000], ['otadata', 1, 0, 0xE000, 0x2000], ['app0', 0, 16, 0x10000, 0x600000],
+// whose own table is anything else is not written, whatever its plan says of itself. A handheld has two:
+// the one every handheld had until the node images were given a part of the flash, and that one with the
+// part after it, in what was left unassigned. Nothing before the part moved.
+const HANDHELD_LAYOUT_BEFORE = [['nvs', 1, 2, 0x9000, 0x5000], ['otadata', 1, 0, 0xE000, 0x2000], ['app0', 0, 16, 0x10000, 0x600000],
   ['app1', 0, 17, 0x610000, 0x600000], ['coredump', 1, 3, 0xC10000, 0x10000]];
+const HANDHELD_LAYOUT = [...HANDHELD_LAYOUT_BEFORE, NODES_PART];
 const NODE_LAYOUT = [['nvs', 1, 2, 0x9000, 0x5000], ['otadata', 1, 0, 0xE000, 0x2000], ['app0', 0, 16, 0x10000, 0x330000],
   ['app1', 0, 17, 0x340000, 0x330000], ['spiffs', 1, 130, 0x670000, 0x180000], ['coredump', 1, 3, 0x7F0000, 0x10000]];
-export const LAYOUTS = { handheld: HANDHELD_LAYOUT, xiao: NODE_LAYOUT, tdongle: NODE_LAYOUT };
-export const LAYOUT_BYTES = { handheld: 16 << 20, xiao: 8 << 20, tdongle: 8 << 20 };
+// The 4.3" board's, with two places for its program (firmware/s31_43c_manager/partitions_ota.csv).
+const MANAGER_LAYOUT = [['nvs', 1, 2, 0x9000, 0x6000], ['phy_init', 1, 1, 0xF000, 0x1000], ['ota_0', 0, 16, 0x10000, 0x5F0000],
+  ['ota_1', 0, 17, 0x600000, 0x5F0000], ['otadata', 1, 0, 0xBF0000, 0x2000]];
+export const LAYOUTS = { handheld: [HANDHELD_LAYOUT, HANDHELD_LAYOUT_BEFORE], xiao: [NODE_LAYOUT], tdongle: [NODE_LAYOUT], manager43: [MANAGER_LAYOUT] };
+export const LAYOUT_BYTES = { handheld: 16 << 20, xiao: 8 << 20, tdongle: 8 << 20, manager43: 16 << 20 };
 const layoutOf = raw => (parseTable(raw) || []).map(p => [p.label, p.type, p.subtype, p.offset, p.size]);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// What a table on a board is laid out for: 'handheld', 'node', or '' for anything else (or nothing).
-export const layoutFamily = raw => same(layoutOf(raw), HANDHELD_LAYOUT) ? 'handheld' : same(layoutOf(raw), NODE_LAYOUT) ? 'node' : '';
+// What a table on a board is laid out for: 'handheld', 'node', '4.3" board', or '' for anything else (or nothing).
+export const layoutFamily = raw => LAYOUTS.handheld.some(l => same(layoutOf(raw), l)) ? 'handheld' : same(layoutOf(raw), NODE_LAYOUT) ? 'node'
+  : same(layoutOf(raw), MANAGER_LAYOUT) ? '4.3" board' : '';
+export const familyOf = kind => kind === 'handheld' ? 'handheld' : kind === 'manager43' ? '4.3" board' : 'node';
 
 // A pack's pieces as fetched, against the pack's own partition table: the layout is the one this page
 // knows for that board, each piece goes exactly where that table puts it, and the saved settings are
 // the table's, not the plan's word for them. Run after the pieces' hashes have been checked.
 export function checkPieces(plan) {
   const bad = why => { throw Error('This pack is not usable: ' + why); };
-  const [bootloader, tablePiece, choice, program] = plan.parts;
+  const [bootloader, tablePiece, choice, program, nodes] = plan.parts;
   if (plan.parts.some(p => !(p.data instanceof Uint8Array) || p.data.length !== p.bytes)) bad('a piece is missing');
   if (plan.flashBytes !== LAYOUT_BYTES[plan.kind]) bad('it does not name that board\'s flash size');
-  if (!same(layoutOf(tablePiece.data), LAYOUTS[plan.kind])) bad('its partition table is not the layout this page knows for that board');
+  if (!LAYOUTS[plan.kind].some(l => same(layoutOf(tablePiece.data), l))) bad('its partition table is not the layout this page knows for that board');
   const table = parseTable(tablePiece.data);
   if (table.some(p => p.offset + p.size > plan.flashBytes)) bad('its table runs past the end of the flash');
   const otadata = table.find(p => p.type === 1 && p.subtype === 0), nvs = table.find(p => p.type === 1 && p.subtype === 2);
@@ -255,6 +339,15 @@ export function checkPieces(plan) {
   if (bootloader.data[0] !== IMAGE_MAGIC || program.data[0] !== IMAGE_MAGIC) bad('a piece is not what its name says');
   const mark = markProblem(plan, program.data);
   if (mark) bad(mark);
+  // The node images go in the part the table gives them and nowhere else. A table with the part and a pack
+  // without the images is let through: the board keeps what that part held, and its card is used as before.
+  if (nodes) {
+    const part = table.find(p => p.label === NODES_PART[0] && p.type === NODES_PART[1]);
+    if (!part) bad('it carries node images and its table has no part for them');
+    if (nodes.offset !== part.offset || nodes.bytes > part.size) bad('its node images are not aimed at their part of the table, or do not fit it');
+    const why = nodesProblem(plan, nodes.data);
+    if (why) bad(why);
+  }
   for (const p of plan.parts)
     if (p.offset < nvs.offset + nvs.size && nvs.offset < p.offset + p.bytes) bad(p.file + ' would overwrite the saved settings');
   plan.nvs = { offset: nvs.offset, size: nvs.size };
@@ -300,7 +393,10 @@ export function packFacts(plan, nowMs, bench = false) {
 }
 // Everything a plan says that decides what is written and where, as one line to compare.
 export const planLine = p => JSON.stringify([p.chip, p.kind, p.commit, p.assembledAt ?? null, p.flashBytes, p.nodeBoard ?? null, p.nodeBuild ?? null,
-  (Array.isArray(p.parts) ? p.parts : []).map(x => [x.file, x.offset, x.bytes, x.sha256, x.md5])]);
+  (Array.isArray(p.parts) ? p.parts : []).map(x => [x.file, x.offset, x.bytes, x.sha256, x.md5]),
+  (Array.isArray(p.nodeImages) ? p.nodeImages : []).map(n => [n.board, n.build, n.bytes]),
+  // The card's files a handheld's pack may carry beside its pieces (card_step.mjs): another pack if they differ.
+  p.card && Array.isArray(p.card.files) ? [p.card.pack ?? null, p.card.files.map(f => [f?.file, f?.bytes, f?.sha256])] : null]);
 // Whether the folder now serves another pack than the one this page loaded: '' or what to say. The plan
 // served is checked as a plan before it is compared, and all of it is compared: the commit, the time and the
 // pieces' SHA-256 alone left the addresses, sizes, MD5s and the node's marks to differ unseen.

@@ -1,0 +1,79 @@
+{
+ "lookout_card_pack": 1,
+ "name": "lookout-0.4.0-card",
+ "version": "0.4.0",
+ "source": "2c66d12",
+ "made": "2026-12-28",
+ "files": [
+  {
+   "name": "lookout_node_1.bin",
+   "bytes": 1478096,
+   "sha256": "6b91770f5d5f60b5c76faa2b9533fa80fabc23ab1d46e50acee16ebab4525706",
+   "what": "node image",
+   "board": 1,
+   "board_name": "XIAO ESP32-C5",
+   "build": 28
+  },
+  {
+   "name": "lookout_node_1.upd",
+   "bytes": 263,
+   "sha256": "7ac2a49c2c2b24780d754795e18332cee5631e3faac4e766c258d5666b4f9ad5",
+   "what": "node image description, signed",
+   "board": 1,
+   "board_name": "XIAO ESP32-C5",
+   "build": 28
+  },
+  {
+   "name": "lookout_node_2.bin",
+   "bytes": 1504496,
+   "sha256": "b155d012e3ed56b616f874e838c4f743ee5e1eb0d8582ba0c6620da8f19c32cf",
+   "what": "node image",
+   "board": 2,
+   "board_name": "T-Dongle C5",
+   "build": 28
+  },
+  {
+   "name": "lookout_node_2.upd",
+   "bytes": 263,
+   "sha256": "80c74678dc6960bd7140cef4bbddf8707248cfb237890091163697c6464cd002",
+   "what": "node image description, signed",
+   "board": 2,
+   "board_name": "T-Dongle C5",
+   "build": 28
+  },
+  {
+   "name": "vendors.bin",
+   "bytes": 2682774,
+   "sha256": "9b2113c39703bb18b37259e78f880061c630acd9e5b143d6e56ff6422e664fb6",
+   "what": "makers' names",
+   "from": "tshark 4.6.9 -G manuf",
+   "date": "2026-12-28",
+   "date_is": "the day the registry was exported",
+   "exporter_says": "Licensed under the terms of the GNU General Public License (version 2 or later).",
+   "prefixes": 58321
+  },
+  {
+   "name": "vendors_notice.txt",
+   "bytes": 1695,
+   "sha256": "934c5dbe80549a6114cf7d2bafb15de0fec141d9332280b13bca9c59b85cd17e",
+   "what": "where the makers' names come from, and their terms"
+  }
+ ],
+ "flash": {
+  "name": "lookout-0.4.0-nodes.bin",
+  "bytes": 2987248,
+  "sha256": "a3b7bca6e2cacacb9293036676920fa70d0993648386ddc0b429933f5babd479",
+  "images": [
+   {
+    "board": 1,
+    "build": 28,
+    "bytes": 1478096
+   },
+   {
+    "board": 2,
+    "build": 28,
+    "bytes": 1504496
+   }
+  ]
+ }
+}

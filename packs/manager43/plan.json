@@ -1,0 +1,43 @@
+{
+  "chip": "esp32s31",
+  "kind": "manager43",
+  "commit": "2c66d128c20b3d0fcd198e7445caadbb54344846",
+  "assembledAt": 1798442208,
+  "flashBytes": 16777216,
+  "parts": [
+    {
+      "file": "bootloader.bin",
+      "offset": 8192,
+      "bytes": 22352,
+      "sha256": "6b29eaf6d28e2dc4040c7cb302fd98e045aa0668ded8bddad6803e1b8fa19e0a",
+      "md5": "978dd935e154147e4c79710a26d713bd"
+    },
+    {
+      "file": "partitions.bin",
+      "offset": 32768,
+      "bytes": 3072,
+      "sha256": "201db3b355a87caa999f903399da0e1c9befb2781dcc9264e704e7cdf65c8165",
+      "md5": "64280cecbe45cbba40feb736a1a7f811"
+    },
+    {
+      "file": "otadata.bin",
+      "offset": 12517376,
+      "bytes": 8192,
+      "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f",
+      "md5": "84d04c9d6cc8ef35bf825d51a5277699"
+    },
+    {
+      "file": "firmware.bin",
+      "offset": 65536,
+      "bytes": 2664816,
+      "sha256": "f2fa2653d9e21818807a1306c6b02b4f92b4865a649e378c33eead32f9f4ce9c",
+      "md5": "a09c775e65df3fa09cf68ee135b6c745"
+    }
+  ],
+  "nvs": {
+    "offset": 36864,
+    "size": 24576
+  },
+  "build": "0.4.0-2C66D12",
+  "board": 1
+}

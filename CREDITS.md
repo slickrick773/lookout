@@ -37,6 +37,28 @@ T-Dongle, which link the same things as each other. The Arduino libraries a node
 | ESP32-C5-BSP | slickrick773; the parts by others are listed there | MIT, Apache 2.0 for five files, TFT_eSPI's for eight | handheld |
 | Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` | handheld and nodes |
 
+### The 4.3" board
+
+Read the same way from its own image. It is built with ESP-IDF alone: no Arduino core, so nothing in it is LGPL.
+
+| What | Whose | Licence |
+| --- | --- | --- |
+| ESP-IDF 6.1, with the Wi-Fi, Bluetooth and radio libraries that come as binaries | Espressif Systems | Apache 2.0 |
+| `esp_codec_dev` 1.5.10, for the sound chip | Espressif Systems | [Apache 2.0](licenses/Apache-2.0.txt) |
+| NimBLE | The Apache Software Foundation, with Espressif's changes | Apache 2.0 |
+| TinyCrypt | Intel | BSD |
+| FreeRTOS kernel | Amazon.com and others | MIT |
+| lwIP | Swedish Institute of Computer Science | BSD |
+| wpa_supplicant | Jouni Malinen and contributors | BSD |
+| Mbed TLS 4.1 and TF-PSA-Crypto | Arm and contributors | Apache 2.0 |
+| picolibc, and the newlib it comes from | Keith Packard, Red Hat and others | BSD and alike |
+| FatFs | ChaN | FatFs licence (BSD style) |
+| TLSF allocator | Matthew Conte | BSD |
+| The undefined-behaviour checks' runtime | Linaro | BSD |
+| Mozilla's list of certificate authorities, for uploads and updates | Mozilla | [MPL 2.0](https://www.mozilla.org/MPL/2.0/); the list itself is in [ESP-IDF](https://github.com/espressif/esp-idf/tree/v6.1/components/mbedtls/esp_crt_bundle) |
+| GCC's support libraries, C++'s among them | Free Software Foundation | GPL 3 with the runtime exception, which allows this use |
+| Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` |
+
 ## Thanks, for facts and ideas (no code)
 
 - [SGT. WARHOG](https://github.com/0ct0sec/SGTWARHOG) by 0ct0 (MIT): how the C5's radio can be read raw, and the idea of
@@ -53,7 +75,7 @@ public. File formats and interfaces are those WiGLE, WarDrift, WDG Wars, WarDriv
 
 ## The LGPL part
 
-The Arduino core is LGPL 2.1 and is linked into each image. Its text is in `licenses/`, and a zip of the image's
+The Arduino core is LGPL 2.1 and is linked into the handheld's image and each node's. Its text is in `licenses/`, and a zip of the image's
 compiled parts goes beside each release so that it can be linked again with a changed core. The same zip holds
 the source of the core and of its libraries as they were built, in `arduino-source/`. Lookout's handheld
 builds the core's SD library with one file changed (a block the card rejects is sent again); the changed file says

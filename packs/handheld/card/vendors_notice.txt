@@ -1,0 +1,33 @@
+WHERE THE NAMES IN vendors.bin COME FROM
+
+vendors.bin holds a maker's name for the first 24, 28 or 36 bits of a device's address:
+58321 prefixes. Lookout shows the name as VENDOR.
+
+The names are the registry of the IEEE Registration Authority as Wireshark carries it. The manual
+that comes with Wireshark 4.6.9 calls its list "official information from the IEEE Registration
+Authority", compiled into the program and written out with `tshark -G manuf`. Lookout made this
+file from that export with tools/build_vendor_index.py: the short name of each prefix, as the export has it.
+
+  Made from: tshark 4.6.9 -G manuf
+  Date:      2026-12-28 (the day the registry was exported)
+
+To make it again: `tshark -G manuf > manuf.tsv`, then
+`python3 tools/build_vendor_index.py manuf.tsv vendors.bin` (docs/VENDOR_NAMES.md).
+
+TERMS
+
+The program that wrote the export says of itself:
+
+  "Licensed under the terms of the GNU General Public License (version 2 or later)."
+
+The licence it names comes with it as the file COPYING, the GNU General Public License,
+version 2. If the export is covered by that licence, version 2 or later lets it be passed on
+under version 3, which is Lookout's own (LICENSE and README.md in its repository).
+
+The export carries no notice of its own, and no file that comes with Wireshark gives the
+registry's names terms apart from the program's.
+
+The IEEE Registration Authority shows its registry to anyone at
+https://regauth.standards.ieee.org/standards-ra-web/pub/view.html
+A look through its pages on 2026-12-24 found no licence and no terms of its own for that listing.
+Lookout passes the names on as Wireshark, Nmap and Debian do. For the registry itself, go to the IEEE.
