@@ -38,6 +38,7 @@ inline skateboard::core::ghostlink::Ap phoneNetwork(const NetworkTracker::Sighti
 // pass that has one.
 inline bool phoneDevice(const DeviceTracker::Sighting& heard,uint32_t nowMs,skateboard::core::ghostlink::Bt& b) {
     if(!skateboard::core::bleSignalAvailable(heard.signal))return false;
+    if(heard.classicOnly())return false;                       // The line has no word for Classic: the phone would take it for low energy.
     b=skateboard::core::ghostlink::Bt{};
     std::memcpy(b.mac,heard.address,6);
     std::snprintf(b.name,sizeof b.name,"%s",heard.name?heard.name:"");

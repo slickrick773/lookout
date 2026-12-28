@@ -30,6 +30,7 @@ public:
         uint32_t own=0;                                       // Devices this board's own radio handed in, one for each report.
         uint32_t networks=0,networksAgain=0,networksNoRoom=0; // Networks in them: new to this pass, under an address already waiting, turned away.
         uint32_t devices=0,devicesAgain=0,devicesNoRoom=0;
+        uint32_t classicFrames=0,classic=0,classicNoRoom=0;                   // Frames of Bluetooth Classic devices taken, and the devices in them.
         uint32_t deviceFrames=0;                              // Frames of clients and probes taken.
         uint32_t probes=0,probesAgain=0,probesNoRoom=0,clients=0,clientsAgain=0,clientsNoRoom=0;
         uint32_t passes=0,notPublished=0;                     // Passes made; passes a tracker did not take.
@@ -47,6 +48,10 @@ public:
     // And its Bluetooth devices, this board's own and the nodes' joined, the same way.
     using BeforeDevices=void(*)(const DeviceTracker::Sighting* devices,std::size_t count,uint32_t nowMs);
     void beforeDevices(BeforeDevices call) {beforeDevices_=call;}
+    // Each Bluetooth Classic device a node hands over, as it comes: to whoever weighs it (air_alerts.h). They are in
+    // no list and no pass.
+    using EachClassic=void(*)(const skateboard::core::ClassicHeard& one);
+    void eachClassic(EachClassic call) {classic_=call;}
     // What one frame came to, for whoever counts by node (manager_logs.h), as the handheld counts a node's:
     // `counted` for a Report or a Bluetooth frame that read; the networks or devices in it; of a Report's
     // networks the ones new to the pass, the ones under an address already waiting and the ones turned away;
@@ -88,6 +93,20 @@ public:
             if(taken)taken->counted=true;
             skateboard::core::BleHeard one;
             while(reader.next(one)){merge(one);if(taken)++taken->rows;}
+            return true;
+        }
+        if(h.kind==link::Classic) {
+            link::ClassicReader reader;
+            if(!reader.begin(frame,length)){++counts_.bad;return true;}
+            ++counts_.classicFrames;
+            if(taken)taken->counted=true;
+            skateboard::core::ClassicHeard one;
+            while(reader.next(one)) {
+                ++counts_.classic;if(taken)++taken->rows;if(classic_)classic_(one);
+                // Into the pass its low energy neighbours are in: one list, each row marked with what it was heard by.
+                if(skateboard::core::mergeClassic(devices_,names_,fromData_,kept_,devicesMost,one)==skateboard::core::BleMerge::NoRoom)++counts_.classicNoRoom;
+            }
+            if(reader.bad())++counts_.bad;
             return true;
         }
         if(h.kind==link::Devices) {
@@ -197,7 +216,7 @@ private:
     DeviceKind::Sighting links_[clientsMost];char linkNames_[clientsMost][13];std::size_t linked_=0;
     skateboard::core::nodelink::Network networks_[networksMost];NetworkTracker::Sighting sightings_[networksMost];std::size_t held_=0;
     DeviceKind::Sighting devices_[devicesMost];char names_[devicesMost][skateboard::core::bleNameMost+1];bool fromData_[devicesMost];std::size_t kept_=0;
-    Counts counts_;uint32_t lastMs_=0,beganMs_=0,heldMs_=0,noneMs_=0,wifiIn_=0,bleIn_=0,wifiSwept_=0,bleSwept_=0;bool began_=false,listening_=false,holding_=false,everHeld_=false;BeforePass before_=nullptr;BeforeDevices beforeDevices_=nullptr;
+    Counts counts_;uint32_t lastMs_=0,beganMs_=0,heldMs_=0,noneMs_=0,wifiIn_=0,bleIn_=0,wifiSwept_=0,bleSwept_=0;bool began_=false,listening_=false,holding_=false,everHeld_=false;BeforePass before_=nullptr;BeforeDevices beforeDevices_=nullptr;EachClassic classic_=nullptr;
     skateboard::core::NetworkBandCounts bands_;
 };
 }

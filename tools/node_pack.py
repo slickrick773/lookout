@@ -148,6 +148,8 @@ def pairs_in(folder):
     folder = Path(folder)
     found = []
     for description in sorted(folder.glob('lookout_node_*.upd')):
+        if description.name == 'lookout_node_3.upd':
+            continue                    # The ESP32-S31-Zero's goes on the card: beside the C5s' two it does not fit the part.
         image = description.with_suffix('.bin')
         if not image.exists():
             raise Refused('%s has no image beside it' % description.name)

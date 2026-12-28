@@ -7,17 +7,17 @@ Nodes take an image this way from **build 11**. A node on an older build is upda
 ## What it takes
 
 1. **Once, on the computer that builds:** `python3 tools/node_image.py key`. It makes the signing key in the home folder (`~/.lookout/node_update_key.pem`, or the file `LOOKOUT_NODE_KEY` names) and writes its public half to `src/node_update_key.h`. The key is never replaced by the tool. Keep a copy of it somewhere safe: nodes take only images signed with it, and a node whose key is lost is updated by USB again.
-2. **For each new node build:** build it, then `python3 tools/node_image.py sign IMAGE --out FOLDER` for each board's `firmware.bin`. It writes two files a board: `lookout_node_1.bin` and `lookout_node_1.upd` for the XIAO, `lookout_node_2.bin` and `lookout_node_2.upd` for the T-Dongle. The board and build are read out of the image itself.
+2. **For each new node build:** build it, then `python3 tools/node_image.py sign IMAGE --out FOLDER` for each board's `firmware.bin`. It writes two files a board: `lookout_node_1.bin` and `lookout_node_1.upd` for the XIAO, `lookout_node_2.bin` and `lookout_node_2.upd` for the T-Dongle, `lookout_node_3.bin` and `lookout_node_3.upd` for the ESP32-S31-Zero. The board and build are read out of the image itself.
 3. Copy those files to the top folder of the handheld's card.
 4. On the handheld: stop any recording, then SETTINGS, NODES + PHONE, NODE UPDATE, START.
 
-**Steps 2 and 3 in one, and what a release ships.** `python3 tools/card_pack.py --build --to FOLDER` builds both node images, signs each with `tools/node_image.py sign`, adds the makers' names (`vendors.bin`, from `--names`, `--manuf` or tshark itself) and writes the **card pack**: `build/card-pack/lookout-VERSION-card/` and the same as a zip, holding what goes in the card's top folder and `lookout_card.json`, a list of each file's size, SHA-256 and what it is (the board and build of an image, how many prefixes the names hold and the day they were exported). `--to FOLDER` copies the pack into a card's top folder, reads each file back and compares it by SHA-256, removes the dot files macOS leaves beside them, and says what it replaced; it does not eject the card. `--check FOLDER` says what a card holds against a pack and writes nothing; `--pack` names a pack already made, a folder or a zip. A release carries the zip beside its firmware zips, listed in `SHA256SUMS.txt`, made from that release's own two node images (`--image`, once for each).
+**Steps 2 and 3 in one, and what a release ships.** `python3 tools/card_pack.py --build --to FOLDER` builds both C5 node images, takes the ESP32-S31-Zero's from its ESP-IDF build folder (`build/s31_zero_node`), signs each with `tools/node_image.py sign`, adds the makers' names (`vendors.bin`, from `--names`, `--manuf` or tshark itself) and writes the **card pack**: `build/card-pack/lookout-VERSION-card/` and the same as a zip, holding what goes in the card's top folder and `lookout_card.json`, a list of each file's size, SHA-256 and what it is (the board and build of an image, how many prefixes the names hold and the day they were exported). `--to FOLDER` copies the pack into a card's top folder, reads each file back and compares it by SHA-256, removes the dot files macOS leaves beside them, and says what it replaced; it does not eject the card. `--check FOLDER` says what a card holds against a pack and writes nothing; `--pack` names a pack already made, a folder or a zip. A release carries the zip beside its firmware zips, listed in `SHA256SUMS.txt`, made from that release's own two node images (`--image`, once for each).
 
 **Before START, the handheld says what its card holds.** NODE UPDATE shows the live nodes by build with how many are older than the card's image (`12 ON 20`, `12 OLDER THAN THE CARD'S 21`) and each image's build; SETTINGS, ABOUT shows the same builds and whether the names file is there (`58401 PREFIXES`, `NONE`, `NO CARD`). These are the files' own words, read once for each time the card is mounted: a description, and whether the image beside it is the size it names. The image is read through, and its signature checked, only after START, as below. The handheld does not know which board a node is until then, so the nodes are set beside the later of the card's two builds.
 
 The handheld restarts to do only this (no scanning, no Bluetooth, nothing recorded) and shows:
 
-- **XIAO IMAGE, DONGLE IMAGE**: `BUILD n` for an image found good; `NONE`; `BAD FILE` (the description does not read, or there is no image beside it); `NOT THE SAME` (the image is not the size or SHA-256 its description says); `NOT SIGNED` (not this key's signature).
+- **XIAO IMAGE, DONGLE IMAGE, S31 IMAGE**: `BUILD n` for an image found good; `NONE`; `BAD FILE` (the description does not read, or there is no image beside it); `NOT THE SAME` (the image is not the size or SHA-256 its description says); `NOT SIGNED` (not this key's signature).
 - **NOW** (under the state itself): what is happening: `WAITING`, `OFFERING`, `FETCHING n %`, `RESTARTING`, `ON TRIAL`, `ALL DONE`.
 - **NODES HEARD, UPDATED, UP TO DATE, TO DO**, and when there are any: **NEED USB** (older than build 11), **NO IMAGE** (none on the card for that board), **FAILED**, and **LAST FAILURE** with the reason.
 
@@ -40,6 +40,11 @@ STOP goes back to Lookout. So does half an hour.
 | The new image does not start, or crashes, or never reaches a handheld | Back on the image before it. |
 | The signature is not the key's | Refused before anything is fetched. Not tried again. |
 
+## Paired boards
+
+A board with a key updates its paired nodes over the locked link, and also nodes with no key while PAIRED ONLY is off. So update first, then
+[pair](PAIR_YOUR_BOARDS.md): a node takes a key from build 29 (the ESP32-S31-Zero from its first release).
+
 ## Two boards that manage nodes
 
 **While any node is on build 25 or older, switch NODES off on every other board before you start an update.** Such a node takes an Assign from
@@ -58,13 +63,14 @@ A node that has taken an image by radio may be running from the flash's second p
 
 - The **private key** is on the building computer, outside the repository. It is in no image.
 - The **public key** is in the repository and in every node and handheld image. It is not a secret.
-- The access point's **name and passphrase** are made at random by the handheld for each run and kept nowhere. They go to a node in the `Update` frame, which anyone near can read: the passphrase keeps nothing secret, and nothing depends on it. What a node will run depends on the signature alone.
+- The access point's **name and passphrase** are made at random by the handheld for each run and kept nowhere. They go to a node in the `Update` frame. Between [paired boards](PAIR_YOUR_BOARDS.md) that frame is encrypted; otherwise anyone near can read it, and nothing depends on the passphrase being secret. What a node will run depends on the signature alone.
 - The images and descriptions on the card are not secret either.
 - The serial port of either board gets counts, builds and steps: no address and no network name.
 
 ## Images in the handheld's own flash
 
-Writing a handheld brings the node build that goes with it, so updating the nodes needs no card.
+Writing a handheld brings the C5 nodes' build that goes with it, so updating those needs no card. The ESP32-S31-Zero's image does not fit beside
+them and is on the card alone.
 
 - **Where.** A part of the handheld's flash named `nodes` (type `0x40`, read only), from `0xC20000` to the end of the 16 MB: 4,063,232 bytes. Every
   part before it is where it was in Lookout's older layout, so saved settings and the program do not move.

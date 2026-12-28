@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Put the Lookout flasher together as a folder a local web server serves.
 
-  python3 web/flasher/assemble.py OUT_DIR [--handheld DIR] [--nodes FILE] [--card FOLDER] [--xiao DIR] [--tdongle DIR] [--manager43 DIR] [--bench]
+  python3 web/flasher/assemble.py OUT_DIR [--handheld DIR] [--nodes FILE] [--card FOLDER] [--xiao DIR] [--tdongle DIR] [--manager43 DIR] [--s31zero DIR] [--bench]
 
   DIR is a PlatformIO build folder: firmware/ws_c5_35/.pio/build/lookout for
   the handheld, firmware/xiao_c5_node/.pio/build/node and .../node_tdongle for
@@ -46,6 +46,9 @@ the table is that layout and the program's own mark says it is this board's, fro
 Nothing in it is signed and nothing need be: the cable writes what it is given. The pack is laid out and
 described as the others are, and the page writes it as it does them.
 
+--s31zero DIR is the ESP32-S31-Zero node's pack, from an ESP-IDF build folder (firmware/s31_zero_node). It is a node's
+pack in every other way: its program's marks must name this board, its build and the commit checked out now.
+
 --bench adds bench_boards.json, a bench's own boards by tail, so the page names them and
 refuses a pack of another kind on one: {"aa:bb:cc": ["handheld", "what it is called"]},
 kinds handheld, xiao, tdongle. The file is kept beside this script and is not tracked.
@@ -59,20 +62,21 @@ import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
-SITE_FILES = ("index.html", "app.mjs", "flasher.mjs", "rom.mjs", "md5.mjs", "card_put.mjs", "card_step.mjs")
+SITE_FILES = ("index.html", "app.mjs", "flasher.mjs", "rom.mjs", "md5.mjs", "card_put.mjs", "card_step.mjs", "pair_step.mjs")
 BENCH_BOARDS = "bench_boards.json"
 BOOTLOADER_AT, TABLE_AT = 0x2000, 0x8000
-FLASH_BYTES = {"handheld": 16 << 20, "xiao": 8 << 20, "tdongle": 8 << 20, "manager43": 16 << 20}
-CHIP = {"manager43": "esp32s31"}             # Every other pack is an ESP32-C5's.
-# Where a build folder keeps its three files. PlatformIO's names unless said; the 4.3" board is built by ESP-IDF.
-BUILD_FILES = {"manager43": ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "s31_43c_manager.bin")}
+FLASH_BYTES = {"handheld": 16 << 20, "xiao": 8 << 20, "tdongle": 8 << 20, "manager43": 16 << 20, "s31zero": 32 << 20}
+CHIP = {"manager43": "esp32s31", "s31zero": "esp32s31"}             # Every other pack is an ESP32-C5's.
+# Where a build folder keeps its three files. PlatformIO's names unless said; the ESP32-S31 boards are built by ESP-IDF.
+BUILD_FILES = {"manager43": ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "s31_43c_manager.bin"),
+               "s31zero": ("bootloader/bootloader.bin", "partition_table/partition-table.bin", "s31_zero_node.bin")}
 MANAGER, MANAGER_BOARD = "manager43", 1
 # The 4.3" board's table with two places for its program (firmware/s31_43c_manager/partitions_ota.csv), as
 # (label, type, subtype, offset, size). A table that is anything else is not packed.
 MANAGER_LAYOUT = (("nvs", 1, 2, 0x9000, 0x6000), ("phy_init", 1, 1, 0xF000, 0x1000), ("ota_0", 0, 0x10, 0x10000, 0x5F0000),
                   ("ota_1", 0, 0x11, 0x600000, 0x5F0000), ("otadata", 1, 0, 0xBF0000, 0x2000))
 BOARD_MARK = re.compile(rb"LOOKOUT-BOARD-IMAGE board=(\d{1,3}) build=([0-9A-Za-z.+-]{1,40})\x00")
-NODE_BOARD = {"xiao": 1, "tdongle": 2}
+NODE_BOARD = {"xiao": 1, "tdongle": 2, "s31zero": 3}
 NODES_FILE, NODES_PART, NODES_TYPE = "nodes.bin", "nodes", 0x40
 CARD_FOLDER = "card"
 # What a handheld takes through its cable, and how large each may be (src/card_put.h; the tests compare the two).
@@ -151,7 +155,7 @@ def node_mark(firmware, kind):
     return build, board
 
 
-IMAGE_MARK = re.compile(rb"(LOOKOUT|SKINWALKER)-IMAGE kind=([a-z-]{1,20}) build=([0-9A-Za-z.+-]{1,40})\x00")
+IMAGE_MARK = re.compile(rb"(LOOKOUT|SKINWALKER)-IMAGE kind=([a-z0-9-]{1,20}) build=([0-9A-Za-z.+-]{1,40})\x00")
 
 
 def image_mark(firmware, kind, commit):

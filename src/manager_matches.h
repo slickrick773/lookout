@@ -11,7 +11,7 @@ inline constexpr char header[]="ms,radio,list,tier,address,name,channel_or_maker
 inline constexpr std::size_t rowRoom=160;
 struct Row {
     uint32_t ms=0;                 // The board's uptime when the row was made.
-    const char* radio="";          // "WIFI" or "BLE".
+    const char* radio="";          // "WIFI", "BLE" or "BT CLASSIC".
     const char* label="";          // The list's own word for what matched.
     bool alert=false,warn=false;   // Not an alert: a row marked only. An alert of the lower level: a warn.
     uint8_t address[6]{};

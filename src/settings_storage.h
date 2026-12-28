@@ -6,7 +6,7 @@
 
 namespace lookout::settings_storage {
 
-inline constexpr uint8_t layout = 15;
+inline constexpr uint8_t layout = 16;
 using Values = SettingsApp::Values;
 struct Saved {
     uint8_t layout;
@@ -19,7 +19,7 @@ struct Saved {
 // their new order and 9 the scan paces: from an older one each is looked up. Layout 10 adds the
 // crew's themes, 11 the time zone and 12 a second byte of crew's themes. Layout 13 adds SCAN PLAN's CUSTOM,
 // two bytes, and its plans are in a new order: from 9 to 12 each is looked up. Layout 14 adds SHARE POSITION,
-// layout 15 TAKE ALL.
+// layout 15 TAKE ALL, layout 16 SKIMMER SEARCH.
 inline constexpr std::size_t previousSize = 1 + offsetof(Values, bridgeApp);
 inline constexpr std::size_t layout4Size = 1 + offsetof(Values, captureWithRec);
 inline constexpr std::size_t layout5Size = 1 + offsetof(Values, toys);
@@ -30,13 +30,15 @@ inline constexpr std::size_t layout11Size = 1 + offsetof(Values, crewMore);
 inline constexpr std::size_t layout12Size = 1 + offsetof(Values, scanCustom);
 inline constexpr std::size_t layout13Size = 1 + offsetof(Values, sharePosition);
 inline constexpr std::size_t layout14Size = 1 + offsetof(Values, takeAll);
+inline constexpr std::size_t layout15Size = 1 + offsetof(Values, skimmers);
 static_assert(previousSize == 18 && layout4Size == 19 && layout5Size == 20 && layout6Size == 22 && alignof(Values) == 1 &&
-              layout9Size == 23 && layout10Size == 24 && layout11Size == 25 && layout12Size == 26 && layout13Size == 28 && layout14Size == 29 && sizeof(Saved) == layout14Size + 1);
+              layout9Size == 23 && layout10Size == 24 && layout11Size == 25 && layout12Size == 26 && layout13Size == 28 && layout14Size == 29 && layout15Size == 30 && sizeof(Saved) == layout15Size + 1);
 
 inline bool decode(const void* bytes, std::size_t size, Values& values) {
     if (!size) return false;
     const auto* data = static_cast<const uint8_t*>(bytes);
     if ((data[0] != layout || size != sizeof(Saved)) &&
+        (data[0] != 15 || size != layout15Size) &&
         (data[0] != 14 || size != layout14Size) &&
         (data[0] != 13 || size != layout13Size) &&
         (data[0] != 12 || size != layout12Size) &&
@@ -63,7 +65,7 @@ inline bool decode(const void* bytes, std::size_t size, Values& values) {
             offsetof(Values, droneId), offsetof(Values, vehicles), offsetof(Values, keyClick), offsetof(Values, listenOnly),
             offsetof(Values, autoRec), offsetof(Values, bridge), offsetof(Values, nodes), offsetof(Values, captureWithRec),
             offsetof(Values, toys), offsetof(Values, gear), offsetof(Values, scanLongStay), offsetof(Values, sharePosition),
-            offsetof(Values, takeAll)};
+            offsetof(Values, takeAll), offsetof(Values, skimmers)};
         for (const std::size_t at : switches) if (raw[at] > 1) raw[at] = factory[at];
     }
     Values restored{};

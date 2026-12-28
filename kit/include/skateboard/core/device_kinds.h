@@ -25,12 +25,16 @@ struct DeviceKind {
         uint16_t moreServices[moreServicesMost]={};
         bool shortenedName=false; // AD 0x08 must not replace an already known name.
         bool connectable=false;   // It advertised that it takes connections, in this pass, to a radio that says so.
+        bool classic=false,lowEnergy=true;       // Which Bluetooth it was heard by, as DeviceRow (core/classic_heard.h).
+        bool classicOnly() const {return classic && !lowEnergy;}
     };
+    static bool classicOnly(const Row& r) {return r.classic && !r.lowEnergy;}
     static uint8_t* address(Row& r) {return r.address;}
     static const uint8_t* address(const Row& r) {return r.address;}
     static const uint8_t* address(const Sighting& s) {return s.address;}
     // A public address is tried by its maker first; then, public or random, the maker number
     // and name the device has advertised so far. A name that arrives later is tried then.
+    // One heard by Bluetooth Classic is tried the same way: its address is always its own.
     static uint16_t match(const Watchlist& list,const Row& r) {
         const uint16_t address=r.random?0:list.match(r.address);
         const uint16_t advertised=list.matchBle(r.company,r.name,r.service,r.makerData);
@@ -52,6 +56,8 @@ struct DeviceKind {
     static void write(Row& r,const Sighting& h) {
         if(h.name && *h.name && (!h.shortenedName || !r.name[0]))std::snprintf(r.name,sizeof r.name,"%s",h.name);
         r.random=h.randomAddress;
+        if(h.classic)r.classic=1;
+        if(h.lowEnergy)r.lowEnergy=1;
         if(h.company!=noCompany){r.company=h.company;r.makerData=h.makerData;}   // Not every advertisement carries it; keep the last seen.
         else if(r.company==noCompany && h.service)r.makerData=h.makerData;       // No maker ever: the bytes go with the service written below.
         if(h.service)r.service=h.service;

@@ -35,16 +35,16 @@ try:
         with contextlib.redirect_stdout(io.StringIO()): assert signer.main(['--key',str(k),'key','--header',str(h)])==0
     manuf=work/'manuf';manuf.write_text('# made up\n02:00:00\tFirst\tExample First\n02:00:01:A0/28\tSecond\tExample Second\n02:00:02:AB:C0/36\tThird\tExample Third\n')
     for build in (11,12):
-        for board in (1,2): (work/('b%d-%d.bin'%(build,board))).write_bytes(image(build,board))
+        for board in (1,2,3): (work/('b%d-%d.bin'%(build,board))).write_bytes(image(build,board))
     out=work/'out'
     def make(build,*more,name='lookout-9.9.9-card',signed=key,carried=header):
-        return run('--image',work/('b%d-1.bin'%build),'--image',work/('b%d-2.bin'%build),'--manuf',manuf,'--release',name,'--out',out,'--key',signed,'--key-header',carried,*more)
+        return run('--image',work/('b%d-1.bin'%build),'--image',work/('b%d-2.bin'%build),'--image',work/('b%d-3.bin'%build),'--manuf',manuf,'--release',name,'--out',out,'--key',signed,'--key-header',carried,*more)
 
     # ---- The pack: a folder and a zip of the same files, and a list that says what each is.
     code,said,err=make(12)
     assert code==0,err
     pack=out/'lookout-9.9.9-card'
-    names=['lookout_card.json','lookout_node_1.bin','lookout_node_1.upd','lookout_node_2.bin','lookout_node_2.upd','vendors.bin','vendors_notice.txt']
+    names=['lookout_card.json','lookout_node_1.bin','lookout_node_1.upd','lookout_node_2.bin','lookout_node_2.upd','lookout_node_3.bin','lookout_node_3.upd','vendors.bin','vendors_notice.txt']
     assert sorted(p.name for p in pack.iterdir())==names
     manifest=json.loads((pack/'lookout_card.json').read_text())
     assert manifest['lookout_card_pack']==1 and manifest['name']=='lookout-9.9.9-card' and manifest['version']==(root/'VERSION.txt').read_text().strip()
@@ -80,6 +80,7 @@ try:
     flash=out/'lookout-9.9.9-nodes.bin';nodes=flash.read_bytes()
     assert manifest['flash']=={'name':'lookout-9.9.9-nodes.bin','bytes':len(nodes),'sha256':sha(flash),
                                'images':[{'board':1,'build':12,'bytes':len(image(12,1))},{'board':2,'build':12,'bytes':len(image(12,2))}]}
+    assert (pack/'lookout_node_3.bin').read_bytes()==image(12,3)             # The S31's goes on the card; the handheld's flash has room for the C5s' two alone.
     assert 'flash: lookout-9.9.9-nodes.bin images=2 bytes=%d sha256=%s'%(len(nodes),sha(flash)) in said
     assert not (pack/flash.name).exists()                                # No part of the card's files, nor of the zip (above).
     carried=packer.images_of(nodes,packer.public_point(header))
@@ -94,7 +95,7 @@ try:
     # ---- What is refused, and nothing left half made.
     code,_,err=make(12,signed=other);assert code==1 and 'does not carry' in err          # Signed by a key no node built from this source holds.
     code,_,err=run('--image',work/'b12-1.bin','--manuf',manuf,'--release','lookout-9.9.9-card','--out',out,'--key',key,'--key-header',header)
-    assert code==1 and "board 2" in err,(code,err)                                                   # A release carries both boards.
+    assert code==1 and "board 2" in err,(code,err)                                                   # A release carries every node board.
     code,_,err=run('--image',work/'b12-1.bin','--image',work/'b12-1.bin','--manuf',manuf,'--out',out,'--key',key,'--key-header',header,'--partial')
     assert code==1 and 'two images' in err
     plain=work/'plain.bin';plain.write_bytes(b'no mark in this one')
@@ -111,11 +112,10 @@ try:
     manifest=json.loads((pack/'lookout_card.json').read_text());listed={f['name']:f for f in manifest['files']}
     # Signed again, the signatures are others: so the file is another, and the list says which one goes with this pack.
     assert manifest['flash']['sha256']==sha(flash) and flash.read_bytes()!=nodes and len(flash.read_bytes())==len(nodes)
-    # One board alone makes a file of one image; an image for a board no release carries makes none.
+    # One board alone makes a file of one image; the S31's makes none.
     code,said,err=run('--image',work/'b12-2.bin','--no-names','--partial','--release','one-card','--out',out,'--key',key,'--key-header',header)
     assert code==0 and 'flash: one-nodes.bin images=1' in said,(said,err)
     assert [(b,n) for b,n,_ in packer.images_of((out/'one-nodes.bin').read_bytes(),packer.public_point(header))]==[(2,12)]
-    (work/'b12-3.bin').write_bytes(image(12,3))
     code,said,err=run('--image',work/'b12-3.bin','--no-names','--partial','--release','one-card','--out',out,'--key',key,'--key-header',header)
     assert code==0 and 'no file for the handheld' in said and not (out/'one-nodes.bin').exists(),(said,err)
     assert 'flash' not in json.loads((out/'one-card'/'lookout_card.json').read_text())
@@ -123,43 +123,43 @@ try:
     # ---- A card: nothing on it, then filled, then holding the pack.
     card=work/'card';card.mkdir()
     code,said,_=run('--pack',pack,'--check',card)
-    assert code==1 and said.count('missing')==7 and 'same=0 of=6' in said and not list(card.iterdir())     # A check writes nothing.
+    assert code==1 and said.count('missing')==9 and 'same=0 of=8' in said and not list(card.iterdir())     # A check writes nothing.
     # An older pack is on it, with what macOS leaves, a file of the owner's, and an image the pack does not carry.
     assert make(11,name='lookout-9.9.8-card')[0]==0
     code,said,_=run('--pack',out/'lookout-9.9.8-card','--to',card)
-    assert code==0 and 'new=7 replaced=0 same=0' in said and 'compared=7 equal=7' in said and 'Eject it yourself' in said
+    assert code==0 and 'new=9 replaced=0 same=0' in said and 'compared=9 equal=9' in said and 'Eject it yourself' in said
     for stray in ('._lookout_node_1.bin','._vendors.bin','.DS_Store','._lookout_card.json'): (card/stray).write_bytes(b'\0\5\26\7')
-    (card/'._mine.txt').write_bytes(b'kept');(card/'mine.txt').write_text('the owner\'s');(card/'lookout_node_3.upd').write_text('lookout_node_update=1\n')
+    (card/'._mine.txt').write_bytes(b'kept');(card/'mine.txt').write_text('the owner\'s');(card/'lookout_node_4.upd').write_text('lookout_node_update=1\n')
     (card/'Logs').mkdir();(card/'Logs'/'._lookout_node_1.bin').write_bytes(b'kept')
     code,said,_=run('--pack',pack,'--check',card)
     assert code==1 and 'card: build 11; pack: node image, XIAO ESP32-C5, build 12' in said and 'filled from another pack' in said
-    assert said.count('differs')==5 and 'vendors.bin          same' in said and 'vendors_notice.txt   same' in said and 'lookout_node_3.upd   not in the pack' in said
+    assert said.count('differs')==7 and 'vendors.bin          same' in said and 'vendors_notice.txt   same' in said and 'lookout_node_4.upd   not in the pack' in said
     before={p.name:sha(p) for p in card.iterdir() if p.is_file()}
     code,said,_=run('--pack',pack,'--to',card,'--check',card)
     assert code==0,said
     assert 'lookout_node_1.bin   replaced    build 12, was build 11' in said and 'lookout_node_2.upd   replaced    build 12, was build 11' in said
     assert 'vendors.bin          same' in said and 'lookout_card.json    replaced    lookout-9.9.9-card, was another pack' in said
-    assert 'new=0 replaced=5 same=2 dot_files_removed=4 compared=7 equal=7' in said and 'same=6 of=6' in said
-    assert 'lookout_node_3.upd   left alone' in said and 'not ejected' in said
+    assert 'new=0 replaced=7 same=2 dot_files_removed=4 compared=9 equal=9' in said and 'same=8 of=8' in said
+    assert 'lookout_node_4.upd   left alone' in said and 'not ejected' in said
     for name in names: assert sha(card/name)==sha(pack/name),name
     # Only the dot files beside the pack's own files went: the owner's files, and anything in a folder, are as they were.
-    assert sorted(p.name for p in card.iterdir())==sorted(names+['._mine.txt','mine.txt','lookout_node_3.upd','Logs'])
+    assert sorted(p.name for p in card.iterdir())==sorted(names+['._mine.txt','mine.txt','lookout_node_4.upd','Logs'])
     assert (card/'mine.txt').read_text()=="the owner's" and (card/'Logs'/'._lookout_node_1.bin').exists() and not list(card.glob('*.part'))
     assert sha(card/'vendors.bin')==before['vendors.bin']
 
     # The same from the zip, and with no pack named, by the list the card carries.
-    code,said,_=run('--pack',out/'lookout-9.9.9-card.zip','--check',card);assert code==0 and 'same=6 of=6' in said
-    code,said,_=run('--out',work/'nowhere','--check',card);assert code==0 and 'by the list on the card itself' in said and 'same=6 of=6' in said
+    code,said,_=run('--pack',out/'lookout-9.9.9-card.zip','--check',card);assert code==0 and 'same=8 of=8' in said
+    code,said,_=run('--out',work/'nowhere','--check',card);assert code==0 and 'by the list on the card itself' in said and 'same=8 of=8' in said
     code,_,err=run('--out',work/'nowhere','--to',card);assert code==1 and 'no pack' in err      # Nothing is copied from a card to itself.
 
     # A byte changed on the card is found, and what the file now says of itself is told.
     changed=bytearray((card/'lookout_node_2.bin').read_bytes());changed[10]^=1;(card/'lookout_node_2.bin').write_bytes(changed)
-    code,said,_=run('--pack',pack,'--check',card);assert code==1 and 'lookout_node_2.bin   differs     card: build 12; pack:' in said and 'same=5 of=6' in said
+    code,said,_=run('--pack',pack,'--check',card);assert code==1 and 'lookout_node_2.bin   differs     card: build 12; pack:' in said and 'same=7 of=8' in said
     (card/'vendors.bin').write_bytes(b'LOV1\1\0\0\0short');code,said,_=run('--pack',pack,'--check',card);assert 'card: not a names file' in said
     (card/'vendors_notice.txt').write_text('another notice');code,said,_=run('--pack',pack,'--check',card);assert 'vendors_notice.txt   differs     card: a notice of 14 bytes' in said
     # A pack with no names has no notice either.
-    code,said,_=run('--image',work/'b12-1.bin','--image',work/'b12-2.bin','--no-names','--release','lookout-9.9.9-bare','--out',out,'--key',key,'--key-header',header)
-    assert code==0 and sorted(p.name for p in (out/'lookout-9.9.9-bare').iterdir())==names[:5] and 'settle' not in said
+    code,said,_=run('--image',work/'b12-1.bin','--image',work/'b12-2.bin','--image',work/'b12-3.bin','--no-names','--release','lookout-9.9.9-bare','--out',out,'--key',key,'--key-header',header)
+    assert code==0 and sorted(p.name for p in (out/'lookout-9.9.9-bare').iterdir())==names[:7] and 'settle' not in said
     code,_,err=run('--pack',pack,'--check',work/'no-such-card');assert code==1 and 'is the card in' in err
 
     # A copy the card did not keep whole is said, and the run fails.
@@ -169,7 +169,7 @@ try:
         if target.name=='lookout_node_1.upd': target.write_bytes(target.read_bytes()[:-9])
     second=work/'card2';second.mkdir();tool.copy_file=torn
     code,said,_=run('--pack',pack,'--to',second);tool.copy_file=whole
-    assert code==1 and 'lookout_node_1.upd   NOT THE SAME on the card after the copy' in said and 'compared=7 equal=6' in said
+    assert code==1 and 'lookout_node_1.upd   NOT THE SAME on the card after the copy' in said and 'compared=9 equal=8' in said
 
     # A pack that is not whole is not copied from: a byte changed, a file gone, a list that names a path.
     broken=work/'broken';shutil.copytree(pack,broken)

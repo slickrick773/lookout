@@ -20,9 +20,32 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include "radio_guest.h"
+#include "../node_door.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 namespace skateboard::platform::esp32c5 {
 class NodeRadio {
+    // How the door waits here, and keeps others out.
+    struct Port {
+        class Turn {
+        public:
+            Turn():held(xSemaphoreCreateMutexStatic(&room)) {}
+            void begin() {xSemaphoreTake(held,portMAX_DELAY);}
+            void end() {xSemaphoreGive(held);}
+        private:
+            StaticSemaphore_t room;SemaphoreHandle_t held;
+        };
+        class Moment {
+        public:
+            void enter() {portENTER_CRITICAL(&held);}
+            void leave() {portEXIT_CRITICAL(&held);}
+        private:
+            portMUX_TYPE held=portMUX_INITIALIZER_UNLOCKED;
+        };
+        static void rest() {vTaskDelay(1);}
+    };
 public:
+    using Door=NodeDoor<Port>;                                   // Its room() says how much to give it for so many boards.
     using Receive=void(*)(const uint8_t* frame,size_t length,int8_t signal,const uint8_t from[6]);
     // False if the link could not be brought up. Asking again once it is up changes only the receiver.
     static bool begin(Receive receive) {
@@ -40,14 +63,18 @@ public:
         return true;
     }
     static bool up() {return state().up;}
+    // Where the frames are locked and opened, once the product has given it the set's key (platform/node_door.h). With no
+    // key every frame goes in the clear. A locked frame is up to 282 bytes, which the link carries only between two
+    // boards whose ESP-NOW is of version 2.
+    static Door& door() {return state().door;}
     // Send to everyone on the channel the radio is on now. False if the link refused it.
     static bool send(const uint8_t* frame,size_t length) {
         State& s=state();
         if(!s.up || !length || length>250)return false;
         if(RadioGuest::shared().inside()){s.refused.fetch_add(1,std::memory_order_relaxed);return false;}   // The radio is elsewhere, its sender off.
         static const uint8_t everyone[6]={0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
-        const esp_err_t result=esp_now_send(everyone,frame,length);
-        const bool ok=result==ESP_OK;
+        esp_err_t result=ESP_FAIL;                               // And that is what is kept of one the door would not say.
+        const bool ok=s.door.send(everyone,frame,length,[&](const uint8_t* bytes,size_t size){return (result=esp_now_send(everyone,bytes,size))==ESP_OK;});
         if(!ok)s.lastRefusal.store(result,std::memory_order_relaxed);
         (ok?s.sent:s.refused).fetch_add(1,std::memory_order_relaxed);
         return ok;
@@ -69,7 +96,8 @@ public:
         if(!s.up || !length || length>250)return false;
         if(RadioGuest::shared().inside()){s.refused.fetch_add(1,std::memory_order_relaxed);return false;}
         const uint32_t before=s.done.load(std::memory_order_relaxed);
-        if(const esp_err_t result=esp_now_send(to,frame,length);result!=ESP_OK){s.lastRefusal.store(result,std::memory_order_relaxed);s.refused.fetch_add(1,std::memory_order_relaxed);return false;}
+        esp_err_t result=ESP_FAIL;
+        if(!s.door.send(to,frame,length,[&](const uint8_t* bytes,size_t size){return (result=esp_now_send(to,bytes,size))==ESP_OK;})){s.lastRefusal.store(result,std::memory_order_relaxed);s.refused.fetch_add(1,std::memory_order_relaxed);return false;}
         s.sent.fetch_add(1,std::memory_order_relaxed);
         const uint32_t began=millis();
         while(s.done.load(std::memory_order_relaxed)==before && millis()-began<waitMs)delay(1);
@@ -86,6 +114,7 @@ public:
 
 private:
     struct State {
+        Door door;
         Receive receive=nullptr;bool up=false;
         std::atomic<uint32_t> sent{0},refused{0},failed{0},received{0},done{0};
         std::atomic<bool> lastArrived{false};std::atomic<int> lastRefusal{0};
@@ -95,7 +124,9 @@ private:
         State& s=state();
         s.received.fetch_add(1,std::memory_order_relaxed);
         if(RadioGuest::shared().inside())return;                 // Heard while a guest had the radio: not to be believed.
-        if(s.receive && info && data && length>0)s.receive(data,static_cast<size_t>(length),info->rx_ctrl?static_cast<int8_t>(info->rx_ctrl->rssi):0,info->src_addr);
+        if(!s.receive || !info || !data || length<=0)return;
+        const int8_t signal=info->rx_ctrl?static_cast<int8_t>(info->rx_ctrl->rssi):0;
+        s.door.hear(data,static_cast<size_t>(length),info->src_addr,info->des_addr,[&](const uint8_t* frame,size_t size){s.receive(frame,size,signal,info->src_addr);});
     }
     static void sent(const esp_now_send_info_t*,esp_now_send_status_t status) {
         State& s=state();

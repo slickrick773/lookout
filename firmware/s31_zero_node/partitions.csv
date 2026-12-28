@@ -1,0 +1,7 @@
+# Two places for the image, as a C5 node's flash has: one runs, an update is fetched into the other.
+# The record of which starts is at 0xe000 and the first place at 0x10000, where a C5 node has them.
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+ota_0,    app,  ota_0,   0x10000,  0x300000,
+ota_1,    app,  ota_1,   0x310000, 0x300000,

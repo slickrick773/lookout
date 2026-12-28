@@ -7,6 +7,7 @@
 #include "skateboard/scroll.h"
 #include "node_channel_record.h"
 #include "node_diagnostics.h"
+#include "node_comings.h"
 #include "skateboard/runtime.h"
 #include "skateboard/slick.h"
 #include "skateboard/views.h"
@@ -25,8 +26,8 @@ public:
         header_.title="NODES";header_.back=true;header_.navigate=skateboard::exitAction;
         // One row to a node or a handheld: what it is, its build, the signal and age of its last word, how warm its chip is, and how its work goes.
         // The columns after the sixth are the ones a narrow page leaves out: how warm is the last a handheld held upright has room for.
-        static constexpr skateboard::FleetColumn columns[]={{"ID",6,false},{"ROLE",4,false},{"BLD",4,true},{"dBm",3,true},{"AGE",3,true},{"DEG F",3,true},{"SWEEP",5,true},{"Q",3,true},{"RETRY",5,true}};
-        fleet_.columns=columns;fleet_.columnCount=sizeof columns/sizeof columns[0];fleet_.controls=controls_.data();fleet_.empty=nodesText_;
+        static constexpr skateboard::FleetColumn columns[columnsMost]={{"ID",6,false},{"ROLE",4,false},{"BLD",4,true},{"dBm",3,true},{"AGE",3,true},{"DEG F",3,true},{"SWEEP",5,true},{"Q",3,true},{"RETRY",5,true}};
+        std::copy_n(columns,columnsMost,columns_);fleet_.columns=columns_;fleet_.columnCount=columnsMost;fleet_.controls=controls_.data();fleet_.empty=nodesText_;
     }
     void state(bool nodes,bool bridge,unsigned reporting,bool missing,uint8_t phone,bool accept,NodeScanState scan=NodeScanState::Unknown,bool biscuit=false,bool share=false,bool passive=false,
                const char* plan="",bool takeAll=false) {      // `plan`: SCAN PLAN's word, a constant. `takeAll`: this board takes nodes from a board that is only on.
@@ -70,7 +71,9 @@ public:
     // NODES off lets go of every node this board holds, and each is a while coming back: asked first, in the
     // settings' own way of asking. The host switches it off on YES; NO, the back arrow or leaving keeps it on.
     // How many are held is the roster's rows that are nodes: a handheld heard beside them is not let go.
-    unsigned nodesHeld() const {unsigned n=0;for(size_t i=0;i<count_;++i)n+=!nodes_[i].handheld;return n;}
+    unsigned nodesHeld() const {unsigned n=0;for(size_t i=0;i<count_;++i)n+=!nodes_[i].handheld && nodes_[i].coming!=NodeDiagnostics::Coming::Gone;return n;}
+    // A board that manages follows which nodes go and come (node_comings.h), in `room` of its own that outlives this page. Its table then has GONE, how often, in Q's place: the queue is on a node's own page.
+    void follow(NodeComings* room){comings_=room;columns_[7]=room?skateboard::FleetColumn{"GONE",4,true}:skateboard::FleetColumn{"Q",3,true};dirty_=true;}
     void askNodesOff() {asking_=true;askWords();header_.navigate=KeepNodes;dirty_=true;input_.reset();}
     bool asking() const {return asking_;}
     void answered() {
@@ -83,28 +86,34 @@ public:
     const uint8_t* selectedNode() const {return fleet_.detail?selected_:nullptr;}
     NodeDiagnostics* rosterBuffer(){return nodes_.data();}
     NodeChannels& channelSnapshot(){return snapshot_;}
-    void diagnostics(const NodeDiagnostics* list,size_t count) {
+    void diagnostics(const NodeDiagnostics* list,size_t count,uint32_t now=0) {
         count_=std::min(count,rows_.size());
         if(count_ && list!=nodes_.data())std::copy_n(list,count_,nodes_.begin());
+        if(comings_){count_=comings_->step(nodes_.data(),count_,rows_.size(),now);list=nodes_.data();}
         for(size_t i=0;i<count_;++i){
             const auto& d=list[i];auto& r=rows_[i];
             r.action=NodeBase|(uint32_t(d.id[0])<<16)|(uint32_t(d.id[1])<<8)|d.id[2];
             std::snprintf(r.name,sizeof r.name,"%02X%02X%02X",d.id[0],d.id[1],d.id[2]);
             // Short: three tiles share a row. A node asked to listen for Bluetooth says so here, not only on its own page.
             if(d.handheld)std::snprintf(r.state,sizeof r.state,"HAND%s  %lu S",d.handRecording?" REC":"",static_cast<unsigned long>(d.ageMs/1000));
+            else if(d.pair==NodeDiagnostics::Pair::Open)std::snprintf(r.state,sizeof r.state,"OPEN  B%u  %lu S",unsigned(d.build),static_cast<unsigned long>(d.ageMs/1000));
             else if(d.askedBluetooth)std::snprintf(r.state,sizeof r.state,"BLE  B%u  %lu S",unsigned(d.build),static_cast<unsigned long>(d.ageMs/1000));
             else std::snprintf(r.state,sizeof r.state,"BUILD %u  %lu S",unsigned(d.build),static_cast<unsigned long>(d.ageMs/1000));
-            r.role=d.freshness()==NodeDiagnostics::Level::Good?skateboard::Role::Success:skateboard::Role::Warning;
-            std::snprintf(r.cells[0],sizeof r.cells[0],"%s",d.handheld?"HAND":d.askedBluetooth?"BLE":"WIFI");
+            using Coming=NodeDiagnostics::Coming;
+            const char* mark=d.coming==Coming::Gone?"GONE":d.coming==Coming::Back?"BACK":d.coming==Coming::New?"NEW":nullptr;
+            if(mark)std::snprintf(r.state,sizeof r.state,"%s  %lu S",mark,static_cast<unsigned long>(d.ageMs/1000));
+            r.role=d.coming==Coming::Gone?skateboard::Role::Danger:mark?skateboard::Role::Warning:d.freshness()==NodeDiagnostics::Level::Good && d.pair!=NodeDiagnostics::Pair::Open?skateboard::Role::Success:skateboard::Role::Warning;
+            std::snprintf(r.cells[0],sizeof r.cells[0],"%s",mark?mark:d.handheld?"HAND":d.pair==NodeDiagnostics::Pair::Open?"OPEN":d.askedClassic?"BT":d.askedBluetooth?"BLE":"WIFI");   // OPEN: it has not this board's key, and that is the first thing to know of it.
             if(d.handheld)std::snprintf(r.cells[1],sizeof r.cells[1],"-");else std::snprintf(r.cells[1],sizeof r.cells[1],"%u",unsigned(d.build));
             std::snprintf(r.cells[2],sizeof r.cells[2],"%d",int(d.signal));
-            std::snprintf(r.cells[3],sizeof r.cells[3],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.ageMs/1000,99)));   // Seconds: an S here reads as a 5.
+            std::snprintf(r.cells[3],sizeof r.cells[3],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.ageMs/1000,comings_?999:99)));   // Seconds: an S here reads as a 5.
             d.chipCell(r.cells[4],sizeof r.cells[4]);                                    // A handheld says none, and has the dash too.
             if(d.handheld)std::snprintf(r.cells[5],sizeof r.cells[5],"-");
             else if(d.sweeps>99999)std::snprintf(r.cells[5],sizeof r.cells[5],"%luK",static_cast<unsigned long>(std::min<uint32_t>(d.sweeps/1000,9999)));
             else std::snprintf(r.cells[5],sizeof r.cells[5],"%lu",static_cast<unsigned long>(d.sweeps));
             if(d.detailed){std::snprintf(r.cells[6],sizeof r.cells[6],"%u",unsigned(std::min<uint16_t>(d.held,999)));std::snprintf(r.cells[7],sizeof r.cells[7],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.retries,99999)));}
             else {std::snprintf(r.cells[6],sizeof r.cells[6],"-");std::snprintf(r.cells[7],sizeof r.cells[7],"-");}
+            if(comings_)std::snprintf(r.cells[6],sizeof r.cells[6],"%u",unsigned(std::min<uint16_t>(d.timesGone,9999)));
         }
         fleet_.count=count_;
         if(asking_)askWords();                           // The question names how many are held now, not when it was asked.
@@ -256,7 +265,7 @@ private:
             std::snprintf(values_[7],24,"%lu",static_cast<unsigned long>(d.retries));
             static constexpr const char* labels[]={"BUILD","UPTIME","LAST HELLO","PLAN","DWELL","QUEUE","DROPS","RETRIES"};
             for(size_t j=0;j<8;++j)facts_[j]={labels[j],j>=4 && !d.detailed?"UNKNOWN":values_[j]};
-            if(d.askedBluetooth)std::snprintf(values_[8],24,"BLUETOOTH");
+            if(d.askedBluetooth)std::snprintf(values_[8],24,"%s",d.askedClassic?"BLE + CLASSIC":"BLUETOOTH");
             else std::snprintf(values_[8],24,"%u CH / %u ms",unsigned(d.askedChannels),unsigned(d.askedDwellMs));
             if(d.appliedBluetooth)std::snprintf(values_[9],24,"BLUETOOTH");
             else std::snprintf(values_[9],24,"%u CH / %u ms",unsigned(d.appliedChannels),unsigned(d.appliedDwellMs));
@@ -271,7 +280,13 @@ private:
             if(!d.askedChannels && !d.askedBluetooth)facts_[8].value="UNKNOWN";
             if(!d.detailed)facts_[9].value=facts_[10].value=facts_[15].value="UNKNOWN";
             d.chipFact(values_[16],24);facts_[16]={"CHIP TEMP",values_[16]};
-            fleet_.factCount=facts_.size();fleet_.channelState=d.build<7?"REQUIRES NODE BUILD 7":"AWAITING REPORT";
+            std::snprintf(values_[17],24,"%s",d.pair==NodeDiagnostics::Pair::Paired?"PAIRED":d.pair==NodeDiagnostics::Pair::Open?"OPEN, NO KEY":"UNLOCKED");facts_[17]={"RADIO LINK",values_[17]};
+            fleet_.factCount=facts_.size()-1;
+            if(comings_) {                                // How often it has gone quiet, and how long the last time was.
+                if(d.timesGone && d.silentMs)std::snprintf(values_[18],24,"%u, LAST %lu S",unsigned(d.timesGone),static_cast<unsigned long>(std::min<uint32_t>(d.silentMs/1000,9999)));
+                else std::snprintf(values_[18],24,"%u",unsigned(d.timesGone));
+                facts_[18]={"TIMES GONE",values_[18]};fleet_.factCount=facts_.size();
+            }fleet_.channelState=d.build<7?"REQUIRES NODE BUILD 7":"AWAITING REPORT";
             if(d.build>=7){
                 fleet_.channelCount=snapshot_.count();
                 for(size_t k=0;k<snapshot_.count();++k){
@@ -318,14 +333,14 @@ private:
     skateboard::ConnectionsModel model_{};skateboard::FrameModel header_{};
     size_t count_=0,rosterOffset_=0;
     skateboard::DragScroll rosterDrag_;int panAnchor_=0;bool panMoving_=false;
-    uint8_t selected_[3]{};char nodeTitle_[20]{},values_[17][24]{};
+    uint8_t selected_[3]{};char nodeTitle_[20]{},values_[19][24]{};static constexpr size_t columnsMost=9;skateboard::FleetColumn columns_[columnsMost]{};NodeComings* comings_=nullptr;
     NodeChannels snapshot_;
     std::array<NodeDiagnostics,mostNodes> nodes_{};
     std::array<skateboard::FleetRow,mostNodes> rows_{};
     std::array<skateboard::FleetControl,8> controls_{};
     const char* plan_="";
     std::array<skateboard::FleetChannel,NodeChannels::most> channels_{};
-    std::array<skateboard::DiagnosticFact,17> facts_{};
+    std::array<skateboard::DiagnosticFact,19> facts_{};
     skateboard::FleetModel fleet_{};
 public:
     const skateboard::FleetModel& fleet() const {return fleet_;}

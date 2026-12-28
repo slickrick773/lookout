@@ -8,6 +8,9 @@ namespace lookout {
 // node needs at least one, so this is a table's size near that, not a number anyone is meant
 // to reach.
 constexpr std::size_t mostNodes=32;
+// How long since a node was heard. The radio's task writes `at` while a page's loop holds a clock it read a moment
+// before: a word that came in between is none old, and not as old as the clock goes round.
+constexpr uint32_t sinceHeard(uint32_t now,uint32_t at) {return at-now-1u<60000u?0u:now-at;}
 // One radio node as the NODES page shows it: what the handheld asked of it against what the
 // node says it is doing, how old its last word is, how full its queue is and what it has let
 // go, and how its deliveries have gone. Everything here is what the node reported or what the
@@ -23,7 +26,7 @@ struct NodeDiagnostics {
     uint8_t appliedChannels=0;uint16_t appliedDwellMs=0,appliedSum=0;bool appliedActive=false;
     // Asked to listen for Bluetooth and not Wi-Fi (node_roles.h), and saying that it does: such a
     // node reports no channels. Its queue is then Bluetooth devices waiting to be handed over.
-    bool askedBluetooth=false,appliedBluetooth=false;
+    bool askedBluetooth=false,appliedBluetooth=false,askedClassic=false;   // askedClassic: and to inquire for Classic devices.
     bool detailed=false;                    // It sends details: all below and the applied dwell, mode and sum are real.
     uint16_t held=0,heldMost=0;             // Networks waiting in the node, and how many it can hold.
     uint32_t dropped=0;                     // Networks it let go because that queue was full.
@@ -36,6 +39,15 @@ struct NodeDiagnostics {
     // and says none of the above, only this. The NODES page gives it a row of its own kind.
     bool handheld=false,handFix=false,handRecording=false;uint8_t handSatellites=0,handNodes=0;
     uint32_t handNetworks=0,handBluetooth=0;uint16_t handAlerts=0;
+
+    // Whether it speaks with this board's key (pairing.h). Unsaid on a board that has none.
+    enum class Pair : uint8_t {Unsaid,Paired,Open};
+    Pair pair=Pair::Unsaid;
+
+    // Whether it has gone quiet, come back or come new, how often it has gone, and how long its last silence was
+    // (node_comings.h). None of it on a board that does not follow that.
+    enum class Coming : uint8_t {None,New,Back,Gone};
+    Coming coming=Coming::None;uint16_t timesGone=0;uint32_t silentMs=0;
 
     enum class Plan : uint8_t {Unknown,Applied,Pending};
     enum class Level : uint8_t {Good,Watch,Bad,Unknown};

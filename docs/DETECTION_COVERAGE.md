@@ -100,7 +100,7 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
 
 ## Told from the air, not from the list
 
-`src/air_alerts.h` reads three things from the frames themselves. None proves an attack.
+`src/air_alerts.h` reads three things from the frames themselves, and two more where a node has Bluetooth Classic. None proves an attack.
 
 - **PWNAGOTCHI**, MED: its beacon, known by its fixed sender. The sender can be copied.
 - **DEAUTH FLOOD**, HIGH: thirty disconnect frames aimed at one network inside five seconds. A frame its sender only repeated counts once. It is one network's run, not a sum
@@ -108,6 +108,17 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
 - **EVIL TWIN**, MED: an open network wearing a locked one's name. It is held thirty seconds, and dropped if a second open network with that name is
   heard: that is a provider's hotspots or a chain's guest network. Such a name is then left alone for ten minutes. A single guest network that
   shares a locked one's name is still told.
+- **SKIMMER?**, HIGH (`src/skimmer.h`): a Bluetooth Classic device that says no kind of itself ("uncategorized") at an address of the serial modules
+  the Bluetana study found in fuel-pump skimmers: 00:06:66, 98:D3:31, 98:D3:35, or one shaped like a date (20:YY:MM), which no maker holds in the
+  registry copy read on 2026-12-28. Speed signs, scales, weather sensors and car code readers use the same modules. It needs an ESP32-S31-Zero node
+  and SKIMMER SEARCH on: that node calls out for five seconds in about every twelve, whatever PASSIVE SCAN is, and then asks each device that answered without its whole name for it. One set not
+  to answer is not heard at all.
+- **BT SERIAL**, MED (`src/serial_module.h`): a Bluetooth Classic device wearing a serial module's factory name, whole and to the letter: HC-05, HC-06,
+  linvor, JDY-31-SPP, and RNBT-, RN42- or FireFly- with four figures. 36 of the study's 64 skimmers still had theirs; so does many a hobby part. Where both
+  hold, SKIMMER? is told alone. Older modules do not put their name in the answer, so the
+  node asks for it: a short contact with that device, three times at the most. Its switch is RADIOS + TOOLS.
+
+A Bluetooth Classic device is also tried against the list below, by its address and its name, as one on low energy is; its row says BT.
 
 ## What it misses
 
@@ -116,7 +127,7 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
 - A dash camera on a general Wi-Fi chip whose network was renamed.
 - We-Vibe, Lelo, Svakom, Magic Motion and some of Kiiroo's toys name themselves in ordinary words, which would cry wolf.
 - Meta's general maker number: its headsets send it too.
-- Bluetooth Classic: this radio cannot hear it. The fuel-pump skimmers found by the Bluetana study (USENIX Security 2019) used it.
+- Bluetooth Classic, without an [ESP32-S31-Zero node](ZERO_NODE.md) beside a 4.3" board: the C5's radio cannot hear it. The fuel-pump skimmers found by the Bluetana study (USENIX Security 2019) used it.
 - With PASSIVE SCAN on, Lookout asks for no scan response, and newer Flock battery packs may put their sign there.
 - A device that changes its address is a new device: Lookout does not join the two.
 

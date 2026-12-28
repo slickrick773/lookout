@@ -14,6 +14,7 @@
 //
 // The receivers are called in the Wi-Fi task: they must be quick and must not block.
 #include "now_overheard.h"
+#include "../node_door.h"
 #include <atomic>
 #include <cstring>
 #include <esp_event.h>
@@ -22,11 +23,32 @@
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <nvs_flash.h>
 namespace skateboard::platform::esp32s31 {
 class NodeRadio {
+    // How the door waits here, and keeps others out.
+    struct Port {
+        class Turn {
+        public:
+            Turn():held(xSemaphoreCreateMutexStatic(&room)) {}
+            void begin() {xSemaphoreTake(held,portMAX_DELAY);}
+            void end() {xSemaphoreGive(held);}
+        private:
+            StaticSemaphore_t room;SemaphoreHandle_t held;
+        };
+        class Moment {
+        public:
+            void enter() {portENTER_CRITICAL(&held);}
+            void leave() {portEXIT_CRITICAL(&held);}
+        private:
+            portMUX_TYPE held=portMUX_INITIALIZER_UNLOCKED;
+        };
+        static void rest() {vTaskDelay(1);}
+    };
 public:
+    using Door=NodeDoor<Port>;                                   // Its room() says how much to give it for so many boards.
     using Receive=void(*)(const uint8_t* frame,size_t length,int8_t signal,const uint8_t from[6]);
     using Overhear=void(*)(const uint8_t* frame,size_t length,int8_t signal,const uint8_t from[6],const uint8_t to[6]);
     using OnAir=void(*)(const NowOverheard& frame,int8_t signal);            // Every sending of one, the radio's own again included.
@@ -69,6 +91,10 @@ public:
         return true;
     }
     static bool up() {return state().up;}
+    // Where the frames are locked and opened, once the product has given it the set's key (platform/node_door.h). With no
+    // key every frame goes in the clear. A locked frame is up to 282 bytes, which the link carries only between two
+    // boards whose ESP-NOW is of version 2.
+    static Door& door() {return state().door;}
     // What one board sent to another on this channel, from here on. A frame to everyone is not given
     // twice: that one comes by the link. False if the radio would not listen so.
     static bool overhear(Overhear overheard) {
@@ -98,7 +124,7 @@ public:
         State& s=state();
         s.data.store(every,std::memory_order_release);
         if(!s.wifi)return false;
-        const wifi_promiscuous_filter_t kinds{every?WIFI_PROMIS_FILTER_MASK_MGMT|WIFI_PROMIS_FILTER_MASK_DATA:WIFI_PROMIS_FILTER_MASK_MGMT};
+        const wifi_promiscuous_filter_t kinds{static_cast<uint32_t>(every?WIFI_PROMIS_FILTER_MASK_MGMT|WIFI_PROMIS_FILTER_MASK_DATA:WIFI_PROMIS_FILTER_MASK_MGMT)};
         if(esp_wifi_set_promiscuous_filter(&kinds)!=ESP_OK)return false;
         if(!s.overhearing && every)s.overhearing=esp_wifi_set_promiscuous_rx_cb(heard)==ESP_OK && esp_wifi_set_promiscuous(true)==ESP_OK;
         return s.overhearing;
@@ -120,8 +146,8 @@ public:
         State& s=state();
         if(!s.up || !length || length>250)return false;
         static const uint8_t everyone[6]={0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
-        const esp_err_t result=esp_now_send(everyone,frame,length);
-        const bool ok=result==ESP_OK;
+        esp_err_t result=ESP_FAIL;                               // And that is what is kept of one the door would not say.
+        const bool ok=s.door.send(everyone,frame,length,[&](const uint8_t* bytes,size_t size){return (result=esp_now_send(everyone,bytes,size))==ESP_OK;});
         if(!ok)s.lastRefusal.store(result,std::memory_order_relaxed);
         (ok?s.sent:s.refused).fetch_add(1,std::memory_order_relaxed);
         return ok;
@@ -141,7 +167,8 @@ public:
         State& s=state();
         if(!s.up || !length || length>250)return false;
         const uint32_t before=s.done.load(std::memory_order_relaxed);
-        if(const esp_err_t result=esp_now_send(to,frame,length);result!=ESP_OK){s.lastRefusal.store(result,std::memory_order_relaxed);s.refused.fetch_add(1,std::memory_order_relaxed);return false;}
+        esp_err_t result=ESP_FAIL;
+        if(!s.door.send(to,frame,length,[&](const uint8_t* bytes,size_t size){return (result=esp_now_send(to,bytes,size))==ESP_OK;})){s.lastRefusal.store(result,std::memory_order_relaxed);s.refused.fetch_add(1,std::memory_order_relaxed);return false;}
         s.sent.fetch_add(1,std::memory_order_relaxed);
         const int64_t began=esp_timer_get_time();
         while(s.done.load(std::memory_order_relaxed)==before && esp_timer_get_time()-began<static_cast<int64_t>(waitMs)*1000)vTaskDelay(1);
@@ -160,6 +187,7 @@ public:
 
 private:
     struct State {
+        Door door;
         Receive receive=nullptr;Overhear overhear=nullptr;OnAir onAir=nullptr;Answered answered=nullptr;bool up=false,wifi=false,wifiAsked=false,overhearing=false;
         std::atomic<uint32_t> sent{0},refused{0},failed{0},received{0},overheard{0},done{0};
         std::atomic<bool> lastArrived{false};std::atomic<int> lastRefusal{0};std::atomic<Management> management{nullptr},data{nullptr};
@@ -168,7 +196,9 @@ private:
     static void received(const esp_now_recv_info_t* info,const uint8_t* data,int length) {
         State& s=state();
         s.received.fetch_add(1,std::memory_order_relaxed);
-        if(s.receive && info && data && length>0)s.receive(data,static_cast<size_t>(length),info->rx_ctrl?static_cast<int8_t>(info->rx_ctrl->rssi):0,info->src_addr);
+        if(!s.receive || !info || !data || length<=0)return;
+        const int8_t signal=info->rx_ctrl?static_cast<int8_t>(info->rx_ctrl->rssi):0;
+        s.door.hear(data,static_cast<size_t>(length),info->src_addr,info->des_addr,[&](const uint8_t* frame,size_t size){s.receive(frame,size,signal,info->src_addr);});
     }
     static void sent(const esp_now_send_info_t*,esp_now_send_status_t status) {
         State& s=state();

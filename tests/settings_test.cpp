@@ -56,7 +56,7 @@ int main() {
             // Every switch, one at a time, holding each byte that is not a switch: it comes back as a new
             // board has it, and nothing that sends or records is switched on by damage.
             #define LOOKOUT_SWITCHES(X) X(portrait) X(sound) X(cameras) X(trackers) X(droneId) X(vehicles) X(keyClick) \
-                X(listenOnly) X(autoRec) X(bridge) X(nodes) X(captureWithRec) X(toys) X(gear) X(sharePosition) X(takeAll)
+                X(listenOnly) X(autoRec) X(bridge) X(nodes) X(captureWithRec) X(toys) X(gear) X(sharePosition) X(takeAll) X(skimmers)
             for(const int damage:{2,3,0x55,0x80,0xff}) {
                 #define X(name) { storage::Saved hurt{storage::layout,{}}; \
                     std::memset(static_cast<void*>(&hurt.values.name),damage,1); \
@@ -139,7 +139,11 @@ int main() {
             record.layout=14;record.values.nodes=true;record.values.takeAll=true;
             assert(storage::decode(&record,storage::layout14Size,decoded) && decoded.nodes && !decoded.takeAll && !storage::decode(&record,sizeof record,decoded));
             record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.nodes && decoded.takeAll);
-            record.values.nodes=nodesWas;record.values.takeAll=false;
+            // Layout 15 ended after TAKE ALL: all of it is kept, and SKIMMER SEARCH is as on a new board.
+            record.layout=15;record.values.skimmers=false;
+            assert(storage::decode(&record,storage::layout15Size,decoded) && decoded.nodes && decoded.takeAll && decoded.skimmers && !storage::decode(&record,sizeof record,decoded));
+            record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.takeAll && !decoded.skimmers);
+            record.values.nodes=nodesWas;record.values.takeAll=false;record.values.skimmers=true;
         }
         // A first start: BALANCE, scans that only listen, and no capture beside a recording.
         assert(lookout::SettingsApp::Values{}.wifiDwell==lookout::wifidwell::Balance && !lookout::SettingsApp::Values{}.captureWithRec && lookout::SettingsApp::Values{}.listenOnly);
@@ -422,11 +426,14 @@ int main() {
 
         // ALERTS: a toggle flips and says so.
         app.perform(A::Navigate);app.perform(A::PageBase+A::Alerts);settle();
-        assert(app.listModel().count==7 && !std::strcmp(app.listModel().items[4].label,"VEHICLES") && app.values().vehicles && app.listModel().items[4].on);
+        assert(app.listModel().count==8 && !std::strcmp(app.listModel().items[4].label,"VEHICLES") && app.values().vehicles && app.listModel().items[4].on);
         {const uint32_t before=app.revision();app.perform(A::actionFor(4));settle();assert(!app.values().vehicles && !app.listModel().items[4].on && app.revision()==before+1);}
         assert(!std::strcmp(app.listModel().items[5].label,"ADULT TOYS") && !std::strcmp(app.listModel().items[6].label,"RADIOS + TOOLS"));
         app.perform(A::actionFor(5));settle();assert(!app.values().toys && app.values().gear && !app.listModel().items[5].on);
         app.perform(A::actionFor(6));settle();assert(!app.values().gear && !app.listModel().items[6].on);
+        assert(!std::strcmp(app.listModel().items[7].label,"SKIMMER SEARCH") && app.values().skimmers && app.listModel().items[7].on);   // On, on a new board.
+        app.perform(A::actionFor(7));settle();assert(!app.values().skimmers && !app.listModel().items[7].on);
+        app.perform(A::actionFor(7));settle();assert(app.values().skimmers);
         app.perform(A::actionFor(4));settle();
         // A long page scrolls by dragging where it does not fit.
         if(app.scrollLimit()>0) {

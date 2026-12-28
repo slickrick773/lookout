@@ -19,13 +19,17 @@ namespace lookout {
 //
 // A node whose radio has no 5 GHz is first for the role, and takes it from one that has: on
 // Wi-Fi it could cover only a third of the channels (design intent, not measured).
+//
+// A node that has Bluetooth and no Wi-Fi to sweep with has the role always, however few nodes there are, and is
+// counted among those that have it.
 struct NodeRoles {
     static constexpr uint16_t firstBuild=9;                  // The first node build that takes the role.
+    static constexpr uint16_t firstClassic=3108;             // The first build that inquires for Bluetooth Classic when asked. The builds from 3101 to 3107 say they have it and refuse to be asked.
     static constexpr std::size_t wanted(std::size_t live) {return live<3?0:live<12?1:live<17?2:3;}
     // For scan health (node_health.h) a Bluetooth node's sweep is one pass of its scan, three
     // seconds: charged as three channels of a second each.
     static constexpr unsigned healthChannels=3,healthDwellMs=1000;
-    struct One {bool live=false,able=false,bluetooth=false,first=false;};   // first: its radio has no 5 GHz.
+    struct One {bool live=false,able=false,bluetooth=false,first=false,only=false;};   // first: its radio has no 5 GHz. only: it sweeps no Wi-Fi at all.
     // Deal the role among `count` places; `bluetooth` comes in as it stood and goes out as it
     // now is. Returns how many have it. In four turns, lowest place first in each: the nodes
     // that are first for it and have it, those first for it without it, then the others that
@@ -34,11 +38,12 @@ struct NodeRoles {
         std::size_t live=0,have=0;
         for(std::size_t i=0;i<count;++i){One& n=nodes[i];live+=n.live;n.bluetooth=n.bluetooth && n.live && n.able;}
         const std::size_t want=wanted(live);
+        for(std::size_t i=0;i<count;++i)if(nodes[i].live && nodes[i].able && nodes[i].only){nodes[i].bluetooth=true;++have;}
         for(unsigned turn=0;turn<4;++turn) {
             const bool first=turn<2,held=!(turn&1);
             for(std::size_t i=0;i<count;++i) {
                 One& n=nodes[i];
-                if(!n.live || !n.able || n.first!=first || n.bluetooth!=held)continue;
+                if(!n.live || !n.able || n.only || n.first!=first || n.bluetooth!=held)continue;
                 n.bluetooth=have<want;
                 have+=n.bluetooth;
             }

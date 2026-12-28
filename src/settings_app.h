@@ -26,7 +26,7 @@ public:
                                OpenUpdate=skateboard::navigateTo(handheld::Settings,handheld::target::settingsUpdate),
                                OpenChameleon=skateboard::navigateTo(handheld::Settings,handheld::target::settingsChameleon),
                                OpenTouch=skateboard::navigateTo(handheld::Settings,handheld::target::settingsTouch),
-                               OpenConnections=0xFFFFF100u,OpenUploads=0xFFFFF101u,OpenNodeUpdate=0xFFFFF102u,OpenBoardUpdate=0xFFFFF103u};
+                               OpenConnections=0xFFFFF100u,OpenUploads=0xFFFFF101u,OpenNodeUpdate=0xFFFFF102u,OpenBoardUpdate=0xFFFFF103u,OpenPairing=0xFFFFF104u};
     enum class BridgeApp : uint8_t { WarDriveGo, Biscuit };
     // Every stored value, in one place.
     struct Values {
@@ -52,6 +52,7 @@ public:
         bool scanLongStay=false;                              // CUSTOM: the longer stay on 1, 6 and 11.
         bool sharePosition=false;                             // Say where this board is, once a second, on the node link, for a board that shows the ride. Off until asked for: it is not encrypted, and anyone in range who knows the form reads it.
         bool takeAll=false;                                   // TAKE ALL: this board takes a node from a board that is only on (board_standing.h). Off until the owner sets it; nothing without NODES.
+        bool skimmers=true;                                   // SKIMMER SEARCH: a node that has Bluetooth Classic calls out for devices, whatever PASSIVE SCAN is, and one like a skimmer's radio is told. On, by the owner's word (2026-12-28).
         constexpr uint16_t opened() const {return static_cast<uint16_t>(crew|crewMore<<8);}
     };
     // A saved record is believed for its length and no further: a value outside what its row can show is put
@@ -146,6 +147,8 @@ public:
     // A board that takes a new image of its own firmware without the cable has a row for that page beside
     // NODE UPDATE (board_update_app.h). A handheld never says so, and has none.
     void boardUpdate(bool there) {if(there==boardUpdate_)return;boardUpdate_=there;rebuild();}
+    // PAIRING (pairing_app.h), under that: `word` beside it, or null for a board without the page. `locked`: what SHARE POSITION sends is locked.
+    void pairing(const char* word,bool locked) {if(word==pairing_ && locked==linkLocked_)return;pairing_=word;linkLocked_=locked;rebuild();}
     // Whose map a board with one draws, for ABOUT to say with where its licence is read.
     void mapCredit(const char* text) {std::snprintf(mapCredit_,sizeof mapCredit_,"%s",text?text:"");rebuild();}
     // More for ABOUT, from a board that has it to say (the manager's map packs): a caption, a value and a word
@@ -315,6 +318,7 @@ private:
             else if(index==4)v.vehicles=!v.vehicles;
             else if(index==5)v.toys=!v.toys;
             else if(index==6)v.gear=!v.gear;
+            else if(index==7)v.skimmers=!v.skimmers;
             break;
         case Scanning:
             if(index==0)v.listenOnly=!v.listenOnly;
@@ -327,7 +331,7 @@ private:
             else if(index==1)v.captureWithRec=!v.captureWithRec;
             break;
         case Nodes:
-            if(boardUpdate_ && index>2)--index;                 // A board with BOARD UPDATE has that row third; the rest are one down.
+            index-=std::min<std::size_t>(index>2?index-2:0,(boardUpdate_?1:0)+(pairing_?1:0));   // BOARD UPDATE and PAIRING, on a board that has them, come third; the rest are so many down.
             if(index==2)v.sharePosition=!v.sharePosition;
             else if(index==3)v.listenOnly=!v.listenOnly;        // These two are SCANNING's as well: the same settings, in both places.
             else if(index==4)v.wifiDwell=static_cast<uint8_t>((v.wifiDwell+1)%wifidwell::Count);
@@ -410,6 +414,7 @@ private:
             add("VEHICLES",K::Toggle,"","ROUTERS IN VEHICLES",v.vehicles);
             add("ADULT TOYS",K::Toggle,"","TOYS HEARD NEARBY",v.toys);
             add("RADIOS + TOOLS",K::Toggle,"","POLICE RADIOS, FLIPPER",v.gear);
+            add("SKIMMER SEARCH",K::Toggle,"","BT CLASSIC NODES CALL OUT",v.skimmers);
             break;
         case Scanning:
             add("PASSIVE SCAN",K::Toggle,"","LISTEN ONLY, ASK NOTHING",v.listenOnly);
@@ -434,7 +439,8 @@ private:
             add("NODE UPDATE",K::Command,"OPEN","NEW FIRMWARE BY RADIO");
             items_[n-1].action=OpenNodeUpdate;
             if(boardUpdate_){add("BOARD UPDATE",K::Command,"OPEN","THIS BOARD'S OWN FIRMWARE");items_[n-1].action=OpenBoardUpdate;}
-            add("SHARE POSITION",K::Toggle,"","+ SCANS, UNENCRYPTED",v.sharePosition);
+            if(pairing_){add("PAIRING",K::Command,pairing_,"THE KEY YOUR BOARDS SHARE");items_[n-1].action=OpenPairing;}
+            add("SHARE POSITION",K::Toggle,"",linkLocked_?"+ SCANS, TO PAIRED BOARDS":"+ SCANS, UNENCRYPTED",v.sharePosition);
             add("PASSIVE SCAN",K::Toggle,"","NODES TOO: LISTEN ONLY",v.listenOnly);
             add(wifidwell::heading,K::Choice,wifidwell::label(v.wifiDwell),v.nodes?wifidwell::nodesHint:wifidwell::hint(v.wifiDwell,false));
             add("TAKE ALL",K::Toggle,"","FROM OTHER BOARDS TOO",v.nodes && v.takeAll);
@@ -480,7 +486,7 @@ private:
     const AboutLine* aboutLines_=nullptr;uint8_t aboutCount_=0,restoreRow_=1;
     skateboard::StatusItem shell_{};skateboard::Action shellAction_=0;
     std::array<std::array<char,12>,4> text_{};
-    bool boardUpdate_=false;
+    bool boardUpdate_=false,linkLocked_=false;const char* pairing_=nullptr;
     cardholds::Holds holds_{};char cardText_[1+cardholds::boards][20]{};
     std::array<skateboard::SettingItem,12> items_{};
     std::array<char,12> upload_{};skateboard::Role uploadRole_=skateboard::Role::Text;

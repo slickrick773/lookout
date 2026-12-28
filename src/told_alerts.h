@@ -23,13 +23,13 @@ namespace link=skateboard::core::nodelink;
 
 // What is told from the air itself (src/air_alerts.h) has no place in the list. These are its numbers in the
 // frame, in an alert marked AlertOffList. A number with no word here is one a later build tells.
-enum AirRule : uint16_t {Pwnagotchi=1,EvilTwin=2,DeauthFlood=3};
+enum AirRule : uint16_t {Pwnagotchi=1,EvilTwin=2,DeauthFlood=3,Skimmer=4,SerialModule=5};
 inline uint16_t airRule(const char* word) {
     if(!word)return 0;
-    return !std::strcmp(word,airalert::pwnagotchiWord)?Pwnagotchi:!std::strcmp(word,airalert::twinWord)?EvilTwin:!std::strcmp(word,airalert::floodWord)?DeauthFlood:0;
+    return !std::strcmp(word,airalert::pwnagotchiWord)?Pwnagotchi:!std::strcmp(word,airalert::twinWord)?EvilTwin:!std::strcmp(word,airalert::floodWord)?DeauthFlood:!std::strcmp(word,skimmer::word)?Skimmer:!std::strcmp(word,serialmodule::word)?SerialModule:0;
 }
 inline const char* airWord(uint16_t rule) {
-    return rule==Pwnagotchi?airalert::pwnagotchiWord:rule==EvilTwin?airalert::twinWord:rule==DeauthFlood?airalert::floodWord:nullptr;
+    return rule==Pwnagotchi?airalert::pwnagotchiWord:rule==EvilTwin?airalert::twinWord:rule==DeauthFlood?airalert::floodWord:rule==Skimmer?skimmer::word:rule==SerialModule?serialmodule::word:nullptr;
 }
 // Which radio heard it, in the words a row and the card's log already use. Null: one with no meaning yet.
 inline const char* radioWord(uint8_t radio) {
@@ -66,7 +66,7 @@ template<class List> uint16_t listSum(const List& list) {
 // An alert for the frame from what was told from the air. The name is a twin's network, whole.
 inline link::Alert fromAir(const airalert::Findings::Event& e) {
     link::Alert a;
-    a.level=e.evidence>=2?link::AlertHigh:link::AlertWarn;a.radio=link::AlertWifi;a.marks=link::AlertOffList;a.entry=airRule(e.label);
+    a.level=e.evidence>=2?link::AlertHigh:link::AlertWarn;a.radio=airalert::byClassic(e.key)?link::AlertBluetooth:link::AlertWifi;a.marks=link::AlertOffList|(airalert::byClassic(e.key)?link::AlertClassic:0);a.entry=airRule(e.label);
     std::memcpy(a.address,e.address,6);a.signal=e.signal;a.channel=e.channel;
     std::snprintf(a.name,sizeof a.name,"%s",e.name);
     return a;
@@ -224,7 +224,7 @@ inline std::size_t matchRow(char* out,std::size_t cap,uint32_t ms,const link::Al
     clean[n]=0;
     char detail[8]="";
     if(a.channel && a.radio!=link::AlertBluetooth)std::snprintf(detail,sizeof detail,"%u",static_cast<unsigned>(a.channel));
-    const int length=std::snprintf(out,cap,"%lu,%s,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",static_cast<unsigned long>(ms),managerRadioWord(a.radio),
+    const int length=std::snprintf(out,cap,"%lu,%s,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",static_cast<unsigned long>(ms),a.marks&link::AlertClassic?"MGR BT CLASSIC":managerRadioWord(a.radio),
                                    label && *label?label:unnamedWord,a.level>=link::AlertHigh?"ALERT":"WARN",
                                    a.address[0],a.address[1],a.address[2],a.address[3],a.address[4],a.address[5],clean,detail,static_cast<int>(a.signal),
                                    where && *where?where:",");

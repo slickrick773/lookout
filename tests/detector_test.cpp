@@ -2514,9 +2514,9 @@ int main() {
             auto shows=[&](const char* s){Ink ink;app.paint(ink,size,app.theme());return std::find(ink.labels.begin(),ink.labels.end(),s)!=ink.labels.end();};
             assert(shows("412") && shows("SWEEPS"));
             {   // How warm its chip is: on its own page with the unit, and UNKNOWN for a node that has not said; in the table the figure alone.
-                const auto fact=[&]{const auto& f=app.connections().fleet();return std::string(f.facts[f.factCount-1].value);};
+                const auto fact=[&]{const auto& f=app.connections().fleet();return std::string(f.facts[16].value);};
                 const auto& f=app.connections().fleet();
-                assert(f.factCount==17 && !std::strcmp(f.facts[16].label,"CHIP TEMP") && fact()=="UNKNOWN");
+                assert(f.factCount==18 && !std::strcmp(f.facts[16].label,"CHIP TEMP") && fact()=="UNKNOWN");
                 roster[selected].chipSaid=true;roster[selected].chipCelsius=47;app.nodeDiagnostics(roster.data(),roster.size());
                 assert(fact()=="117 F" && !std::strcmp(f.nodes[selected].cells[4],"117") && !std::strcmp(f.nodes[selected?0:1].cells[4],"-"));
                 assert(f.columnCount==9 && !std::strcmp(f.columns[5].heading,"DEG F"));

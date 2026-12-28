@@ -52,7 +52,7 @@
 //   Position  handheld to whoever listens, addressed to no one: where it is, how fast and which
 //           way it is going, and a few counts of what it has. For a board that shows a ride
 //           as it happens and sends nothing itself. A node, or a handheld from before this
-//           kind, refuses it and carries on. It goes in the clear, as every frame here does:
+//           kind, refuses it and carries on. With no key (core/node_lock.h) it goes in the clear, as every frame then does:
 //           anyone in range who knows this form reads where the sender is, so a product sends
 //           it only where its owner has chosen to.
 //
@@ -60,7 +60,7 @@
 //           holder of, a few at a time, each with a number of its own so that one heard twice is told once.
 //           For a handheld riding beside it whose nodes hand what they hear to that board and not to it.
 //           Nobody answers, so the sender says each one several times. A node, or a handheld from before
-//           this kind, refuses it and carries on. In the clear, as the rest: it names what was heard.
+//           this kind, refuses it and carries on. Locked or in the clear as the rest: it names what was heard.
 //
 //   Standing  a board that manages to one node, with the Assign that answers its Hello: how much that
 //           board wants nodes. Off: it manages nothing, and a node that still says Hello to it is to look
@@ -98,11 +98,17 @@
 //           while the node sat on its channel, each with its strength and how long before this frame it was
 //           heard, oldest first. The node's clock is not the board's, so a reading's time is an age; the
 //           board takes it off its own clock. A board from before this kind refuses it.
+//   Classic  node to the board it works for: Bluetooth Classic devices that answered its inquiry since its last
+//           visit (core/classic_heard.h). Sent only by a node told to inquire: an Assign for Bluetooth that says so
+//           too, which goes only to a node whose Radio frame says Classic. An inquiry transmits, to everyone and
+//           with nothing of the sender's in it; no device is asked its name. A node from before this refuses that
+//           Assign and carries on as it was; a board from before it refuses these frames.
 //
 // A frame of another version, another network or another shape is refused whole. Numbers of
 // more than a byte go low byte first.
 #include "skateboard/core/ble_heard.h"
 #include "skateboard/core/channel_activity.h"
+#include "skateboard/core/classic_heard.h"
 #include "skateboard/core/heard_devices.h"
 #include <cstddef>
 #include <cstdint>
@@ -112,8 +118,8 @@ namespace skateboard::core::nodelink {
 constexpr uint8_t version = 2;            // 2: a Hello also says why and how often the node has started.
 constexpr std::size_t maxFrame = 250, headerSize = 8;
 constexpr uint8_t reportChannel = 1;       // Where a node and its handheld meet. The handheld stays here.
-enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22 };
-constexpr uint8_t lastKind = Rows;         // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
+enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22, Classic = 23 };
+constexpr uint8_t lastKind = Classic;        // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
 
 struct Header {
     uint8_t kind = 0, network = 0;
@@ -151,6 +157,7 @@ struct Plan {                              // An Assign's body.
     uint16_t dwellMs = 110;
     bool active = true;
     bool bluetooth = false;                // Listen for Bluetooth and not Wi-Fi: no channels, and `active` is then the Bluetooth scan's.
+    bool inquire = false;                  // With `bluetooth`: inquire for Classic devices too, whether the LE scan asks or listens.
 };
 
 namespace detail {
@@ -258,15 +265,15 @@ inline std::size_t writeAssign(uint8_t* out, std::size_t room, uint8_t network, 
     if (room < size || plan.count > Plan::most) return 0;
     detail::header(out, Assign, network, node);
     uint8_t* p = out + headerSize;
-    // One byte says how: 0 listen, 1 ask, and for Bluetooth 2 ask, 3 listen.
-    detail::put16(p, plan.dwellMs); p[2] = static_cast<uint8_t>(plan.bluetooth ? (plan.active ? 2 : 3) : (plan.active ? 1 : 0)); p[3] = plan.count; memcpy(p + 4, plan.channels, plan.count);
+    // One byte says how: 0 listen, 1 ask, and for Bluetooth 2 ask, 3 listen, 4 ask and inquire for Classic, 5 listen and inquire.
+    detail::put16(p, plan.dwellMs); p[2] = static_cast<uint8_t>(plan.bluetooth ? (plan.active ? 2 : 3) + (plan.inquire ? 2 : 0) : (plan.active ? 1 : 0)); p[3] = plan.count; memcpy(p + 4, plan.channels, plan.count);
     return size;
 }
 inline bool readAssign(const uint8_t* frame, std::size_t length, Plan& out) {
     if (length < headerSize + 4 || frame[3] != Assign) return false;
     const uint8_t* p = frame + headerSize;
-    if (p[3] > Plan::most || length != headerSize + 4 + p[3] || p[2] > 3) return false;
-    out.dwellMs = detail::get16(p); out.bluetooth = p[2] >= 2; out.active = p[2] == 1 || p[2] == 2; out.count = p[3]; memcpy(out.channels, p + 4, p[3]);
+    if (p[3] > Plan::most || length != headerSize + 4 + p[3] || p[2] > 5) return false;
+    out.dwellMs = detail::get16(p); out.bluetooth = p[2] >= 2; out.active = p[2] == 1 || p[2] == 2 || p[2] == 4; out.inquire = p[2] >= 4; out.count = p[3]; memcpy(out.channels, p + 4, p[3]);
     for (uint8_t i = 0; i < out.count; ++i) if (!out.channels[i]) return false;
     return out.dwellMs >= 20 && out.dwellMs <= 2000;
 }
@@ -548,6 +555,70 @@ private:
     const uint8_t* frame_ = nullptr; std::size_t length_ = 0, at_ = 0; uint8_t left_ = 0; bool bad_ = false;
 };
 
+// --- Classic: a count, then each device: its address; a byte of marks (1 its name is a shortened one or was
+// cut, 2 the answer gave its class, 4 the answer gave its level); its level; its class of device, three bytes;
+// the length of its name and the name (to bleNameMost), empty when the answer carried none.
+class ClassicWriter {
+public:
+    static constexpr std::size_t fixed = 12;
+    ClassicWriter(uint8_t* out, std::size_t room) : out_(out), room_(room < maxFrame ? room : maxFrame) {}
+    bool begin(uint8_t network, const uint8_t node[3]) {
+        if (room_ < headerSize + 1) return false;
+        detail::header(out_, Classic, network, node);
+        out_[headerSize] = 0; used_ = headerSize + 1; count_ = 0;
+        return true;
+    }
+    // False when it does not fit: send what there is and begin another.
+    bool add(const ClassicHeard& d) {
+        const std::size_t name = strnlen(d.name, bleNameMost), size = fixed + name;
+        if (!used_ || count_ == 255 || used_ + size > room_) return false;
+        uint8_t* p = out_ + used_;
+        memcpy(p, d.address, 6);
+        p[6] = static_cast<uint8_t>((d.shortenedName ? 1 : 0) | (d.classKnown ? 2 : 0) | (d.signalKnown ? 4 : 0));
+        p[7] = static_cast<uint8_t>(d.signalKnown ? d.signal : 0);
+        const uint32_t kind = d.classKnown ? d.deviceClass & 0xFFFFFFu : 0;
+        p[8] = static_cast<uint8_t>(kind); p[9] = static_cast<uint8_t>(kind >> 8); p[10] = static_cast<uint8_t>(kind >> 16);
+        p[11] = static_cast<uint8_t>(name); memcpy(p + fixed, d.name, name);
+        used_ += size; out_[headerSize] = ++count_;
+        return true;
+    }
+    uint8_t count() const { return count_; }
+    std::size_t size() const { return used_; }
+private:
+    uint8_t* out_; std::size_t room_, used_ = 0; uint8_t count_ = 0;
+};
+class ClassicReader {
+public:
+    bool begin(const uint8_t* frame, std::size_t length) {
+        if (!frame || length < headerSize + 1 || length > maxFrame || frame[3] != Classic) return false;
+        frame_ = frame; length_ = length; at_ = headerSize + 1; left_ = frame[headerSize]; bad_ = false;
+        return true;
+    }
+    uint8_t remaining() const { return left_; }
+    // The next device. False at the end, and false (with bad() true) if the frame lies about itself.
+    bool next(ClassicHeard& out) {
+        if (!left_) return false;
+        auto lie = [&] { bad_ = true; left_ = 0; return false; };
+        if (at_ + ClassicWriter::fixed > length_) return lie();
+        const uint8_t* p = frame_ + at_;
+        const std::size_t name = p[11], size = ClassicWriter::fixed + name;
+        if (p[6] > 7 || name > bleNameMost || at_ + size > length_) return lie();
+        if (left_ == 1 && at_ + size != length_) return lie();        // Bytes left over: not a frame this wrote.
+        out = ClassicHeard{};
+        memcpy(out.address, p, 6); out.shortenedName = p[6] & 1; out.classKnown = p[6] & 2; out.signalKnown = p[6] & 4;
+        out.signal = static_cast<int8_t>(p[7]);
+        out.deviceClass = static_cast<uint32_t>(p[8]) | static_cast<uint32_t>(p[9]) << 8 | static_cast<uint32_t>(p[10]) << 16;
+        memcpy(out.name, p + ClassicWriter::fixed, name); out.name[name] = 0;
+        if (strnlen(out.name, bleNameMost) != name) return lie();     // A nought inside the name: not one this wrote.
+        if ((!out.classKnown && out.deviceClass) || (!out.signalKnown && out.signal)) return lie();
+        at_ += size; --left_;
+        return true;
+    }
+    bool bad() const { return bad_; }
+private:
+    const uint8_t* frame_ = nullptr; std::size_t length_ = 0, at_ = 0; uint8_t left_ = 0; bool bad_ = false;
+};
+
 // --- Update: the board, the build, the size, the SHA-256, the signature, the port, then the
 // network's name and its passphrase, each after its length.
 struct Offer {
@@ -813,6 +884,7 @@ enum AlertRadio : uint8_t { AlertWifi = 1, AlertBluetooth = 2, AlertWifiClient =
 enum AlertLevel : uint8_t { AlertWarn = 1, AlertHigh = 2 };
 enum AlertMark : uint8_t {
     AlertRandomAddress = 1,                // The address is one the device made up, as Bluetooth devices do.
+    AlertClassic = 4,                      // It was heard by Bluetooth Classic, and not on low energy. Beside AlertBluetooth.
     AlertOffList = 2,                      // `entry` is no place in the list: it is the product's own number for something told from the air itself.
 };
 struct Alert {

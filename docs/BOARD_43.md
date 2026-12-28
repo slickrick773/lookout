@@ -18,6 +18,7 @@ It works beside a Lookout handheld and does not replace one. It has no GPS: wher
 | 5 GHz networks in the lists, alerts and recordings | A radio node with 5 GHz, or a Lookout handheld close by with NODES and SHARE POSITION on and TAKE ALL off |
 | 5 GHz on SPECTRUM and FIND | A radio node with 5 GHz on build 28 or later, such as the XIAO ESP32-C5, or that same handheld |
 | A place, a recording, the map following you | A Lookout handheld with a GPS fix, NODES + PHONE, SHARE POSITION on, close by |
+| Fuel-pump skimmers' radios and other Bluetooth Classic devices | An [ESP32-S31-Zero node](ZERO_NODE.md) |
 | Recordings, logs, updates by card | A microSD card |
 | Makers' names, the map | Files you put on that card: [names](#makers-names), [maps](#maps) |
 
@@ -40,11 +41,13 @@ It takes a few minutes. The page saves the board's first 64 KB to your downloads
 1. Card in, power on.
 2. On the board: **NODES** is already on when it is new (SETTINGS, NODES + PHONE). Nodes with no board yet join as they call in, up to 24 of them.
 3. On the handheld: **SHARE POSITION** on, TAKE ALL off. It then works as one of the board's nodes: it hands over the networks, Wi-Fi devices and
-   Bluetooth devices it hears, unencrypted, and is counted on the board's NODES page. Your other nodes go to the board.
+   Bluetooth devices it hears, and is counted on the board's NODES page. Your other nodes go to the board.
 4. If the handheld runs your nodes now and you want the board to: **TAKE ALL** on the board. Leave it off on the handheld.
 
-**It talks by radio, unencrypted and with no pairing.** The board says each alert out loud for the handhelds beside it, with the address
-and name of what it found. It follows the first handheld with SHARE POSITION on that it hears, so near other people's Lookouts its REC could ask
+5. **Pair your boards**, so that only they can read and command each other: [how](PAIR_YOUR_BOARDS.md).
+
+**It talks by radio, and until it is paired anyone can read it.** The board says each alert out loud for the handhelds beside it, with the address
+and name of what it found; SEND ALERTS, on the PAIRING page, switches that off. Unpaired, it follows the first handheld with SHARE POSITION on that it hears, so near other people's Lookouts its REC could ask
 somebody else's handheld to record. [What it sends](../DISCLAIMER.md#what-it-sends).
 
 A handheld out of range or unheard for ten seconds drops off the count, and comes back by itself. With the board gone for
@@ -139,6 +142,7 @@ FILES, DRIVES, tap the drive, SEND. The keys file is the handheld's, on this boa
 | No 5 GHz networks, Home says 2.4 ONLY | No node has joined and no handheld is handing over its scan: the board is scanning for itself. Look at NODES, and at SHARE POSITION on the handheld. |
 | NO HANDHELD HEARD | SHARE POSITION is off on the handheld, or it is too far away. |
 | REC does not start | No handheld with a fix is heard. |
+| The handheld is not heard after pairing | Only one of the two has the key, or their six digits differ. Look at PAIRING on both. |
 | The count goes up and down by one | The handheld is at the edge of range. |
 | Lit screen, no picture | Unplug it and plug it in again. |
 

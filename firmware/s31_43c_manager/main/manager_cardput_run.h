@@ -27,6 +27,9 @@ namespace benchrun {static void cable(const char* text,size_t length);}   // Ben
 #if defined(S31_OTA) && defined(S31_PAGES) && defined(S31_MANAGE)
 namespace otarun {static void cable(const char* text,size_t length);}     // With -DS31_OTA=1 (manager_ota_run.h): OTA,STATUS and its like.
 #endif
+#if defined(S31_PAGES) && defined(S31_MANAGE)
+namespace paired {static bool heard(const char* text,size_t length);}     // The owner's key, for the loop (manager_paired_run.h).
+#endif
 namespace cardput {
 namespace put=lookout::cardput;
 constexpr size_t bufferBytes=8192;
@@ -158,6 +161,9 @@ static void service() {
                 w.logic.line(w.lines.text(),w.lines.size(),millis(),gate(),w.card);
                 heard=true;heardAt=millis();
             }
+#if defined(S31_PAGES) && defined(S31_MANAGE)
+            else if(got==put::Lines::Got::Line && paired::heard(w.lines.text(),w.lines.size()))std::memset(w.text,0,sizeof w.text);   // None of it stays here.
+#endif
 #if defined(S31_BENCH) || (defined(S31_OTA) && defined(S31_PAGES) && defined(S31_MANAGE))
             else if(got==put::Lines::Got::Line) {            // Not a file's line: the board's own update's, and the bench build's words.
 #ifdef S31_BENCH

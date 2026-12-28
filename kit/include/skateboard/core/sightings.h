@@ -206,7 +206,9 @@ struct DeviceRow {
     uint16_t check;              // The low bits of the table's revision when this row was written.
     char name[13];               // Empty: the device advertises no name.
     uint8_t address[6];
-    uint8_t random;              // Not zero: it advertises under a random address, which names no maker.
+    uint8_t random:1,            // It advertises under a random address, which names no maker.
+            classic:1,           // It answered a Bluetooth Classic inquiry, and
+            lowEnergy:1;         // it was heard advertising on Bluetooth low energy. Both, if both.
     int8_t signal,base;          // dBm now and, from a real radio, the same again.
     uint16_t watch;              // As NetworkRow.
     uint16_t firstMinutes,timesSeen,lastSeconds;

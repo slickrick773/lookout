@@ -55,9 +55,11 @@ REGISTRY = 'https://regauth.standards.ieee.org/standards-ra-web/pub/view.html'
 TERMS_LOOKED = '2026-12-24'
 GIVEN = 'a names file given'
 NODE_PROJECT = ROOT / 'firmware' / 'xiao_c5_node'
-NODE_ENVS = ('node', 'node_tdongle')               # The two node boards a release carries.
+NODE_ENVS = ('node', 'node_tdongle')               # The C5 node boards. The ESP32-S31-Zero's is built by ESP-IDF (firmware/s31_zero_node), not by --build.
+ZERO_IMAGE = ROOT / 'build' / 's31_zero_node' / 's31_zero_node.bin'
 BOARDS = {1: 'XIAO ESP32-C5', 2: 'T-Dongle C5', 3: 'ESP32-S31-Zero'}
-RELEASE_BOARDS = (1, 2)
+RELEASE_BOARDS = (1, 2, 3)
+FLASH_BOARDS = (1, 2)                               # Those a handheld carries in its own flash: all three do not fit its part.
 KEY_HEADER = ROOT / 'src' / 'node_update_key.h'
 # A P-256 public key as openssl reads it: this, then the 65 bytes a node carries.
 SPKI = bytes.fromhex('3059301306072a8648ce3d020106082a8648ce3d030107034200')
@@ -185,7 +187,7 @@ def build_images():
 
 
 def built_images():
-    found = [build_dir() / env / 'firmware.bin' for env in NODE_ENVS]
+    found = [build_dir() / env / 'firmware.bin' for env in NODE_ENVS] + [ZERO_IMAGE]
     missing = [p for p in found if not p.exists()]
     if missing:
         raise Refused('%d of %d node images are not built: use --build, or name them with --image' % (len(missing), len(found)))
@@ -300,7 +302,7 @@ def flash_file(folder, point):
     """A release's node images as the one file a handheld carries in its flash, from the signed files in
     `folder` and no others: (bytes, [(board, build, bytes)]), or (None, []) with none of those boards there."""
     pairs = []
-    for board in RELEASE_BOARDS:
+    for board in FLASH_BOARDS:
         binary, text = node_image.card_names(board)
         if (folder / text).is_file():
             pairs.append(((folder / text).read_bytes(), (folder / binary).read_bytes()))
@@ -371,7 +373,7 @@ def make(args):
         for board, build, size in carried:
             print('  board=%d build=%d bytes=%d' % (board, build, size))
     else:
-        print('flash: no file for the handheld\'s flash: no image for board %s' % ' or '.join(str(b) for b in RELEASE_BOARDS))
+        print('flash: no file for the handheld\'s flash: no image for board %s' % ' or '.join(str(b) for b in FLASH_BOARDS))
     return folder
 
 
@@ -404,7 +406,7 @@ def fill(args, folder, name, made, point, images, names, names_facts):
         files.append(entry(text, description.encode(), 'node image description, signed', **about))
     missing = [b for b in RELEASE_BOARDS if b not in boards]
     if missing and not args.partial:
-        raise Refused('no image for board %s: a release carries both, or say --partial' % ' and '.join(str(b) for b in missing))
+        raise Refused('no image for board %s: a release carries all three, or say --partial' % ' and '.join(str(b) for b in missing))
     if names is not None:
         (folder / NAMES).write_bytes(names)
         files.append(entry(NAMES, names, "makers' names", **names_facts))
@@ -579,7 +581,7 @@ def main(argv=None):
     parser.add_argument('--names', type=Path, help='a vendors.bin already made')
     parser.add_argument('--manuf', type=Path, help='a `tshark -G manuf` export to make the names from')
     parser.add_argument('--no-names', action='store_true', help='a pack with no names file')
-    parser.add_argument('--partial', action='store_true', help='a pack without both node boards')
+    parser.add_argument('--partial', action='store_true', help='a pack without every node board')
     parser.add_argument('--release', help='the name of the pack (default: lookout-VERSION-card)')
     parser.add_argument('--out', type=Path, default=ROOT / 'build' / 'card-pack', help='where the folder and the zip go')
     parser.add_argument('--pack', type=Path, help='a pack already made, a folder or a zip, for --to and --check')

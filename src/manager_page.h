@@ -68,9 +68,9 @@ public:
     std::size_t hands(NodeDiagnostics* out,std::size_t room,uint32_t nowMs) const {
         std::size_t count=0;
         const auto row=[&](const uint8_t from[3],const link::PositionNow& p,uint32_t at,int8_t signal) {
-            if(!out || count>=room || nowMs-at>=otherFreshMs)return;
+            if(!out || count>=room || sinceHeard(nowMs,at)>=otherFreshMs)return;
             NodeDiagnostics& d=out[count++];d={};
-            std::memcpy(d.id,from,3);d.ageMs=nowMs-at;d.signal=signal;d.handheld=true;
+            std::memcpy(d.id,from,3);d.ageMs=sinceHeard(nowMs,at);d.signal=signal;d.handheld=true;
             d.handFix=p.marks&link::HasFix;d.handRecording=p.marks&link::Recording;d.handSatellites=p.satellites;d.handNodes=p.nodes;
             d.handNetworks=p.networks;d.handBluetooth=p.bluetooth;d.handAlerts=p.alerts;
         };
@@ -131,7 +131,7 @@ private:
 // where it is.
 class Fleet {
 public:
-    static constexpr std::size_t most=24;
+    static constexpr std::size_t most=mostNodes;
     // Not the handheld's own limits (node_diagnostics.h): a Hello meant for another is overheard, not asked again.
     static constexpr uint32_t freshMs=10000,forgetMs=120000;
     struct Node {

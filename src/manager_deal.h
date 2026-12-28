@@ -19,7 +19,7 @@
 namespace lookout::manager {
 class Deal {
 public:
-    static constexpr std::size_t most=24;
+    static constexpr std::size_t most=mostNodes;           // As many as a handheld takes. It was 24 until 2026-12-28: a twenty-fifth was turned away with nothing said on the screen.
     static constexpr uint32_t goneMs=15000;                // How long a silent node counts, as on the handheld.
     static constexpr uint16_t dwellMs=110;
     // A node's Hello: its place is kept or found, the roles dealt again, and `plan` is what to tell it.
@@ -39,17 +39,17 @@ public:
         // It says it has finished more sweeps than at its last Hello, in the role it had until now. Before build 4
         // the count was of sweeps tried, which says nothing (node_health.h).
         const bool more=n.used && !again && status.build>=4 && static_cast<int32_t>(status.sweeps-n.status.sweeps)>0,wasBluetooth=n.bluetooth;
-        if(again){++n.restarts;n.channels.restarted();n.chipSaid=false;n.progress.reset();}      // It started again while this board was listening: on what firmware is not known, so how warm it was is let go, and its sweeps are counted anew.
+        if(again){++n.restarts;restarted_={restarted_.count+1,n.status.upSeconds,status.reset};n.channels.restarted();n.chipSaid=false;n.progress.reset();}      // It started again while this board was listening: on what firmware is not known, so how warm it was is let go, and its sweeps are counted anew.
         n.used=true;n.at=now;n.build=status.build;n.status=status;n.signal=signal;
         NodeRoles::One each[most];
         const auto away=[lent](const Node& one){return lent && one.used && !std::memcmp(one.id,lent,3);};
         for(std::size_t i=0;i<most;++i)
-            each[i]={live(nodes_[i],now),nodes_[i].build>=NodeRoles::firstBuild && (nodes_[i].radio&link::BluetoothLe)!=0 && !away(nodes_[i]),nodes_[i].bluetooth,!(nodes_[i].radio&link::Wifi5Ghz)};
+            each[i]={live(nodes_[i],now),nodes_[i].build>=NodeRoles::firstBuild && (nodes_[i].radio&link::BluetoothLe)!=0 && !away(nodes_[i]),nodes_[i].bluetooth,!(nodes_[i].radio&link::Wifi5Ghz),!(nodes_[i].radio&(link::Wifi24Ghz|link::Wifi5Ghz|link::Wifi6Ghz))};
         NodeRoles::deal(each,most);
         for(std::size_t i=0;i<most;++i){nodes_[i].bluetooth=each[i].bluetooth;nodes_[i].lent=away(nodes_[i]);}
         if(more)++(wasBluetooth?sweeps_.bluetooth:sweeps_.wifi);
         plan=link::Plan{};plan.active=active;plan.dwellMs=dwellMs;
-        if(n.bluetooth){plan.bluetooth=true;n.asked=plan;n.channels.reset();progressed(n,status,plan,now,again);return true;}
+        if(n.bluetooth){plan.bluetooth=true;plan.inquire=inquires_ && (n.radio&link::BluetoothClassic) && status.build>=NodeRoles::firstClassic;n.asked=plan;n.channels.reset();progressed(n,status,plan,now,again);return true;}
         if(away(n) && n.asked.count && !n.asked.bluetooth) {      // Lent: it sweeps nothing now, and is not judged by its sweeps.
             plan=n.asked;plan.active=active;n.asked=plan;n.progress.reset();
             return true;
@@ -68,6 +68,8 @@ public:
         n.channels.asked(covered,plan.count+(meeting?1u:0u));
         return true;
     }
+    // SKIMMER SEARCH: whether a node on Bluetooth that can is asked to inquire for Classic devices, from its next Hello.
+    void inquires(bool on) {inquires_=on;}
     // A node's scan totals for one channel, from its ScanTotals frame: the channel picture on its page.
     void scanTotals(const uint8_t id[3],uint8_t channel,const skateboard::core::nodelink::ScanCounts& counts) {
         const std::size_t slot=find(id);
@@ -114,7 +116,7 @@ public:
         if(place>=most || !live(nodes_[place],now))return false;
         Node& n=nodes_[place];
         record=NodeRecord{};
-        record.atMs=now;std::memcpy(record.id,n.id,3);record.ageMs=now-n.at;record.signal=n.signal;record.build=n.status.build;
+        record.atMs=now;std::memcpy(record.id,n.id,3);record.ageMs=sinceHeard(now,n.at);record.signal=n.signal;record.build=n.status.build;
         record.askedChannels=n.asked.count;record.appliedChannels=n.status.channels;record.upSeconds=n.status.upSeconds;record.sweeps=n.status.sweeps;
         record.sent=n.status.sent;record.gaveUp=n.status.refused;record.detailed=n.detailed;record.restartsSeen=n.restarts;record.reset=n.status.reset;record.starts=n.status.starts;
         if(n.detailed) {
@@ -137,10 +139,10 @@ public:
             if(!live(n,now) || !out || count>=room)continue;
             NodeDiagnostics& d=out[count++];d={};
             if(selected && snapshot && !std::memcmp(selected,n.id,3))*snapshot=n.channels;
-            std::memcpy(d.id,n.id,3);d.ageMs=now-n.at;d.build=n.status.build;d.uptimeSeconds=n.status.upSeconds;
+            std::memcpy(d.id,n.id,3);d.ageMs=sinceHeard(now,n.at);d.build=n.status.build;d.uptimeSeconds=n.status.upSeconds;
             d.sweeps=n.status.sweeps;d.restarts=n.restarts;d.signal=n.signal;
             d.askedChannels=n.asked.count;d.askedDwellMs=n.asked.dwellMs;d.askedSum=link::planSum(n.asked);d.askedActive=n.asked.active;
-            d.askedBluetooth=n.asked.bluetooth;d.appliedBluetooth=n.status.build>=NodeRoles::firstBuild && !n.status.channels;
+            d.askedBluetooth=n.asked.bluetooth;d.askedClassic=n.asked.inquire;d.appliedBluetooth=n.status.build>=NodeRoles::firstBuild && !n.status.channels;
             d.appliedChannels=n.status.channels;d.notDelivered=n.status.refused;d.detailed=n.detailed;
             d.chipSaid=n.chipSaid;d.chipCelsius=n.chipCelsius;
             if(n.detailed) {
@@ -180,6 +182,10 @@ public:
     // Whether a node not yet here could be given a place: a board that takes all asks before it says so to one.
     bool room(uint32_t now) const {for(const Node& one:nodes_)if(!live(one,now))return true;return false;}
     bool holds(const uint8_t id[3],uint32_t now) const {const std::size_t slot=find(id);return slot<most && live(nodes_[slot],now);}
+    // Nodes that started again while this board listened: how many times, and of the last one how long it had been
+    // up and why its chip says it started (esp_reset_reason). For the cable, and no word of which node.
+    struct Restarted {uint32_t count=0,upSeconds=0;uint8_t why=0;};
+    Restarted restarted() const {return restarted_;}
     std::size_t bluetooth(uint32_t now) const {std::size_t n=0;for(const Node& one:nodes_)n+=live(one,now) && one.bluetooth;return n;}
 private:
     struct Node {
@@ -200,8 +206,8 @@ private:
         else if(!status.channels)n.progress.reset();
         else n.progress.observe(status.build,status.sweeps,std::max<unsigned>(status.channels,plan.count),plan.dwellMs,now,again,assignment);
     }
-    static bool live(const Node& n,uint32_t now) {return n.used && now-n.at<goneMs;}
+    static bool live(const Node& n,uint32_t now) {return n.used && sinceHeard(now,n.at)<goneMs;}
     std::size_t find(const uint8_t id[3]) const {std::size_t i=0;while(i<most && !(nodes_[i].used && !std::memcmp(nodes_[i].id,id,3)))++i;return i;}
-    Node nodes_[most];Sweeps sweeps_;
+    Node nodes_[most];Sweeps sweeps_;Restarted restarted_;bool inquires_=false;
 };
 }

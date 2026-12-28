@@ -9,7 +9,7 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra $(if $(filter 1,$(STRICT)),-Werror)
 SKATEBOARD ?= kit
 KIT = $(addprefix $(SKATEBOARD)/src/,core.cpp presentation.cpp views.cpp catalog_views.cpp canvas.cpp font5x7.cpp skateboard.cpp)
 INCLUDES = -I$(SKATEBOARD)/include -Isrc
-TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup air_kept
+TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup air_kept pairing pairing_app node_comings
 # The crew pad's test holds the codes as they are typed, and is not in the public copy.
 ifeq ($(wildcard tests/crew_test.cpp),)
 TESTS := $(filter-out crew,$(TESTS))
@@ -334,6 +334,14 @@ test: board-image-check
 board-image-check:
 	@mkdir -p build
 	@python3 tests/board_image_test.py
+# PAIRING on both screens, from made-up digits: build/pairing-renders/*.ppm.
+ifneq ($(wildcard previews/pairing_preview.cpp),)
+.PHONY: pairing-preview
+pairing-preview:
+	@mkdir -p build/pairing-renders
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/pairing_preview.cpp -o build/pairing-preview
+	cd build/pairing-renders && ../pairing-preview
+endif
 # BOARD UPDATE at 800 by 480 as the application shows it, from made-up builds: build/board-update-renders/*.ppm.
 ifneq ($(wildcard previews/board_update_preview.cpp),)
 .PHONY: board-update-preview
@@ -541,8 +549,13 @@ position-say-test:
 
 # A manager's alerts said on to the handhelds beside it: the sender's repeats and the listener telling each once
 # with half the frames lost (src/told_alerts.h), then the same through two boards' pages.
-.PHONY: told-alerts-test told-app-test
-test: told-alerts-test told-app-test
+.PHONY: skimmer-test told-alerts-test told-app-test
+test: skimmer-test told-alerts-test told-app-test
+skimmer-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/skimmer_test.cpp -o build/skimmer-test
+	./build/skimmer-test
+
 told-alerts-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/told_alerts_test.cpp -o build/told-alerts-test
@@ -734,3 +747,12 @@ test: handheld-send-all-check
 handheld-send-all-check:
 	@mkdir -p build
 	python3 tests/handheld_send_all_check.py
+
+# Pairing by cable: tools/pair.py against the boards' own logic (src/pairing.h), several made-up boards at once.
+.PHONY: pair-tool-test
+test: pair-tool-test
+pair-tool-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/pairing_device.cpp -o build/pairing-device
+	python3 tests/pair_test.py
+	node --test web/flasher/test/pair_step.test.mjs

@@ -8,7 +8,7 @@ A handheld detector on the Waveshare ESP32-C5-Touch-LCD-3.5. It listens to Wi-Fi
 Bluetooth, checks what it picks up against a watch list, and tells you what is near: HIGH, MED or LOW. Scanning is
 passive by default.
 
-**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.4.0](../../releases/latest) · [Release notes](docs/releases/v0.4.0.md)
+**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.5.0](../../releases/latest) · [Release notes](docs/releases/v0.5.0.md)
 
 ## What it looks for
 
@@ -19,6 +19,7 @@ passive by default.
 - Trackers that stay near you.
 - Drones, and the place they give up: the pilot, the take-off spot or a fixed point.
 - Camera glasses, hacker tools, vehicle routers, adult toys.
+- With an ESP32-S31-Zero node: Bluetooth Classic, and in it the serial radios found in fuel-pump card skimmers.
 - Three things told from the air itself, not from the list: a Pwnagotchi's beacon, a run of disconnect frames
   aimed at one network, an open network wearing a locked one's name.
 
@@ -56,6 +57,10 @@ sound, upright for a phone).
 - **Radio nodes.** Seeed XIAO ESP32-C5 boards and the LilyGO T-Dongle C5 sweep the Wi-Fi channels for the handheld
   and can listen for Bluetooth. A node only listens until its handheld says otherwise. It does call out for a
   handheld by radio whenever it has power. The handheld updates them by radio with the signed images it carries.
+- **Paired boards.** One secret key for your set. Your boards then talk encrypted, and take no orders from anybody else's.
+  The key goes in by cable. [How to pair](docs/PAIR_YOUR_BOARDS.md).
+- **Bluetooth Classic.** The handheld's radio cannot hear it. A Waveshare ESP32-S31-Zero as a node beside the 4.3" board can, and
+  tells a skimmer's kind of radio as SKIMMER?. It calls out to do it. [What it is and what it sends](docs/ZERO_NODE.md).
 - **A bigger screen, if you want one.** Lookout also runs on a 4.3" board, the Waveshare ESP32-S31-Touch-LCD-4.3C. It manages the radio nodes,
   shows the same pages with room to read them and draws your drive on a map. It has no GPS and no 5 GHz of its own: a
   handheld close by gives it both. [What it needs and how to set it up](docs/BOARD_43.md).
@@ -72,6 +77,7 @@ sound, upright for a phone).
 - A Quectel LC76G GPS on the board's I2C header, for places and the clock.
 - Optional: radio nodes, a battery.
 - Optional: a Waveshare ESP32-S31-Touch-LCD-4.3C, for the bigger screen. It works beside a handheld and does not replace one.
+- Optional, with that board: a Waveshare ESP32-S31-Zero, for Bluetooth Classic.
 - Optional: a printed case with room for a battery and GPS: [GitHub](https://github.com/slickrick773/waveshare-c5-35-battery-case), [MakerWorld](https://makerworld.com/en/models/3871491-battery-case-for-waveshare-esp32-c5-touch-lcd-3-5).
 
 ## The flasher
@@ -90,7 +96,8 @@ board over USB, through the chip's own loader.
   to yourself.
 - **Checks its work.** The bootloader, the table and the program are each read back and compared. Saved settings
   are not written over.
-- **Four packs.** Handheld, XIAO node, T-Dongle node, 4.3" board.
+- **Five packs.** Handheld, XIAO node, T-Dongle node, ESP32-S31-Zero node, 4.3" board.
+- **Pairs your boards.** Step 4: one press hands the key to every board plugged in.
 - **RESTORE.** Puts a saved file back on the board it came from: bootloader, table, start-up choice and saved
   settings.
 - **Stays with you.** Nothing read from a board leaves your browser.
@@ -99,7 +106,7 @@ When it says done, press RST on the board once. If the board does not answer, pu
 
 A handheld's SD card takes a few files from the release: the vendor names (`vendors.bin`) and the radio nodes' update files. The flasher can put them on the card through the cable: step 3 on the page, with the handheld running Lookout and its card in. A card reader works too: unzip the release's card pack (`lookout-VERSION-card.zip`) on the computer and copy the files inside its folder, not the folder, to the card's top folder. Without the names, VENDOR shows UNKNOWN and scans and alerts still work. To make the names file yourself, see [Vendor names from the card](docs/VENDOR_NAMES.md).
 
-Offline, the same page is in `lookout-0.4.0-installer.zip` from [the release](../../releases/latest): unzip it, run
+Offline, the same page is in `lookout-0.5.0-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
 
@@ -109,19 +116,19 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 | File | What |
 | --- | --- |
-| `lookout-0.4.0-installer.zip` | The flasher and its images, to run offline |
-| `lookout-0.4.0-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
-| `lookout-0.4.0-nodes.bin` | The node images as the handheld's own flash carries them |
+| `lookout-0.5.0-installer.zip` | The flasher and its images, to run offline |
+| `lookout-0.5.0-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
+| `lookout-0.5.0-nodes.bin` | The node images as the handheld's own flash carries them |
 | `lookout_board_1.bin` `lookout_board_1.upd` | The 4.3" board's own update and its signed description, for its card or for CHECK ONLINE |
-| `lookout-0.4.0-papers.zip` | The disclaimer, the credits and the licences' texts |
-| `lookout-0.4.0-handheld-relink.zip` `lookout-0.4.0-node-xiao-relink.zip` `lookout-0.4.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
+| `lookout-0.5.0-papers.zip` | The disclaimer, the credits and the licences' texts |
+| `lookout-0.5.0-handheld-relink.zip` `lookout-0.5.0-node-xiao-relink.zip` `lookout-0.5.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
 ## How it was checked
 
 - Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
   matched here. What came since is in the release notes: [v0.2.0](docs/releases/v0.2.0.md), [v0.3.0](docs/releases/v0.3.0.md),
-  [v0.4.0](docs/releases/v0.4.0.md).
+  [v0.4.0](docs/releases/v0.4.0.md), [v0.5.0](docs/releases/v0.5.0.md).
 - On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
   minutes, no card error.
 
@@ -145,6 +152,7 @@ pio run -d firmware/ws_c5_35 -e lookout          # the handheld
 pio run -d firmware/xiao_c5_node -e node         # a node on a XIAO ESP32-C5
 pio run -d firmware/xiao_c5_node -e node_tdongle # a node on a T-Dongle-C5
 idf.py --preview -C firmware/s31_43c_manager -B $PWD/build/s31_43c build  # the 4.3" board: ESP-IDF 6.1
+idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # the ESP32-S31-Zero node: ESP-IDF 6.1
 ```
 
 | Path | What |

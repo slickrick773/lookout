@@ -168,8 +168,8 @@ private:
 class Logs {
 public:
     // The queues between the two tasks. A journal record is about 120 bytes, a coverage row about 230, a
-    // node's line about 130, a channel's about 45: twenty-four nodes with forty channels each, which no plan
-    // gives them, are under 48 KB at once.
+    // node's line about 130, a channel's about 45: thirty-two nodes with forty channels each, which no plan
+    // gives them, are under 62 KB at once.
     static constexpr std::size_t journalRing=16*1024,coverageRing=16*1024,nodesRing=16*1024,channelsRing=64*1024;
     static constexpr std::size_t ringBytes=journalRing+coverageRing+nodesRing+channelsRing;
     static constexpr uint32_t everyMs=10000;               // Between two lines of a node, and of each of its channels.

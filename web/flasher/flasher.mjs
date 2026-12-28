@@ -10,16 +10,16 @@ export const TABLE_SIZE = 0xC00;
 export const IMAGE_MAGIC = 0xE9;
 export const SAVE_SIZE = 0x10000;      // The first 64 KB: bootloader, table, saved settings, start-up choice.
 // What a pack is for, and the number a node image's own mark gives its board.
-export const KINDS = ['handheld', 'xiao', 'tdongle', 'manager43'];
+export const KINDS = ['handheld', 'xiao', 'tdongle', 's31zero', 'manager43'];
 export const KIND_NAMES = { handheld: 'Lookout handheld (Waveshare ESP32-C5-Touch-LCD-3.5)', xiao: 'Lookout node (Seeed XIAO ESP32-C5)',
-  tdongle: 'Lookout node (LilyGO T-Dongle C5)', manager43: 'Lookout 4.3" board (Waveshare ESP32-S31-Touch-LCD-4.3C)' };
+  tdongle: 'Lookout node (LilyGO T-Dongle C5)', s31zero: 'Lookout skimmer node (Waveshare ESP32-S31-Zero)', manager43: 'Lookout 4.3" board (Waveshare ESP32-S31-Touch-LCD-4.3C)' };
 // The chip each is built round: a plan's word for it, and the loader's.
 export const CHIP_NAMES = { esp32c5: 'ESP32-C5', esp32s31: 'ESP32-S31' };
-export const chipOf = kind => kind === 'manager43' ? 'esp32s31' : 'esp32c5';
+export const chipOf = kind => kind === 'manager43' || kind === 's31zero' ? 'esp32s31' : 'esp32c5';
 // Why this pack must not go on a board with this chip, or ''.
 export const chipProblem = (kind, chip) => chip === CHIP_NAMES[chipOf(kind)] ? ''
   : `This board's chip is an ${chip || 'unknown one'}; the pack is for an ${CHIP_NAMES[chipOf(kind)]}. Nothing will be written.`;
-export const NODE_BOARD = { xiao: 1, tdongle: 2 };
+export const NODE_BOARD = { xiao: 1, tdongle: 2, s31zero: 3 };
 
 function text(raw, at, n) {
   let out = '';
@@ -165,7 +165,7 @@ export function chosenSlot(otadata) {
 // What a program says of itself: whose it is, for which board, from which build. null without exactly one mark.
 export function imageMark(data) {
   const text = new TextDecoder('latin1').decode(data), found = new Set();
-  for (const m of text.matchAll(/(LOOKOUT|SKINWALKER)-IMAGE kind=([a-z-]{1,20}) build=([0-9A-Za-z.+-]{1,40})\0/g)) found.add(m.slice(1).join(' '));
+  for (const m of text.matchAll(/(LOOKOUT|SKINWALKER)-IMAGE kind=([a-z0-9-]{1,20}) build=([0-9A-Za-z.+-]{1,40})\0/g)) found.add(m.slice(1).join(' '));
   if (found.size !== 1) return null;
   const [product, kind, build] = [...found][0].split(' ');
   return { product, kind, build };
@@ -311,14 +311,16 @@ const NODE_LAYOUT = [['nvs', 1, 2, 0x9000, 0x5000], ['otadata', 1, 0, 0xE000, 0x
 // The 4.3" board's, with two places for its program (firmware/s31_43c_manager/partitions_ota.csv).
 const MANAGER_LAYOUT = [['nvs', 1, 2, 0x9000, 0x6000], ['phy_init', 1, 1, 0xF000, 0x1000], ['ota_0', 0, 16, 0x10000, 0x5F0000],
   ['ota_1', 0, 17, 0x600000, 0x5F0000], ['otadata', 1, 0, 0xBF0000, 0x2000]];
-export const LAYOUTS = { handheld: [HANDHELD_LAYOUT, HANDHELD_LAYOUT_BEFORE], xiao: [NODE_LAYOUT], tdongle: [NODE_LAYOUT], manager43: [MANAGER_LAYOUT] };
-export const LAYOUT_BYTES = { handheld: 16 << 20, xiao: 8 << 20, tdongle: 8 << 20, manager43: 16 << 20 };
+// The ESP32-S31-Zero node's (firmware/s31_zero_node/partitions.csv).
+const ZERO_LAYOUT = [['nvs', 1, 2, 0x9000, 0x5000], ['otadata', 1, 0, 0xE000, 0x2000], ['ota_0', 0, 16, 0x10000, 0x300000], ['ota_1', 0, 17, 0x310000, 0x300000]];
+export const LAYOUTS = { handheld: [HANDHELD_LAYOUT, HANDHELD_LAYOUT_BEFORE], xiao: [NODE_LAYOUT], tdongle: [NODE_LAYOUT], s31zero: [ZERO_LAYOUT], manager43: [MANAGER_LAYOUT] };
+export const LAYOUT_BYTES = { handheld: 16 << 20, xiao: 8 << 20, tdongle: 8 << 20, s31zero: 32 << 20, manager43: 16 << 20 };
 const layoutOf = raw => (parseTable(raw) || []).map(p => [p.label, p.type, p.subtype, p.offset, p.size]);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // What a table on a board is laid out for: 'handheld', 'node', '4.3" board', or '' for anything else (or nothing).
 export const layoutFamily = raw => LAYOUTS.handheld.some(l => same(layoutOf(raw), l)) ? 'handheld' : same(layoutOf(raw), NODE_LAYOUT) ? 'node'
-  : same(layoutOf(raw), MANAGER_LAYOUT) ? '4.3" board' : '';
-export const familyOf = kind => kind === 'handheld' ? 'handheld' : kind === 'manager43' ? '4.3" board' : 'node';
+  : same(layoutOf(raw), ZERO_LAYOUT) ? 'skimmer node' : same(layoutOf(raw), MANAGER_LAYOUT) ? '4.3" board' : '';
+export const familyOf = kind => kind === 'handheld' ? 'handheld' : kind === 'manager43' ? '4.3" board' : kind === 's31zero' ? 'skimmer node' : 'node';
 
 // A pack's pieces as fetched, against the pack's own partition table: the layout is the one this page
 // knows for that board, each piece goes exactly where that table puts it, and the saved settings are

@@ -221,8 +221,11 @@ int main() {
         std::size_t n=matchRow(text,sizeof text,123456,a,"MADE UP CAM","0.500000,0.250000");
         assert(n==std::strlen(text) && !std::strcmp(text,"123456,MGR WIFI,MADE UP CAM,ALERT,02:00:5E:00:00:05,DESK_CAM_ 5,149,-61,0.500000,0.250000\n"));
         a.radio=link::AlertBluetooth;a.level=link::AlertWarn;std::snprintf(a.name,sizeof a.name,"TAG");
+        a.marks=link::AlertClassic;assert(matchRow(text,sizeof text,7,a,"MADE UP CAM",nullptr) && !std::strncmp(text,"7,MGR BT CLASSIC,MADE UP CAM,WARN,",34));a.marks=0;
         n=matchRow(text,sizeof text,7,a,nullptr,nullptr);
         assert(n && !std::strcmp(text,"7,MGR BLE,MANAGER ALERT,WARN,02:00:5E:00:00:05,TAG,,-61,,\n"));             // No maker number is said; no place; no name for it here.
+        {link::Alert s=a;s.marks=link::AlertOffList|link::AlertClassic;s.entry=lookout::told::Skimmer;                                    // One known from the air says Classic.
+         assert(matchRow(text,sizeof text,7,s,"SKIMMER?","") && !std::strncmp(text,"7,MGR BT CLASSIC,SKIMMER?,",26));}
         a.radio=link::AlertWifiClient;a.channel=0;n=matchRow(text,sizeof text,7,a,"","");
         assert(n && !std::strncmp(text,"7,MGR WIFI CLIENT,MANAGER ALERT,WARN,",37));
         std::snprintf(a.name,sizeof a.name,"A MADE UP NETWORK NAME OF 32 LET");

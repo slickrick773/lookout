@@ -38,11 +38,12 @@ struct Dice {
 };
 // One board at the desk: its lists, what it hears from the air, and its pages.
 struct Board {
-    NetworkTracker networks;Findings air;skateboard::Input input;lookout::LookoutApp* app=nullptr;
+    NetworkTracker networks;skateboard::core::DeviceTracker devices;Findings air;skateboard::Input input;lookout::LookoutApp* app=nullptr;
     std::vector<nl::Alert> saidOn;                 // What its app asked to have said on, on a board that manages.
     explicit Board(const recon::Watchlist& watch,bool manages=false) {
-        networks.watch(&watch);
+        networks.watch(&watch);devices.watch(&watch);
         lookout::LookoutFeeds feeds{};feeds.watchlist=&watch;feeds.networks=&networks.store();feeds.networkPins=&networks.pins();feeds.air=&air;
+        feeds.devices=&devices.store();feeds.devicePins=&devices.pins();
         feeds.families=families;feeds.familyCount=3;
         app=new lookout::LookoutApp(input,{480,320},feeds);assert(app->valid());
         lookout::LookoutApp::Power power{};power.battery=100;power.external=true;app->power(power,100);app->tick(100);
@@ -105,6 +106,20 @@ std::string field(const A& page,const char* label) {
 }
 }
 int main() {
+    {   // A maker on the list, heard by Bluetooth Classic alone: told as it would be on low energy, and said to be BT, here and on the board beside.
+        const recon::WatchEntry makers[]={{{0x02,0x00,0x5E},"MADE UP MAKER"}};const recon::Watchlist byMaker{makers,1};
+        auto* manager=new Board(byMaker,true);auto* hand=new Board(byMaker);Link air;
+        skateboard::core::DeviceTracker::Sighting cam{{0x02,0x00,0x5E,0,0,9},"",false,skateboard::core::noCompany,-58};cam.classic=true;cam.lowEnergy=false;
+        assert(manager->devices.pass(&cam,1,1000));manager->app->tick(1000);
+        assert(manager->saidOn.size()==1 && manager->app->alertsTold()==1 && manager->saidOn[0].radio==nl::AlertBluetooth && manager->saidOn[0].marks==nl::AlertClassic);
+        manager->app->perform(lookout::LookoutApp::BarAlerts);
+        const auto& here=manager->app->alerts().listModel();assert(here.count==1 && !std::strncmp(here.rows[0].subtitle,"HIGH BT ",8));
+        manager->app->tick(1100);assert(manager->saidOn.size()==1);
+        air.run(*manager,*hand,1100,40000);assert(air.shown==1);
+        hand->app->perform(lookout::LookoutApp::BarAlerts);
+        const auto& there=hand->app->alerts().listModel();assert(there.count==1 && std::strstr(there.rows[0].subtitle,"HIGH MGR BT "));
+        delete manager;delete hand;
+    }
     {   // A camera the manager's nodes heard and the handheld did not: one banner, one row, the manager's.
         auto* manager=new Board(list,true);auto* hand=new Board(list);Link air;
         const S cam=heard(1,"BENCH CAM 1",-58,149);

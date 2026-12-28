@@ -51,17 +51,20 @@ public:
         if(kind && !std::strcmp(kind,"PWNAGOTCHI"))return "A PWNAGOTCHI BEACON";
         if(kind && !std::strcmp(kind,"DEAUTH FLOOD"))return "A RUN OF KICKS AT ONE NETWORK";
         if(kind && !std::strcmp(kind,"EVIL TWIN"))return "SAME NAME SEEN LOCKED";       // Not the card's own words again.
+        if(kind && !std::strcmp(kind,"SKIMMER?"))return "A SERIAL MODULE'S ADDRESS";
+        if(kind && !std::strcmp(kind,"BT SERIAL"))return "A SERIAL MODULE'S NAME";
         return "SEEN IN THE AIR";
     }
     // The radio word of a row's small line. An air alert's kind is its own word, which the title already says.
     static const char* rowRadio(const char* kind) {
         if(!std::strcmp(kind,"WIFI CLIENT"))return "CLIENT";
         for(const char* air:{"PWNAGOTCHI","DEAUTH FLOOD","EVIL TWIN"})if(!std::strcmp(kind,air))return "WIFI";
+        if(!std::strcmp(kind,"SKIMMER?") || !std::strcmp(kind,"BT SERIAL"))return "BT";
         return kind;
     }
     // The same for a row the manager told of: whose radio it was comes first.
     static const char* relayedRadio(const char* kind) {
-        return !std::strcmp(kind,"BLE")?"MGR BLE":!std::strcmp(kind,"WIFI CLIENT")?"MGR CLIENT":"MGR WIFI";
+        return !std::strcmp(kind,"BLE")?"MGR BLE":!std::strcmp(kind,"SKIMMER?") || !std::strcmp(kind,"BT SERIAL")?"MGR BT":!std::strcmp(kind,"WIFI CLIENT")?"MGR CLIENT":"MGR WIFI";
     }
     // A thing that matters only if it stays is raised when it is heard again so many minutes after it was
     // first heard, or sooner once it has been heard in enough places. Neither says it was heard all the while.
@@ -93,6 +96,7 @@ public:
         uint8_t channel=0;      // A network's channel, for a product that can sit on it while finding; 0 unknown.
         const char* what="";    // What the thing is when the entry's label is a maker's name: BODY CAM, PLATE READER. Empty: the label says.
         bool relayed=false;     // Told by the board that manages the nodes (told_alerts.h), not heard by this board's own radio.
+        bool classic=false;     // A Bluetooth device heard by Classic alone: its row says BT where another's says BLE.
     };
     // An acknowledged alert that goes unheard for this long and is then heard is new again: as
     // long as the detector waits before it warns of the same thing again.
@@ -485,7 +489,8 @@ protected:
                 // heard lately says that first, then what it is, with the level when both fit, or the radio.
                 constexpr int room=29;
                 const bool old=live_ && a.lastSeconds>=recentMs/1000;
-                const char* level=evidenceWord(a.evidence);const char* radio=live_ && i<liveCount_ && liveAlerts_[i].relayed?relayedRadio(a.kind):rowRadio(a.kind);
+                const char* level=evidenceWord(a.evidence);const bool classic=live_ && i<liveCount_ && liveAlerts_[i].classic;
+                const char* radio=live_ && i<liveCount_ && liveAlerts_[i].relayed?(classic?"MGR BT":relayedRadio(a.kind)):classic?"BT":rowRadio(a.kind);
                 if(old) {
                     const int used=std::snprintf(line.data(),line.size(),"NOT RECENT %s %s %s",age,level,*a.what?a.what:radio);
                     if(used>room)std::snprintf(line.data(),line.size(),"NOT RECENT %s %s",age,*a.what?a.what:radio);
@@ -548,7 +553,7 @@ protected:
             // The network a twin wears, twelve letters to a row as the address is in two. Else the row's name, unless it is only its kind again.
             for(std::size_t from=0,length=std::strlen(wears);from<length;from+=12)field(from?"":"NETWORK",text("%.12s",wears+from));
             if(a.device && !*wears && std::strcmp(a.device,a.kind))field("NAME",a.device);
-            field("KIND",a.kind);if(*a.what)field("WHAT",a.what);
+            field("KIND",live_ && liveAlerts_[index].classic && !std::strcmp(a.kind,"BLE")?"BT":a.kind);if(*a.what)field("WHAT",a.what);
             if(live_ && liveAlerts_[index].relayed)field("HEARD BY","MANAGER");      // Its nodes' hearing, or its own: not this board's.
             if(live_) {
                 const auto& l=liveAlerts_[index];
@@ -566,7 +571,7 @@ protected:
                 // In plain words: what about it was on the list, and why that makes this level.
                 const auto& l=liveAlerts_[index];
                 if(l.matched==ByAir)fieldInRows("FROM AIR",airReads(l.kind));     // Air evidence, not a watch-list match.
-                else if(l.matched)field("MATCHED",matchedWord(l.matched));
+                else if(l.matched)field("MATCHED",l.classic && l.matched==ByBleName?"BT NAME":matchedWord(l.matched));
                 const unsigned heardIn=l.stayMinutes && tagPlaces_?tagPlaces_->count(l.address):0;
                 char reason[24];reasonWord(reason,sizeof reason,l.evidence,l.persistence,l.stayMinutes,heardIn>=TagPlaces::enough);
                 field("REASON",text("%s",reason));

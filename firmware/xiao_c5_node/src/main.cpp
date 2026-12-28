@@ -46,6 +46,8 @@
 #include "node_kept_handheld.h"
 #include "node_board_choice.h"
 #include "node_lend.h"
+#include "pairing_run.h"
+#include "card_put.h"                    // Its line reader, for the cable.
 #include "iq_capture.h"
 #include "spectrum_sweep.h"
 #include <heap_memory_layout.h>
@@ -78,7 +80,7 @@ namespace c5=skateboard::platform::esp32c5;
 #define LOOKOUT_NODE_BOARD 1
 #endif
 #ifndef LOOKOUT_NODE_BUILD
-#define LOOKOUT_NODE_BUILD 28               // A bench build may claim a later number, to be offered over the air.
+#define LOOKOUT_NODE_BUILD 29               // A bench build may claim a later number, to be offered over the air.
 #endif
 #define LOOKOUT_TEXT_OF(x) #x
 #define LOOKOUT_TEXT(x) LOOKOUT_TEXT_OF(x)
@@ -94,7 +96,7 @@ const char imageMark[]="LOOKOUT-IMAGE kind=xiao build=" LOOKOUT_BUILD;
 #endif
 // The framework would keep a new image the moment it starts. This one is kept when its handheld has answered it.
 extern "C" bool verifyRollbackLater() {return true;}
-static constexpr uint16_t nodeBuild=LOOKOUT_NODE_BUILD;     // 28: lent, it also sweeps a band for its board and hands over rows (LendSpectrum; lent::sweeping, below). 27: it takes a Lend from the board it works for: off its round to sit on one channel and hand over one address's signal (src/node_lend.h). 26: it goes by a board's standing, and takes no Assign from a board that is not its own (src/node_board_choice.h). 25: nothing new again; the number the fetch from a handheld's own flash ran under. 24: nothing new; the number build 23's proof ran under, so the source is level with the nodes. 23: the board it works for is kept through a restart, so an update does not leave it to whoever answers first (src/node_kept_handheld.h). 22: nothing new in the node; a later number to prove an update served by the S31 board. 21: it says how warm its chip is, about every ten seconds (the Chip frame; a handheld from before that refuses the frame and deals as it did). 12: of each Bluetooth device it says whether it advertised that it takes connections, and its name whole, up to 29 characters where 12 was the most (a handheld from before that refuses the frame). 11: it takes a new image of itself from its handheld, checked and on trial. 10: in the Bluetooth role it visits the handheld between two passes, the scan held for the visit. 9: when asked, it listens for Bluetooth and not Wi-Fi, and hands over the devices it hears. 8: the meeting channel is scanned at each visit; the Detail carries the networks a visit had no room to return. 7: per-channel driver scan totals. 6: after the Detail an Activity (frames heard on each channel and how long it listened) and Devices (clients and probes heard). 5: after each Hello a Detail: the plan in force, the queue, drops and deliveries. 4: Remote ID; sweeps count complete successful plans.
+static constexpr uint16_t nodeBuild=LOOKOUT_NODE_BUILD;     // 29: it can be given its owner's key by cable, and then says and takes nothing unlocked (src/pairing.h). 28: lent, it also sweeps a band for its board and hands over rows (LendSpectrum; lent::sweeping, below). 27: it takes a Lend from the board it works for: off its round to sit on one channel and hand over one address's signal (src/node_lend.h). 26: it goes by a board's standing, and takes no Assign from a board that is not its own (src/node_board_choice.h). 25: nothing new again; the number the fetch from a handheld's own flash ran under. 24: nothing new; the number build 23's proof ran under, so the source is level with the nodes. 23: the board it works for is kept through a restart, so an update does not leave it to whoever answers first (src/node_kept_handheld.h). 22: nothing new in the node; a later number to prove an update served by the S31 board. 21: it says how warm its chip is, about every ten seconds (the Chip frame; a handheld from before that refuses the frame and deals as it did). 12: of each Bluetooth device it says whether it advertised that it takes connections, and its name whole, up to 29 characters where 12 was the most (a handheld from before that refuses the frame). 11: it takes a new image of itself from its handheld, checked and on trial. 10: in the Bluetooth role it visits the handheld between two passes, the scan held for the visit. 9: when asked, it listens for Bluetooth and not Wi-Fi, and hands over the devices it hears. 8: the meeting channel is scanned at each visit; the Detail carries the networks a visit had no room to return. 7: per-channel driver scan totals. 6: after the Detail an Activity (frames heard on each channel and how long it listened) and Devices (clients and probes heard). 5: after each Hello a Detail: the plan in force, the queue, drops and deliveries. 4: Remote ID; sweeps count complete successful plans.
 // Kept through a restart, lost when power really goes: how many times this node has started.
 RTC_NOINIT_ATTR static uint32_t startsMark;
 RTC_NOINIT_ATTR static uint16_t startsKept;
@@ -179,6 +181,25 @@ static void heard(const uint8_t* a,bool meeting) {
 }
 }
 #endif
+// The owner's key, given by cable (src/pairing.h; tools/pair.py). A node says six digits that stand for it and never the key.
+// With one it says and takes nothing unlocked; without, all is as it was. The loop alone has this.
+namespace paired {
+static void say(const char* line) {char out[lookout::pairing::answerRoom+2];const int n=snprintf(out,sizeof out,"\n%s\n",line);if(n>0)Serial.write(reinterpret_cast<const uint8_t*>(out),static_cast<size_t>(n));}
+static lookout::pairing::Run<c5::NodeRadio> run(lookout::pairing::Kind::Node,say);
+// Once a round: what the cable has said since the last. A computer that asks waits a round or two for its answer.
+static void cable() {
+#ifndef LOOKOUT_RETURN_BENCH                                          // A bench build that reads the port itself keeps it.
+    static char text[lookout::pairing::wordMost];static lookout::cardput::Lines lines(text,sizeof text);
+    for(unsigned most=0;most<1024 && Serial.available();++most) {
+        const int c=Serial.read();
+        if(c<0)break;
+        if(lines.byte(static_cast<uint8_t>(c))!=lookout::cardput::Lines::Got::Line)continue;
+        if(run.heard(lines.text(),lines.size()))run.step(millis());
+        lookout::pairing::wipe(text,sizeof text);
+    }
+#endif
+}
+}
 static void defaultPlan() {
     static constexpr uint8_t all[]={1,2,3,4,5,6,7,8,9,10,11,12,13,36,40,44,48,52,56,60,64,100,104,108,112,116,120,124,128,132,136,140,144,
                                     149,153,157,161,165};
@@ -676,6 +697,7 @@ static void take();
 static void boardIs(const uint8_t from[6]) {
     if(haveHandheld)c5::NodeRadio::forget(handheld);
     memcpy(handheld,from,6);haveHandheld=c5::NodeRadio::peer(handheld);silentVisits=0;unanswered=0;
+    paired::run.worksFor(haveHandheld?handheld:nullptr);
     if(haveHandheld)lookout::nodekept::keep(keptHandheld,handheld);else{lookout::nodekept::forget(keptHandheld);choice.lost();}
     chip::told=false;                                                    // Another board has not been told how warm the chip is.
     Serial.printf("NODE,handheld_known=%d,standing=%u\n",haveHandheld,choice.standing());
@@ -703,6 +725,9 @@ static void report() {
     if(haveHandheld) {
         heard=toHandheld(frame,hello,until);
         silentVisits=heard?0:static_cast<uint8_t>(silentVisits+(counted?1:0));
+        // With the key, and its board not heard since this node was switched on: that board takes the Hello and nothing after it
+        // (core/node_lock.h). What is held stays held until it has answered, by the next visit.
+        if(heard && !paired::run.met(handheld))heard=false;
         if(heard) {
             update::handheldAnswered();
             lent::visit(until);                                          // First of what follows the Hello: a reading is worth less with every moment.
@@ -737,7 +762,7 @@ static void report() {
         }
         if(silentVisits>=15 || unanswered>=15) {
             Serial.printf("NODE,handheld_lost,silent=%u,unanswered=%u\n",silentVisits,unanswered);
-            c5::NodeRadio::forget(handheld);haveHandheld=false;silentVisits=0;unanswered=0;listenOnly();choice.lost();
+            c5::NodeRadio::forget(handheld);haveHandheld=false;silentVisits=0;unanswered=0;listenOnly();choice.lost();paired::run.worksFor(nullptr);
             lookout::nodekept::forget(keptHandheld);                     // Let go: the next to answer has this node, after a restart too.
             heard=false;ownBoardHeld=false;                              // Nothing more is handed to it this visit, and anyone's plan is taken.
         }
@@ -822,7 +847,7 @@ static void report() {
         if(did==Did::Took || did==Did::Moved){if(did==Did::Moved)++boardsMoved;boardIs(from);}
         else if(did==Did::LetGo) {                     // Its own board manages nothing now: let go at once, and the next to answer has this node.
             Serial.println("NODE,handheld_off");
-            c5::NodeRadio::forget(handheld);haveHandheld=false;silentVisits=0;unanswered=0;listenOnly();
+            c5::NodeRadio::forget(handheld);haveHandheld=false;silentVisits=0;unanswered=0;listenOnly();paired::run.worksFor(nullptr);
             lookout::nodekept::forget(keptHandheld);
         } else if(own)unanswered=0;                    // Its own board has spoken.
     }
@@ -972,10 +997,11 @@ void setup() {
     esp_read_mac(mac,ESP_MAC_WIFI_STA);
     nodeId[0]=mac[3];nodeId[1]=mac[4];nodeId[2]=mac[5];
     defaultPlan();
+    paired::run.start();                                                  // Before the link: a node with a key says nothing without it.
     const bool up=c5::NodeRadio::begin(onFrame);
     // The board this node had before a restart is the one its first Hellos go to. Unanswered, it is let go as ever.
     if(up && lookout::nodekept::held(keptHandheld,handheld))startedWithHandheld=haveHandheld=c5::NodeRadio::peer(handheld);
-    if(haveHandheld)choice.kept(handheld);else lookout::nodekept::forget(keptHandheld);
+    if(haveHandheld){choice.kept(handheld);paired::run.worksFor(handheld);}else lookout::nodekept::forget(keptHandheld);
 #ifndef LOOKOUT_NODE_LISTEN_DATA
 #define LOOKOUT_NODE_LISTEN_DATA 1          // 0: management frames only (a bench's comparison).
 #endif
@@ -994,6 +1020,7 @@ void loop() {
 #ifdef LOOKOUT_RETURN_BENCH
     returnio::poll();
 #endif
+    paired::cable();
     blue::watch();
     const bool lentNow=lent::sit();                                       // Lent: it has sat on the channel asked, and this pass is the visit alone.
     const uint32_t began=millis();
@@ -1097,6 +1124,7 @@ void loop() {
         }
         Serial.printf("NODE_UPDATE,offers=%lu,refused=%lu,fetches=%lu,trial=%d,to_say=%d\n",static_cast<unsigned long>(update::offers),static_cast<unsigned long>(update::refused),
                       static_cast<unsigned long>(update::fetches),update::onTrial,update::haveToSay);
+        {char pair[decltype(paired::run)::lineRoom];paired::run.line(pair,sizeof pair);Serial.printf("NODE_PAIR,%s\n",pair);}
         {portENTER_CRITICAL(&lent::lock);const auto c=lent::sitter.counts();const bool is=lent::sitter.lent();portEXIT_CRITICAL(&lent::lock);
          Serial.printf("NODE_LEND,lent=%d,asks=%lu,taken=%lu,renewed=%lu,stopped=%lu,expired=%lu,refused=%lu,sits=%lu,sat_ms=%lu,heard=%lu,thinned=%lu,frames=%lu,readings_lost=%lu,said=%lu,said_lost=%lu,not_reached=%lu,not_own=%lu,rows=%lu,rows_let_go=%lu,row_frames=%lu,rows_lost=%lu,sweep_bursts=%lu,sweep_missed=%lu\n",is,
                        static_cast<unsigned long>(lent::asksHeard),static_cast<unsigned long>(c.taken),static_cast<unsigned long>(c.renewed),static_cast<unsigned long>(c.stopped),static_cast<unsigned long>(c.expired),

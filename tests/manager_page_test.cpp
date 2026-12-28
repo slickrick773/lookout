@@ -121,9 +121,9 @@ int main() {
         assert(page.tick(now+1000));
         // Long builds and a full roster still fit their tiles.
         said.build=3104;
-        for(unsigned i=0;i<24;++i){const uint8_t id[3]{0x02,0xB0,static_cast<uint8_t>(i)};page.hello(id,one,false,said,-50,now);}
+        for(unsigned i=0;i<lookout::manager::Fleet::most;++i){const uint8_t id[3]{0x02,0xB0,static_cast<uint8_t>(i)};page.hello(id,one,false,said,-50,now);}
         page.tick(now);
-        {Labels l;page.paint(l,size,page.theme());assert(l.cut==0 && l.has("BUILD 3104") && l.has("NORTH UP") && page.fleet().count()==24);}
+        {Labels l;page.paint(l,size,page.theme());assert(l.cut==0 && l.has("BUILD 3104") && l.has("NORTH UP") && page.fleet().count()==lookout::manager::Fleet::most);}
         // Two minutes on, with no Hello: the tiles are gone and the way driven has the page again.
         now+=lookout::manager::Fleet::forgetMs;assert(page.tick(now) && page.fleet().count()==0);
     }

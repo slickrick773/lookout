@@ -1,11 +1,12 @@
 #pragma once
-// Three things told from the air itself, not from a maker's list: a Pwnagotchi, a run of frames that throw
-// clients off one network, and an open network wearing the name of a locked one. Plain C++, so the desk can
+// Four things told from the air itself, not from a maker's list: a Pwnagotchi, a run of frames that throw
+// clients off one network, an open network wearing the name of a locked one, and a Bluetooth Classic device that
+// looks like a card skimmer's radio (skimmer.h; only where a node that has Bluetooth Classic listens). Plain C++, so the desk can
 // run it. The handheld feeds it the listener's frames and each pass's networks; it hands its own alerts to
 // the detector's live list directly (src/lookout_app.h), each with its own level and word. It does NOT go
 // through the Wi-Fi name list: a real network merely named "PWNAGOTCHI" is not one of these events.
 //
-// None of the three is proof of an attack on its own. A Pwnagotchi's sender is a fixed value anyone can copy
+// None of the four is proof of an attack on its own. A Pwnagotchi's sender is a fixed value anyone can copy
 // (this firmware's own test pad copies it); an open-and-locked pair of one name is also what a guest network
 // makes; a run of disconnect frames is disruptive but names no victim beyond the one it is aimed at. So the
 // words below say what was seen, not what it proves, and only the deauth run is a high.
@@ -17,6 +18,8 @@
 // network sends many at that one network in a short span. We count each network's own frames over a short
 // sliding window, so a burst at one network stands out while ordinary frames spread across many networks, or
 // a slow trickle at one, do not. Networks are counted apart, so two attacked at once are each told.
+#include "serial_module.h"
+#include "skimmer.h"
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -45,6 +48,11 @@ inline bool again(const uint8_t* frame) {return frame[1]&0x08;}
 // keys the pages give an event that is over when another of the same key begins (src/lookout_app.h).
 inline constexpr uint32_t keySpace=0xA1000000u,pastKeys=0xA1800000u;
 inline constexpr bool keyed(uint32_t key) {return (key&0xFF000000u)==keySpace;}
+// The skimmers' keys, a place each: apart from the others', so a key says which radio its event came by.
+inline constexpr uint32_t skimmerKeys=0xA1000100u;
+// And those of a serial module known by its factory name (serial_module.h).
+inline constexpr uint32_t moduleKeys=0xA1000200u;
+inline constexpr bool byClassic(uint32_t key) {return (key&0xFFFFFF00u)==skimmerKeys || (key&0xFFFFFF00u)==moduleKeys;}
 // One network of a pass, as much as the twin rule needs.
 struct Net {const char* name;const uint8_t* address;bool open;};
 // A fix copied when an air episode begins. Keeping six decimal places as integers avoids formatting a
@@ -116,7 +124,7 @@ public:
     static constexpr uint32_t commonMs=600000;
     static constexpr std::size_t commonSlots=8;
     // At most this many networks are watched for a flood at once; a Pwnagotchi and a twin are two more events.
-    static constexpr std::size_t floodSlots=4,maxEvents=floodSlots+2;
+    static constexpr std::size_t floodSlots=4,skimmerSlots=4,moduleSlots=4,maxEvents=floodSlots+2+skimmerSlots+moduleSlots;
 
     void frame(const uint8_t* f,std::size_t length,int8_t signal,uint8_t channel,uint32_t ms) {
         if(pwnagotchi(f,length)) {
@@ -151,6 +159,47 @@ public:
             }
         }
     }
+    // A Bluetooth Classic device that answered a node's inquiry: one that looks like a skimmer's radio (skimmer.h),
+    // or else one that wears a serial module's factory name (serial_module.h), is an event for as long as it is heard
+    // and listMs after, and a fresh one after that long unheard. From one task at a time. With every place holding another heard within that time it is counted and not told.
+    void classic(const skateboard::core::ClassicHeard& d,uint32_t ms) {
+        const uint64_t address=packed(d.address);
+        if(skimmer::suspect(d)) {
+            // The higher alone: what was told by its name before its class was known gives way.
+            for(auto& one:modules_)if(one.address.load(std::memory_order_relaxed)==address)one.raised.store(0,std::memory_order_release);
+            classicEvent(skimmers_,skimmerSlots,skimmersSeen_,skimmersTold_,skimmersNoRoom_,skimmerKeys,skimmer::level,skimmer::word,d,address,ms);
+        } else if(serialmodule::named(d)) {
+            for(const auto& one:skimmers_)if(one.raised.load(std::memory_order_relaxed) && one.address.load(std::memory_order_relaxed)==address && since(ms,one.atMs.load(std::memory_order_relaxed))<listMs)return;
+            classicEvent(modules_,moduleSlots,modulesSeen_,modulesTold_,modulesNoRoom_,moduleKeys,serialmodule::level,serialmodule::word,d,address,ms);
+        }
+    }
+private:
+    struct Module {std::atomic<uint64_t> address{0};std::atomic<uint32_t> raised{0},atMs{0};std::atomic<int8_t> signal{-127};};   // raised: 0 for a place never used.
+    void classicEvent(Module* places,std::size_t most,std::atomic<uint32_t>& seen,std::atomic<uint32_t>& told,std::atomic<uint32_t>& noRoom,
+                      uint32_t keys,uint8_t level,const char* word,const skateboard::core::ClassicHeard& d,uint64_t address,uint32_t ms) {
+        seen.fetch_add(1,std::memory_order_relaxed);
+        Module* s=nullptr;
+        for(std::size_t i=0;i<most;++i)if(auto& one=places[i];one.raised.load(std::memory_order_relaxed) && one.address.load(std::memory_order_relaxed)==address)s=&one;
+        const bool known=s!=nullptr;
+        if(!s)for(std::size_t i=0;i<most;++i)if(auto& one=places[i];!one.raised.load(std::memory_order_relaxed) || since(ms,one.atMs.load(std::memory_order_relaxed))>=listMs){s=&one;break;}
+        if(!s){noRoom.fetch_add(1,std::memory_order_relaxed);return;}
+        const int8_t signal=d.signalKnown?d.signal:-127;
+        const bool fresh=!known || since(ms,s->atMs.load(std::memory_order_relaxed))>=listMs;
+        if(fresh)s->raised.store(0,std::memory_order_release);    // The gate, as a flood's episode is: shut while the place changes hands.
+        s->address.store(address,std::memory_order_release);
+        s->signal.store(signal,std::memory_order_relaxed);s->atMs.store(ms,std::memory_order_relaxed);
+        if(fresh) {
+            const uint32_t r=told.fetch_add(1,std::memory_order_relaxed)+1;
+            s->raised.store(r,std::memory_order_release);
+            logEpisode(keys+static_cast<uint32_t>(s-places),r,d.address,signal,0,level,word,ms,d.name);
+        }
+    }
+public:
+    uint32_t skimmersSeen() const {return skimmersSeen_.load(std::memory_order_relaxed);}
+    uint32_t skimmersTold() const {return skimmersTold_.load(std::memory_order_relaxed);}
+    uint32_t skimmersNoRoom() const {return skimmersNoRoom_.load(std::memory_order_relaxed);}
+    uint32_t modulesTold() const {return modulesTold_.load(std::memory_order_relaxed);}
+    uint32_t modulesNoRoom() const {return modulesNoRoom_.load(std::memory_order_relaxed);}
     // A pass's networks. An open copy among them is held, not told: holdMs later it becomes the live twin event,
     // unless a pass in between showed its name open from another address, which makes the name a common one.
     // Called on the scan's task alone, which is the one reader and writer of what is held and of the common
@@ -241,12 +290,24 @@ public:
                     0xA1000002u,twinRaised_.load(std::memory_order_relaxed),twinAt};
             twinName(out[n++].name);
         }
+        const auto modules=[&](const Module* places,std::size_t most,uint32_t keys,uint8_t level,const char* word,const char* what) {
+            for(std::size_t i=0;i<most && n<cap;++i) {
+                const Module& s=places[i];
+                const uint32_t raised=s.raised.load(std::memory_order_acquire),last=s.atMs.load(std::memory_order_relaxed);
+                if(!raised || since(ms,last)>=listMs)continue;
+                uint8_t addr[6];unpack(s.address.load(std::memory_order_acquire),addr);const int8_t signal=s.signal.load(std::memory_order_relaxed);
+                if(s.raised.load(std::memory_order_acquire)!=raised)continue;   // Its place was given to another meanwhile: at the next list.
+                out[n++]={word,what,level,{addr[0],addr[1],addr[2],addr[3],addr[4],addr[5]},signal,0,keys+static_cast<uint32_t>(i),raised,last};
+            }
+        };
+        modules(skimmers_,skimmerSlots,skimmerKeys,skimmer::level,skimmer::word,"MODULE");
+        modules(modules_,moduleSlots,moduleKeys,serialmodule::level,serialmodule::word,"ITS NAME");
         return n;
     }
     // Bumps whenever anything new is seen, so the list is rebuilt when an air event arrives between passes.
     uint32_t generation() const {
         return pwn_.load(std::memory_order_relaxed)+kicks_.load(std::memory_order_relaxed)
-              +twinSeen_.load(std::memory_order_relaxed);
+              +twinSeen_.load(std::memory_order_relaxed)+skimmersSeen_.load(std::memory_order_relaxed)+modulesSeen_.load(std::memory_order_relaxed);
     }
     uint32_t thrownOff() const {return kicks_.load(std::memory_order_relaxed);}
     // For the serial line only: beacons seen, flood runs begun, twin sightings.
@@ -366,6 +427,8 @@ private:
         return pick;
     }
     Slot slots_[floodSlots];
+    Module skimmers_[skimmerSlots],modules_[moduleSlots];
+    std::atomic<uint32_t> skimmersSeen_{0},skimmersTold_{0},skimmersNoRoom_{0},modulesSeen_{0},modulesTold_{0},modulesNoRoom_{0};
     std::atomic<uint32_t> pwn_{0},pwnRaised_{0},kicks_{0},floodSeq_{0},twinSeen_{0},twinRaised_{0};
     std::atomic<uint64_t> twinAddr_{0};
     std::atomic<uint64_t> twinName_[4]{};std::atomic<uint32_t> twinNameTurn_{0};
@@ -412,8 +475,9 @@ inline bool duringDrive(uint32_t heardAt,uint32_t began,uint32_t ended,bool acti
 // network name. Its position is the fix saved with the event, never the board's position at drain time.
 // Without a fix the position columns are empty. Returns the line's length, or 0 if it would not fit.
 inline std::size_t matchRow(char* out,std::size_t cap,const Findings::Event& e) {
-    char detail[8];std::snprintf(detail,sizeof detail,"%u",static_cast<unsigned>(e.channel));
-    // A twin's network name, in its column. In quotes, a quote doubled, when it holds a comma or a quote; what
+    const bool classic=byClassic(e.key);char detail[8]="";       // Bluetooth Classic has no one channel to say.
+    if(!classic)std::snprintf(detail,sizeof detail,"%u",static_cast<unsigned>(e.channel));
+    // A twin's network name, or the name a skimmer's radio gave, in its column. In quotes, a quote doubled, when it holds a comma or a quote; what
     // would break the line (a line end, any control byte) becomes a space.
     char name[2*Findings::nameCap+3];std::size_t at=0;
     const bool quote=std::strpbrk(e.name,",\"")!=nullptr;
@@ -427,8 +491,8 @@ inline std::size_t matchRow(char* out,std::size_t cap,const Findings::Event& e) 
     name[at]=0;
     char where[28]=",";
     if(e.location.fixed)std::snprintf(where,sizeof where,"%.6f,%.6f",e.location.latitudeE6/1000000.0,e.location.longitudeE6/1000000.0);
-    const int len=std::snprintf(out,cap,"%lu,WIFI,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",
-        static_cast<unsigned long>(e.heardAtMs),e.label,tierWord(e.evidence),
+    const int len=std::snprintf(out,cap,"%lu,%s,%s,%s,%02X:%02X:%02X:%02X:%02X:%02X,%s,%s,%d,%s\n",
+        static_cast<unsigned long>(e.heardAtMs),classic?"BT CLASSIC":"WIFI",e.label,tierWord(e.evidence),
         e.address[0],e.address[1],e.address[2],e.address[3],e.address[4],e.address[5],name,detail,static_cast<int>(e.signal),where);
     return (len>0 && len<static_cast<int>(cap))?static_cast<std::size_t>(len):0;
 }

@@ -83,13 +83,14 @@ inline BleMerge mergeBle(DeviceKind::Sighting* heard, char (*names)[bleNameMost 
         if (kept >= most) return BleMerge::NoRoom;
         DeviceKind::Sighting& h = heard[at];
         std::memcpy(h.address, d.address, 6); names[at][0] = 0; h.name = names[at];
-        h.shortenedName = false; h.randomAddress = d.randomAddress; h.connectable = false;
+        h.shortenedName = false; h.randomAddress = d.randomAddress; h.connectable = false; h.classic = false;
         h.company = noCompany; h.makerData = 0xFFFF; h.service = 0; fromData[at] = false;
         for (uint16_t& other : h.moreServices) other = 0;
         h.signal = d.signal;
         ++kept;
     }
     DeviceKind::Sighting& h = heard[at];
+    h.lowEnergy = true;
     if (bleSignalAvailable(d.signal) && (!bleSignalAvailable(h.signal) || d.signal > h.signal)) h.signal = d.signal;
     if (d.name[0] && (!names[at][0] || (h.shortenedName && !d.shortenedName))) {
         std::size_t i = 0;

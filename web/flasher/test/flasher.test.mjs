@@ -339,11 +339,36 @@ test('the 4.3" board\'s pack is taken for that board and chip alone', () => {
   refuse(p => { marked(p.parts[3].data, 'LOOKOUT-IMAGE kind=handheld build=0.3.0-98BF8D6'); }, /does not say which board/);
   { const p = fetched(); p.chip = 'esp32s31'; assert.throws(() => F.validatePlan(p), /wrong shape/); }
   for (const kind of F.KINDS) for (const chip of ['ESP32-C5', 'ESP32-S31', 'ESP32-C6', undefined])
-    assert.equal(F.chipProblem(kind, chip) === '', chip === (kind === 'manager43' ? 'ESP32-S31' : 'ESP32-C5'), `${kind} on ${chip}`);
+    assert.equal(F.chipProblem(kind, chip) === '', chip === (kind === 'manager43' || kind === 's31zero' ? 'ESP32-S31' : 'ESP32-C5'), `${kind} on ${chip}`);
   assert.equal(F.layoutFamily(manager().parts[1].data), F.familyOf('manager43'));
   assert.equal(F.familyOf('xiao'), 'node'); assert.equal(F.familyOf('handheld'), 'handheld');
   const page = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');
   assert.match(page, /against = board && plan \? F\.chipProblem\(plan\.kind, facts\.chip\)/);
+});
+
+// The ESP32-S31-Zero node: the 4.3" board's chip, a node's marks, and a table of its own.
+const zero = () => {
+  const image = n => { const raw = new Uint8Array(n); raw[0] = F.IMAGE_MAGIC; return raw; };
+  const rows = join(entry('nvs', 1, 2, 0x9000, 0x5000), entry('otadata', 1, 0, 0xE000, 0x2000), entry('ota_0', 0, 0x10, 0x10000, 0x300000), entry('ota_1', 0, 0x11, 0x310000, 0x300000));
+  const at = (file, offset, data) => ({ file, offset, bytes: data.length, sha256: H, md5: M, data });
+  const program = marked(marked(image(65536), 'LOOKOUT-IMAGE kind=s31zero build=0.5.0-98BF8D6'), 'LOOKOUT-NODE-IMAGE build=3110 board=3', 400);
+  return { chip: 'esp32s31', kind: 's31zero', commit: '98bf8d6', flashBytes: 32 << 20, nodeBuild: 3110, nodeBoard: 3, nvs: { offset: 0x9000, size: 0x5000 },
+    parts: [at('bootloader.bin', 0x2000, image(22352)), at('partitions.bin', 0x8000, join(rows, blank(3072 - rows.length))),
+      at('otadata.bin', 0xE000, blank(0x2000)), at('firmware.bin', 0x10000, program)] };
+};
+test('the ESP32-S31-Zero\'s pack is taken for that board and chip alone', () => {
+  assert.ok(F.checkPieces(F.validatePlan(zero())));
+  const refuse = (change, why) => { const p = zero(); change(p); assert.throws(() => F.checkPieces(F.validatePlan(p)), why); };
+  refuse(p => { p.chip = 'esp32c5'; }, /wrong shape/);
+  refuse(p => { p.nodeBoard = 1; }, /marked for another board/);
+  refuse(p => { p.nodeBuild = 3109; }, /node build 3110, not the 3109/);
+  refuse(p => { p.parts[1].data = manager().parts[1].data; }, /not the layout this page knows/);
+  refuse(p => { p.parts[3].data = manager().parts[3].data; p.parts[3].bytes = p.parts[3].data.length; }, /does not say what it is/);
+  // The 4.3" board has the same chip: its flash is half the size, and it is refused for that.
+  assert.match(F.flashProblem(zero(), 16 << 20), /smaller/);
+  assert.equal(F.flashProblem(zero(), 32 << 20), '');
+  assert.equal(F.layoutFamily(zero().parts[1].data), F.familyOf('s31zero'));
+  assert.notEqual(F.familyOf('s31zero'), F.familyOf('xiao'));
 });
 
 test('node packs require the flash sizes observed for their board type', () => {
@@ -509,7 +534,7 @@ test('a handheld pack\'s node images are checked against its table and against w
   refuse(() => {}, /node build 20, not the 21/, [{ board: 1, build: 21, data: nodeProgram('xiao', 1, 20) }]);
   refuse(() => {}, /not the commit the pack names/, one('xiao', 1, 21, 'LOOKOUT-IMAGE kind=xiao build=0.1.0-DE78F65'));
   refuse(() => {}, /Skinwalker's, not Lookout's/, one('xiao', 1, 21, 'SKINWALKER-IMAGE kind=xiao build=0.1.0-98BF8D6'));
-  refuse(() => {}, /a board this page does not know \(3\)/, one('s31', 3, 21));
+  refuse(() => {}, /a board this page does not know \(4\)/, one('s31', 4, 21));
   refuse(p => { p.parts[4].data[4096] = 0; }, /not a program/);
   assert.ok(F.checkPieces(fetchedWithNodes(one('xiao', 1, 21))));                           // One board's image alone is a file of them too.
 });

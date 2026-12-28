@@ -1,0 +1,51 @@
+# The ESP32-S31-Zero node: Bluetooth Classic
+
+Lookout's handheld and its other nodes hear Bluetooth Low Energy. Older gear uses Bluetooth Classic, which their radio cannot hear: serial
+modules, many headsets, car kits, TVs. That includes the modules found inside fuel-pump card skimmers. A Waveshare ESP32-S31-Zero hears both.
+
+It is a node for the [4.3" board](BOARD_43.md). It does Bluetooth only and leaves the Wi-Fi to the other nodes. A handheld by itself does not ask it
+for Classic.
+
+## What it tells
+
+- **SKIMMER?**, HIGH: a Classic device whose address is one of those found on fuel-pump skimmers, and which says nothing of what it is.
+- **BT SERIAL**, MED: a Classic device still wearing a serial module's factory name, such as HC-05.
+- Anything on the watch list, by its address or its name.
+
+**SKIMMER? is a question, not proof.** Speed signs, scales, weather sensors, car code readers and hobby projects use the same modules. If a
+pump gives you one, pay inside or go elsewhere, and tell the station. Nothing told does not mean the pump is clean: many skimmers use
+no Bluetooth, and one set to hide does not answer. [What is matched, and what is missed](DETECTION_COVERAGE.md).
+
+In the BLE list each row says how it was heard: **BLE**, **BT** for Classic, or **BLE+BT** for both.
+
+## It calls out
+
+A Classic device says nothing until it is asked. So with SKIMMER SEARCH on, this node asks every one in range to answer, for about five seconds in
+every twelve, whatever PASSIVE SCAN says. Then it makes a short contact with each one that answered without its name, to ask for it, three times
+at the most. It does not pair with them or log in. Others can notice it.
+
+SKIMMER SEARCH is in the 4.3" board's SETTINGS, ALERTS, and is on from the start. Off, the node calls out for
+nothing Classic, and does as PASSIVE SCAN says for Low Energy.
+
+## Put it on the board
+
+1. Plug it into the computer and open the [flasher](https://slickrick773.github.io/lookout/) in desktop Chrome or Edge.
+2. Pick **Lookout skimmer node (Waveshare ESP32-S31-Zero)**, Connect, and follow the page.
+3. Press RST when it says done.
+4. [Pair it](PAIR_YOUR_BOARDS.md) with your other boards, if they are paired.
+5. Power it near the 4.3" board, with NODES on there. It joins by itself.
+
+After that it takes updates by radio like any node, from the 4.3" board's card.
+
+## What it does not do yet
+
+- A Classic device is listed and told on the 4.3" board. It is not among a recording's devices, and not sent to the phone.
+- FIND does not follow a device heard only over Classic.
+
+## Build it
+
+ESP-IDF 6.1:
+
+```sh
+idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build
+```

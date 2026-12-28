@@ -104,7 +104,13 @@ public:
         if(vendor_.wanted){vendor_.cached=result;rebuild();}
         else if(result.key==names_.wanted() && names_.result(result,beat_))rebuild();
     }
-    const recon::DeviceRow* huntable() const {return huntTab_ && devices_ && current_==Device?openDevice():nullptr;}
+    // Not for a device known only by Bluetooth Classic: FIND listens, and one says nothing unasked.
+    const recon::DeviceRow* huntable() const {
+        const auto* d=huntTab_ && devices_ && current_==Device?openDevice():nullptr;
+        return d && !skateboard::core::DeviceKind::classicOnly(*d)?d:nullptr;
+    }
+    // Which Bluetooth a row was heard by.
+    static const char* bluetoothWord(const recon::DeviceRow& d) {return !d.classic?"BLE":d.lowEnergy?"BLE+BT":"BT";}
     // The same for a network's page: its third tab, FIND, is the host's.
     const recon::NetworkRow* findableNetwork() const {return huntTab_ && measuredHistory_ && current_==Network?openNetwork():nullptr;}
     uint32_t networkHeardAtMs() const {const auto* n=openNetwork();return nowMs_-uint32_t(n?n->lastSeconds:0)*1000;}
@@ -831,6 +837,7 @@ private:
         } else if(k==Kind::Detail && devices_) {
             if(const recon::DeviceRow* const d=openDevice()) {
                 field("NAME",shownName(d->name,"UNNAMED"));field("ADDRESS",address(d->address));
+                field("RADIO",!d->classic?"BLE":d->lowEnergy?"BLE + CLASSIC":"BT CLASSIC");
                 field("ADDR TYPE",d->random?"RANDOM":"PUBLIC");
                 field("ADDR VENDOR",d->random?"PRIVATE ADDRESS":vendor_.label(d->address));
                 const char* company="NONE";
@@ -1016,7 +1023,7 @@ private:
         case Probes: buttonsAre(false);break;
         case Devices: buttonsAre(true);break;
         case Network: if(measuredHistory_ && huntTab_)tabsAre(3,"INFO","SIGNAL","FIND");else if(measuredHistory_)tabsAre(2,"INFO","SIGNAL");else tabsAre(3,"INFO","CLIENTS","SIGNAL");break;
-        case Device: if(huntTab_ && devices_)tabsAre(3,"INFO","SIGNAL","FIND");else tabsAre(2,"INFO","SIGNAL");break;
+        case Device: if(huntable())tabsAre(3,"INFO","SIGNAL","FIND");else tabsAre(2,"INFO","SIGNAL");break;
         case Channels:
             if(measuredHistory_) {
                 frameModel_.tabs[0]={"NETWORKS",ViewNetworks};
@@ -1144,11 +1151,11 @@ private:
                 // A watched device names its watchlist entry; otherwise the kind of address. Then how long ago.
                 const unsigned members=devGroupCount_[position];
                 if(members>1) {
-                    std::snprintf(rowSubtitles_[slot].data(),rowSubtitles_[slot].size(),"%u ADDRESSES  %u s AGO",members,unsigned(devGroupNewest_[position]));
+                    std::snprintf(rowSubtitles_[slot].data(),rowSubtitles_[slot].size(),"BLE %u ADDRESSES  %u s AGO",members,unsigned(devGroupNewest_[position]));
                     std::snprintf(groupText_[slot].data(),groupText_[slot].size(),"%s (%u)",skateboard::bleRowLabel(d.name,d.company,d.makerData),members);
                     row(groupText_[slot].data(),nullptr,nullptr,d.signal,mark);
                 } else {
-                    std::snprintf(rowSubtitles_[slot].data(),rowSubtitles_[slot].size(),"%s  %u s AGO",
+                    std::snprintf(rowSubtitles_[slot].data(),rowSubtitles_[slot].size(),"%s %s  %u s AGO",bluetoothWord(d),
                                   watched?watchlist_->label(d.watch):d.random?"RANDOM":"PUBLIC",unsigned(d.lastSeconds));
                     row(skateboard::bleRowLabel(d.name,d.company,d.makerData),nullptr,nullptr,d.signal,mark);
                 }

@@ -209,10 +209,11 @@ protected:
         const skateboard::ControlModel hidden{"",0,skateboard::Availability::Hidden};
         detailModel_.footer={{a?skateboard::ControlModel{a,ButtonA}:hidden,b?skateboard::ControlModel{b,ButtonB}:hidden}};detailFooter_=a || b;
     }
-    void setting(const char* label,skateboard::SettingKind kind,const char* value="",bool on=false,R role=R::Count) {
+    void setting(const char* label,skateboard::SettingKind kind,const char* value="",bool on=false,R role=R::Count,const char* hint="") {
         if(itemCount_>=maxItems)return;
         items_[itemCount_]={static_cast<skateboard::ItemId>(itemCount_+1),label,kind,value,
                             kind==skateboard::SettingKind::Info?skateboard::Action(0):settingAction(itemCount_),on,skateboard::Availability::Available,role};
+        items_[itemCount_].hint=hint;
         ++itemCount_;
     }
     void card(const char* label,const char* value) {if(cardCount_<maxCards)cardList_[cardCount_++]={label,value};}

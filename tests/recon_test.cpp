@@ -331,6 +331,27 @@ int main() {
         app.open(A::Devices);app.perform(A::SortNext);
         assert(app.tab()==1 && app.item(0)==1 && app.item(1)==2 && app.item(2)==0);
     }
+    // Each row says which Bluetooth it was heard by; one known only by Classic has no FIND, which listens.
+    for(Size size:{Size{480,320},Size{320,480}}) {
+        Input input;CountingWifi wifi;CountingBle ble;lookout::RecorderJob recorder(wifi);
+        recon::NetworkStore networks;core::DeviceTracker devices;
+        core::DeviceTracker::Sighting heard[3]={
+            {{0x02,0,0,0,0,1},"BENCH TAG",true,0x004C,-40},
+            {{0x02,0,0,0,0,2},"BENCH MODULE",false,core::noCompany,-50},
+            {{0x02,0,0,0,0,3},"BENCH BOTH",false,core::noCompany,-60}};
+        heard[1].classic=true;heard[1].lowEnergy=false;heard[2].classic=true;
+        assert(devices.pass(heard,3,1000));
+        const auto content=navBarContent(size);
+        A app(input,content,wifi,ble,recorder,networks,nullptr,&devices.store(),&devices.pins());
+        app.hosted(true);app.measuredHistory(true);app.huntTab(true);app.open(A::Devices);
+        const char* const says[3]={"BLE RANDOM  0 s AGO","BT PUBLIC  0 s AGO","BLE+BT PUBLIC  0 s AGO"};
+        for(int i=0;i<3;++i)assert(!std::strcmp(app.listModel().rows[i].subtitle,says[i]));
+        const char* const radio[3]={"BLE","BT CLASSIC","BLE + CLASSIC"};
+        for(int i=0;i<3;++i) {
+            app.open(A::Devices);app.perform(static_cast<skateboard::Action>(A::OpenBase+i));
+            assert(!std::strcmp(app.fieldValue("RADIO"),radio[i]) && (app.huntable()!=nullptr)==(i!=1));
+        }
+    }
     // RSSI 127 is unavailable, not the strongest possible signal.
     for(Size size:{Size{480,320},Size{320,480}}) {
         Input input;CountingWifi wifi;CountingBle ble;lookout::RecorderJob recorder(wifi);

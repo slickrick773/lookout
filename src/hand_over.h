@@ -12,6 +12,10 @@
 //   - can be lent, as a node can, for SPECTRUM and FIND (node_lend.h; the board asks a true node first);
 //   - manages no node: one that says Hello to it is told it is off, and goes to the board.
 // Its own SCAN PLAN, pages and recording stay its own. TAKE ALL on the handheld says it is to have the nodes: then it is none.
+// With the link locked (pairing.h) each of the two must hear the other once, since it was switched on, before it takes
+// anything but a question (Skateboard's core/node_lock.h). So a handheld with a key asks: a Looking that holds nobody's
+// standing (Off, which no node ever says: a node whose board is off has none), and the board that manages answers it with
+// its own whatever that is. Other handhelds leave it alone. Ask says when.
 // Pure: no radio and no clock.
 #include "skateboard/core/ble_heard.h"
 #include "skateboard/core/client_link.h"
@@ -101,6 +105,21 @@ public:
     bool on(uint32_t now) {if(any_ && static_cast<int32_t>(now-at_)>0 && now-at_>=quietMs)any_=false;return any_;}
 private:
     uint32_t at_=0;bool any_=false;
+};
+// Whether a Looking is a handheld's asking a board that manages, and not a node's.
+inline bool handheldAsks(const link::LookingNow& looking) {return link::standingWeight(looking.standing)==link::StandingOff;}
+// The handheld's side: when to ask. While that board's word is heard it has no need; one that starts again falls silent, and is asked.
+class Ask {
+public:
+    static constexpr uint32_t everyMs=2000,quietMs=7000;       // The board answers one place in every two seconds: three missed.
+    void answered(uint32_t now) {any_=true;heard_=now;}
+    bool due(uint32_t now) {
+        if(any_ && static_cast<int32_t>(now-heard_)>=0 && now-heard_>=quietMs)any_=false;
+        if(any_ || (asked_ && now-at_<everyMs))return false;
+        asked_=true;at_=now;return true;
+    }
+private:
+    uint32_t heard_=0,at_=0;bool any_=false,asked_=false;
 };
 // The board's side of the same: whether to answer a handheld's word of its place with this board's standing now.
 class Word {

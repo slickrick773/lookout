@@ -2,6 +2,7 @@
 // given channels and none listens for Bluetooth; a third brings the role; a node with no 5 GHz takes it and
 // is given no 5 GHz channel; a silent node's share goes to the rest. Made-up nodes.
 #include "manager_deal.h"
+#include "manager_page.h"
 #include "channel_activity.h"
 #include <algorithm>
 #include <cassert>
@@ -193,6 +194,26 @@ int main() {
         in=out=false;
         for(std::size_t i=0;i<shot.count();++i){in=in || (shot.at(i).channel==planned && shot.at(i).frames==600);out=out || shot.at(i).channel==outside;}
         assert(in && !out);
+    }
+    {   // A word that came after the page read its clock is no age at all, and the node that said it is not gone for a pass;
+        // and one that starts again says how long it had been up and why.
+        lookout::manager::Deal deal;lookout::NodeDiagnostics list[4];link::Plan p;link::Status up;up.build=20;up.upSeconds=100;
+        const uint8_t id[3]={2,0,9};
+        for(uint32_t at:{5000u,3u}) {
+            assert(deal.hello(id,up,at,true,p));
+            assert(deal.diagnostics(list,4,at-7)==1 && !list[0].ageMs && deal.seen(deal.place(id),at-7).live);
+            assert(deal.diagnostics(list,4,at+14999)==1 && list[0].ageMs==14999 && !deal.diagnostics(list,4,at+15000));
+        }
+        assert(!deal.restarted().count);up.upSeconds=2;up.reset=9;assert(deal.hello(id,up,2000,true,p));
+        const auto began=deal.restarted();assert(began.count==1 && began.upSeconds==100 && began.why==9);
+    }
+    {   // Room for as many as a handheld takes, each given channels or the Bluetooth role; one more is told no.
+        lookout::manager::Deal deal;static lookout::NodeDiagnostics list[lookout::mostNodes+1];link::Plan p;link::Status up;up.build=29;up.upSeconds=100;
+        static_assert(lookout::manager::Deal::most==lookout::mostNodes && lookout::manager::Fleet::most==lookout::mostNodes);
+        for(int round=0;round<2;++round)for(uint8_t i=0;i<lookout::mostNodes;++i){const uint8_t id[3]={2,1,i};assert(deal.hello(id,up,1000,true,p) && (p.bluetooth || p.count));}
+        const uint8_t late[3]={2,2,0};assert(!deal.hello(late,up,1100,true,p));
+        assert(deal.diagnostics(list,lookout::mostNodes+1,1100)==lookout::mostNodes);
+        assert(deal.hello(late,up,1000+lookout::manager::Deal::goneMs,true,p));      // Once another has gone its place is free.
     }
     std::puts("manager deal: pass");
 }

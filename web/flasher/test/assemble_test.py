@@ -105,6 +105,44 @@ class Manager43(unittest.TestCase):
             kinds = re.search(r"export const KINDS = \[([^\]]*)\]", page.read()).group(1)
         self.assertEqual(sorted(re.findall(r"'(\w+)'", kinds)), sorted(A.FLASH_BYTES))
 
+
+class Zero(unittest.TestCase):
+    """The ESP32-S31-Zero node's pack, on the table as tracked, read by the page's own checks."""
+    def table(self):
+        kinds, rows = {"app": 0, "data": 1}, b""
+        for line in open(os.path.join(A.ROOT, "firmware", "s31_zero_node", "partitions.csv")):
+            line = line.split("#")[0].strip()
+            if line:
+                name, kind, sub, offset, size = (x.strip() for x in line.split(",")[:5])
+                rows += entry(name, kinds[kind], {"nvs": 2, "ota": 0, "ota_0": 0x10, "ota_1": 0x11}[sub], int(offset, 16), int(size, 16))
+        return rows.ljust(0xC00, b"\xFF")
+
+    def build(self, firmware):
+        folder = tempfile.mkdtemp()
+        for name, data in zip(A.BUILD_FILES["s31zero"], (b"\xE9" + b"\0" * 99, self.table(), firmware)):
+            os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
+            with open(os.path.join(folder, name), "wb") as f:
+                f.write(data)
+        return folder
+
+    def test_the_page_takes_it(self):
+        out = tempfile.mkdtemp()
+        plan = A.assemble(out, "s31zero", self.build(whole(node_program(3110, 3))), COMMIT, home="/nowhere-home")
+        self.assertEqual((plan["chip"], plan["flashBytes"], plan["nodeBuild"], plan["nodeBoard"]), ("esp32s31", 32 << 20, 3110, 3))
+        script = ("import * as F from %s; import { readFileSync as read } from 'node:fs'; const at = %s;"
+                  "const plan = F.validatePlan(JSON.parse(read(at + '/plan.json', 'utf8')));"
+                  "for (const p of plan.parts) p.data = new Uint8Array(read(at + '/' + p.file)); F.checkPieces(plan);"
+                  % (json.dumps("file://" + os.path.join(A.HERE, "flasher.mjs")), json.dumps(os.path.join(out, "packs", "s31zero"))))
+        said = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
+        self.assertEqual(said.returncode, 0, said.stderr)
+
+    def test_refused(self):
+        refuse = lambda why, firmware: self.assertRaisesRegex(A.Refused, why, A.assemble, tempfile.mkdtemp(), "s31zero", self.build(firmware), COMMIT, home="/x")
+        refuse("xiao", whole(node_program(3110, 3, kind=b"xiao")))
+        refuse("board", whole(node_program(3110, 1, kind=b"s31zero")))
+        refuse("not committed", whole(node_program(3110, 3, commit=b"98BF8D6+")))
+
+
 class Assemble(unittest.TestCase):
     def build(self, bootloader=b"\xE9" + b"\0" * 99, tbl=None, firmware=None):
         folder = tempfile.mkdtemp()
@@ -315,7 +353,7 @@ class NodeImages(unittest.TestCase):
         refused("not committed", self.nodes([whole(node_program(21, 1, commit=b"98BF8D6+"))]))
         refused("Skinwalker program", self.nodes([whole(node_program(21, 1, product=b"SKINWALKER"))]))
         refused("marked for the tdongle, not the xiao", self.nodes([whole(node_program(21, 1, kind=b"tdongle"))]))
-        refused("board 3, which has no pack of its own", self.nodes([whole(node_program(21, 3, kind=b"xiao"))]))
+        refused("board 4, which has no pack of its own", self.nodes([whole(node_program(21, 4, kind=b"xiao"))]))
         changed = bytearray(self.nodes()); changed[4096 + 100] ^= 1                  # A byte of the first image.
         refused("the node images: the image for board 1 is not the one its description says", bytes(changed))
         refused("the node images: not a", self.nodes()[:-16])
@@ -470,7 +508,7 @@ class CardFiles(unittest.TestCase):
         refused("not signed by the key", *self.pack(key=self.other_key, header=self.other_header))
         refused("build 0.1.0-DE78F65, not 98BF8D6", *self.pack(images=[whole(node_program(21, 1, commit=b"DE78F65"))]))
         refused("Skinwalker program", *self.pack(images=[whole(node_program(21, 1, product=b"SKINWALKER"))]))
-        refused("board 3, which has no pack of its own", self.pack(images=[whole(node_program(21, 3, kind=b"xiao"))])[0], None,
+        refused("lookout_node_4.bin, which a handheld does not take", self.pack(images=[whole(node_program(21, 4, kind=b"xiao"))])[0], None,
                 build=Assemble("build").build(tbl=handheld_table(nodes=False)))
         # A description whose image is another's.
         swapped, nodes = self.pack()
@@ -495,7 +533,7 @@ def node_table():
 
 
 def node_program(build, board, kind=None, commit=b"98BF8D6", product=b"LOOKOUT"):
-    kind = kind or {1: b"xiao", 2: b"tdongle"}[board]
+    kind = kind or {1: b"xiao", 2: b"tdongle", 3: b"s31zero"}[board]
     return (b"\xE9" + b"\0" * 63 + b"LOOKOUT-NODE-IMAGE build=%d board=%d\0" % (build, board) +
             b"%s-IMAGE kind=%s build=0.1.0-%s\0" % (product, kind, commit) + b"\0" * 64)
 
