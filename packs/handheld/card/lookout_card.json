@@ -1,14 +1,14 @@
 {
  "lookout_card_pack": 1,
- "name": "lookout-0.6.0-card",
- "version": "0.6.0",
- "source": "a7a8063",
- "made": "2026-12-28",
+ "name": "lookout-0.6.1-card",
+ "version": "0.6.1",
+ "source": "6f79bc6",
+ "made": "2026-12-29",
  "files": [
   {
    "name": "lookout_node_1.bin",
-   "bytes": 1493728,
-   "sha256": "88e2376aa1f20823bed4c60907f80cada75881bb726e0280d3aae4459e7dae0c",
+   "bytes": 1493808,
+   "sha256": "7ab6fb6a13b51152a928ec5a64dde1b04f2e10aecdf6376ebde6766d663764cb",
    "what": "node image",
    "board": 1,
    "board_name": "XIAO ESP32-C5",
@@ -17,7 +17,7 @@
   {
    "name": "lookout_node_1.upd",
    "bytes": 263,
-   "sha256": "e3499b75d489d87e75e6daf1cc9561bb4ddc241c1baf2fcf2e4c0059e3c4f565",
+   "sha256": "814c679f793d27ce9350b62b33d92df0d0613ca9ad4cb87f8e3c954705b446cf",
    "what": "node image description, signed",
    "board": 1,
    "board_name": "XIAO ESP32-C5",
@@ -25,8 +25,8 @@
   },
   {
    "name": "lookout_node_2.bin",
-   "bytes": 1520112,
-   "sha256": "b1d5c3bf95be9a49df9d716a1c649cc180bd451f29e1016b2893d42c26a56802",
+   "bytes": 1520208,
+   "sha256": "b3bcd51b16a0f284a83eae907adde433f9f04d9bbbe7b358788ae568e5c441e8",
    "what": "node image",
    "board": 2,
    "board_name": "T-Dongle C5",
@@ -35,7 +35,7 @@
   {
    "name": "lookout_node_2.upd",
    "bytes": 263,
-   "sha256": "f8b8c2a9bc3b9f60a67dfdfaa9acf9af840f7adeba5d4b87e1e71ac69790755c",
+   "sha256": "8b847c6b6b0b714962b4cfbcc54e28bfa1fc9f90fc28a597c646a278069a3efd",
    "what": "node image description, signed",
    "board": 2,
    "board_name": "T-Dongle C5",
@@ -43,8 +43,8 @@
   },
   {
    "name": "lookout_node_3.bin",
-   "bytes": 2169360,
-   "sha256": "5f563bc7bbb8c5604745fa5b0950a737ec679816d35f0939ec6c72cf37ebcfc6",
+   "bytes": 2169456,
+   "sha256": "2020b97a6b4ba0e9ed199aef8c429366ad93de5b0b4f737c418bb784db28905d",
    "what": "node image",
    "board": 3,
    "board_name": "ESP32-S31-Zero",
@@ -53,7 +53,7 @@
   {
    "name": "lookout_node_3.upd",
    "bytes": 265,
-   "sha256": "d1d7fe8f21b714ebc38809ab57db7959054fb9d2b6c22c381cc9ab2f28ac7c2f",
+   "sha256": "297d9ce36cf84ce1a4baaa1a476a99845d135e5eeb32aefdaab9b08b8bc11ef1",
    "what": "node image description, signed",
    "board": 3,
    "board_name": "ESP32-S31-Zero",
@@ -65,7 +65,7 @@
    "sha256": "9b2113c39703bb18b37259e78f880061c630acd9e5b143d6e56ff6422e664fb6",
    "what": "makers' names",
    "from": "tshark 4.6.9 -G manuf",
-   "date": "2026-12-28",
+   "date": "2026-12-29",
    "date_is": "the day the registry was exported",
    "exporter_says": "Licensed under the terms of the GNU General Public License (version 2 or later).",
    "prefixes": 58321
@@ -73,24 +73,24 @@
   {
    "name": "vendors_notice.txt",
    "bytes": 1695,
-   "sha256": "934c5dbe80549a6114cf7d2bafb15de0fec141d9332280b13bca9c59b85cd17e",
+   "sha256": "2b1ca4428b13a38c16ae62b2ec1bf5bd95cab271cdc50d1ae72f3ac222250031",
    "what": "where the makers' names come from, and their terms"
   }
  ],
  "flash": {
-  "name": "lookout-0.6.0-nodes.bin",
-  "bytes": 3019248,
-  "sha256": "b97b27f6dad2030aa4e40c22efaedd9a3a1a71be8167d23ada6ee58ad52da88b",
+  "name": "lookout-0.6.1-nodes.bin",
+  "bytes": 3019344,
+  "sha256": "0e553ab8d771906052ef86280862569f414ae93b5a47937dcd4a5b5bd87f42ee",
   "images": [
    {
     "board": 1,
     "build": 29,
-    "bytes": 1493728
+    "bytes": 1493808
    },
    {
     "board": 2,
     "build": 29,
-    "bytes": 1520112
+    "bytes": 1520208
    }
   ]
  }
