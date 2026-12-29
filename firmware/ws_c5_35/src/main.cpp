@@ -484,6 +484,7 @@ namespace paired {
 static void say(const char* line) {char out[lookout::pairing::answerRoom+2];const int n=snprintf(out,sizeof out,"\n%s\n",line);if(n>0)Serial.write(reinterpret_cast<const uint8_t*>(out),static_cast<size_t>(n));}
 static lookout::pairing::Run<c5::NodeRadio> run(lookout::pairing::Kind::Handheld,say);
 static bool heard(const char* text,size_t length) {return run.heard(text,length);}      // The card's task, which reads the cable.
+static bool notPaired();                                 // Whether the screen says NOT PAIRED (paired_page_run.h).
 static void begin();static void step();
 }
 namespace nodes {extern std::atomic<bool> on;static uint8_t count();static bool missing();static bool givenOver();static bool managerNear();static void acceptCurrent();static lookout::NodeScanState scanState();}
@@ -3799,7 +3800,7 @@ static void step() {
                       static_cast<unsigned long>(c5::NodeRadio::framesReceived()),static_cast<unsigned long>(c5::NodeRadio::framesRefused()+c5::NodeRadio::framesNotDelivered()),
                       static_cast<unsigned>(mostNodes),static_cast<unsigned long>(tooMany.load()),
                       static_cast<unsigned long>(c5::NodeRadio::framesRefused()),static_cast<unsigned long>(c5::NodeRadio::framesNotDelivered()),c5::NodeRadio::lastRefusal(),static_cast<unsigned long>(radios.load()),static_cast<unsigned long>(chips.load()),planWord,active.load());
-        {char pair[decltype(paired::run)::lineRoom];paired::run.line(pair,sizeof pair);Serial.printf("PAIRED,%s\n",pair);}
+        {char pair[decltype(paired::run)::lineRoom];paired::run.line(pair,sizeof pair);Serial.printf("PAIRED,%s,not_paired=%d\n",pair,paired::notPaired());}
         Serial.printf("NODES,manager,near=%d,frames=%lu,times=%lu\n",boardNear.load(),static_cast<unsigned long>(boardFrames.load()),static_cast<unsigned long>(boardHeard.times()));
         {portENTER_CRITICAL(&guard);const uint8_t mine=says.now();const unsigned told=static_cast<unsigned>(says.told());portEXIT_CRITICAL(&guard);
          Serial.printf("NODES,standing,now=%u,said=%lu,looking=%lu,told=%u\n",mine,static_cast<unsigned long>(standingsSaid.load()),static_cast<unsigned long>(lookingHeard.load()),told);}

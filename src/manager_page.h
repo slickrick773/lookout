@@ -7,7 +7,7 @@
 // it. Fleet is the nodes, each from its own Hello as the manager's radio overhears it on the meeting
 // channel: a tile for each under the way driven. With squares to draw from (manager_map.h) the way is
 // drawn over a map wherever it fits one whole, and plain as before wherever it does not. The place is kept in memory only, for the drawing: nothing here writes it anywhere or puts it in
-// words. A second handheld heard is not followed: it has a tile ahead of the nodes', which says which it
+// words. A second handheld heard is not followed while the first has a fix: it has a tile ahead of the nodes', which says which it
 // is, and a block on the map where it is, if that is in the room. The nodes are every node heard, whichever
 // handheld each works for: NODES counts them all, and a tile says what a node is doing, not whose it is.
 #include "node_diagnostics.h"
@@ -25,21 +25,33 @@ namespace link=skateboard::core::nodelink;
 class Heard {
 public:
     static constexpr uint32_t otherAfterMs=30000;      // A second handheld is taken once the first has been silent this long.
+    static constexpr uint32_t noFixMs=5000;            // Or once the first has had no fix for this long, is not recording, and the second has one.
     static constexpr uint32_t quietMs=5000;            // No frame for this long: the way from the last place to the next is not known.
     static constexpr uint16_t restartOver=600;         // More numbers than this skipped is the handheld starting again, not frames missed.
     static constexpr double spacingMetres=5;
     // Handhelds heard that are not the one followed: what each last said, in the order of their addresses.
     static constexpr std::size_t mostOthers=3;
     static constexpr uint32_t otherFreshMs=10000,otherForgetMs=120000;
+    // How long a handheld may be silent and still be counted in the header. About half of what they say is heard here, as each is
+    // on this board's channel for part of its sweep only: at ten seconds one that was on and near was told as a node lost.
+    static constexpr uint32_t otherCountedMs=30000;
     struct Other {uint8_t from[3]{};link::PositionNow last{};uint32_t at=0;int8_t signal=0;};
     Heard() {clear();}
     // One frame, from the sender whose address ends `from`. False for one from a handheld that is not the one followed.
     bool take(const uint8_t from[3],const link::PositionNow& p,uint32_t nowMs,int8_t signal=0) {
         if(any_ && std::memcmp(from,from_,3)) {
-            if(nowMs-at_<otherAfterMs){++others_;keep(from,p,nowMs,signal);return false;}
+            if(nowMs-at_<otherAfterMs) {
+                ++others_;keep(from,p,nowMs,signal);
+                // This board has no GPS: following one with no fix beside one that has leaves it with no place, and no drive can begin
+                // there. One chosen by a tap is kept, and so is one that is recording.
+                if(chosen_ || !(p.marks&link::HasFix) || (last_.marks&(link::HasFix|link::Recording)) || nowMs-fixAt_<noFixMs)return false;
+                for(std::size_t i=0;i<otherCount_;++i)if(!std::memcmp(other_[i].from,from,3)){change(i);++turned_;return true;}
+                return false;
+            }
             clear();drop(from);                        // It is the one followed now, and no longer another.
         }
         bool broke=!any_;
+        if(!any_ || (p.marks&link::HasFix))fixAt_=nowMs;
         if(any_) {
             const uint16_t skipped=link::positionsMissed(last_.sequence,p.sequence);
             if(skipped>restartOver)broke=true;else missed_+=skipped;
@@ -60,7 +72,7 @@ public:
         at->used=true;std::memcpy(at->from,from,3);at->said=said;
     }
     void clearTrail() {route_.clear();route_.spacing=spacingMetres;gapNext_=false;places_=0;}
-    void clear() {clearTrail();any_=false;heard_=missed_=others_=0;at_=0;last_={};std::memset(from_,0,3);}
+    void clear() {clearTrail();any_=chosen_=false;heard_=missed_=others_=0;at_=0;last_={};std::memset(from_,0,3);}
     bool any() const {return any_;}
     const link::PositionNow& last() const {return last_;}
     uint32_t heard() const {return heard_;}
@@ -100,10 +112,29 @@ public:
     const Other& other(std::size_t i) const {return other_[i];}
     bool otherFresh(std::size_t i,uint32_t nowMs) const {return nowMs-other_[i].at<otherFreshMs;}
     std::size_t othersFresh(uint32_t nowMs) const {std::size_t n=0;for(std::size_t i=0;i<otherCount_;++i)n+=otherFresh(i,nowMs);return n;}
+    // Every handheld counted as here, the one followed among them.
+    std::size_t counted(uint32_t nowMs) const {
+        std::size_t n=any_ && sinceHeard(nowMs,at_)<otherCountedMs;
+        for(std::size_t i=0;i<otherCount_;++i)n+=sinceHeard(nowMs,other_[i].at)<otherCountedMs;
+        return n;
+    }
     uint32_t othersOver() const {return othersOver_;}  // Frames from handhelds there was no room to keep.
     // Another is followed from here on, by choice: its way starts where it last said it was, and the one
     // followed until now is another. False if there is no such other.
     bool followOther(std::size_t i) {
+        if(!change(i))return false;
+        chosen_=true;return true;
+    }
+    uint32_t turned() const {return turned_;}          // How often one with a fix was taken in place of one with none.
+    // Others silent for two minutes go. True if any did.
+    bool forgetOthers(uint32_t nowMs) {
+        std::size_t kept=0;
+        for(std::size_t i=0;i<otherCount_;++i)if(nowMs-other_[i].at<otherForgetMs)other_[kept++]=other_[i];
+        const bool any=kept!=otherCount_;otherCount_=kept;return any;
+    }
+    const drives::Route& route() const {return route_;}
+private:
+    bool change(std::size_t i) {
         if(i>=otherCount_)return false;
         const Other chosen=other_[i];
         Other was;const bool had=any_;
@@ -113,14 +144,6 @@ public:
         if(had)keep(was.from,was.last,was.at,was.signal);
         return true;
     }
-    // Others silent for two minutes go. True if any did.
-    bool forgetOthers(uint32_t nowMs) {
-        std::size_t kept=0;
-        for(std::size_t i=0;i<otherCount_;++i)if(nowMs-other_[i].at<otherForgetMs)other_[kept++]=other_[i];
-        const bool any=kept!=otherCount_;otherCount_=kept;return any;
-    }
-    const drives::Route& route() const {return route_;}
-private:
     void keep(const uint8_t from[3],const link::PositionNow& p,uint32_t nowMs,int8_t signal) {
         std::size_t i=0;
         while(i<otherCount_ && std::memcmp(other_[i].from,from,3)<0)++i;
@@ -142,7 +165,7 @@ private:
     drives::Route route_;
     link::PositionNow last_{};
     uint8_t from_[3]{};
-    bool any_=false,gapNext_=false;int8_t signal_=0;
+    bool any_=false,gapNext_=false,chosen_=false;int8_t signal_=0;uint32_t fixAt_=0,turned_=0;
     uint32_t heard_=0,missed_=0,others_=0,places_=0,at_=0;
 };
 

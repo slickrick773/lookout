@@ -44,17 +44,17 @@ public:
             if(!rows[i].handheld && board_.locked())++(has?paired_:openNodes_);
         }
     }
-    Seen seen() {return {paired_,openNodes_,otherKey()};}
+    Seen seen() {return {paired_,openNodes_,otherKey(),Radio::door().clearPlaces()};}
     // Frames locked with a key that is not this board's, since it was switched on.
     uint32_t otherKey() {return Radio::door().heard(Heard::OtherKey);}
     // For the serial line: counts, and no digits.
     void line(char* out,std::size_t room) {
         auto& door=Radio::door();const auto n=[&](Heard h){return static_cast<unsigned long>(door.heard(h));};
-        std::snprintf(out,room,"state=%d,why=%d,boards=%u,taken=%lu,plain=%lu,in_the_clear=%lu,other_key=%lu,bad=%lu,again=%lu,unproven=%lu,full=%lu,not_said=%lu",static_cast<int>(board_.state()),
+        std::snprintf(out,room,"state=%d,why=%d,boards=%u,taken=%lu,plain=%lu,in_the_clear=%lu,other_key=%lu,bad=%lu,again=%lu,unproven=%lu,full=%lu,not_said=%lu,clear_places=%lu,paired_only=%d",static_cast<int>(board_.state()),
                       static_cast<int>(board_.why()),static_cast<unsigned>(door.boards()),n(Heard::Taken),n(Heard::Plain),n(Heard::InTheClear),n(Heard::OtherKey),n(Heard::Bad),n(Heard::Again),
-                      n(Heard::Unproven),n(Heard::Full),static_cast<unsigned long>(door.notSaid()));
+                      n(Heard::Unproven),n(Heard::Full),static_cast<unsigned long>(door.notSaid()),static_cast<unsigned long>(door.clearPlaces()),board_.pairedOnly()?1:0);
     }
-    static constexpr std::size_t lineRoom=240;
+    static constexpr std::size_t lineRoom=288;
 
 private:
     static constexpr const char* store="pairing";

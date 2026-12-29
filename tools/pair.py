@@ -173,7 +173,7 @@ def pair(boards, say=print, seconds=25, wait=120, pause=1.0):
     while not any(b.giving for b in screens):
         if not told:
             say("On the board that has the key: SETTINGS, NODES + PHONE, PAIRING, GIVE KEY." if any(b.state == "locked" for b in screens)
-                else "No board has a key yet. On one with a screen: SETTINGS, NODES + PHONE, PAIRING, NEW KEY, then GIVE KEY.")
+                else "None of these boards has a key. If another board of yours has one, stop and plug that one in too. If none has: on one with a screen, SETTINGS, NODES + PHONE, PAIRING, NEW KEY, then GIVE KEY.")
             told = True
         if time.monotonic() > until:
             say("Nobody pressed GIVE KEY. Nothing was changed.")

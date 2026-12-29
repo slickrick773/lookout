@@ -89,11 +89,14 @@ public:
         const Heard opened=lock.open(frame,length,from,to,in,n,t);
         moment.enter();const Heard is=lock.judge(opened,from,t,n>3?in[3]:0);moment.leave();
         count(is);
+        if(opened==Heard::InTheClear && frame[3]==core::nodelink::Position)places.fetch_add(1,std::memory_order_relaxed);
         if(is==Heard::Taken || is==Heard::Plain)give(static_cast<const uint8_t*>(in),n);
         inside.store(false,std::memory_order_release);
     }
     // How many frames came to each end since the board started, and how many were not sent for want of a number.
     uint32_t heard(Heard what) const {return counts[static_cast<size_t>(what)].load(std::memory_order_relaxed);}
+    // With a key: places said in the clear and so not taken. Only a handheld says one, once a second: one with no key is near.
+    uint32_t clearPlaces() const {return places.load(std::memory_order_relaxed);}
     uint32_t notSaid() const {return unsaid.load(std::memory_order_relaxed);}
 
 private:
@@ -108,6 +111,6 @@ private:
     Lock lock;typename Port::Turn turn;typename Port::Moment moment;
     uint8_t* out=nullptr;uint8_t* in=nullptr;
     std::atomic<Mode> mode{Clear};std::atomic<bool> inside{false};     // One word, so that a change from a key to another is never seen as none.
-    std::atomic<uint32_t> counts[static_cast<size_t>(Heard::last)+1]{},unsaid{0};
+    std::atomic<uint32_t> counts[static_cast<size_t>(Heard::last)+1]{},unsaid{0},places{0};
 };
 } // namespace skateboard::platform

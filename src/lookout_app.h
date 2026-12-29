@@ -252,7 +252,19 @@ public:
     // PAIRING (pairing_app.h), given the same way by a board whose node link can be locked. `pairingState` each time it may have changed.
     void pairing(PairingApp* page) {if(child_==Pairing)leave();pairing_=page;if(page)page->hosted(true);settings_.pairing(page?PairingApp::word(page->view().state):nullptr,false);rebuild();}
     PairingApp* pairing() {return pairing_;}
-    void pairingState(pairing::State state) {if(pairing_)settings_.pairing(PairingApp::word(state),state==pairing::State::Locked);}
+    // `notPaired`: this board has no key and paired boards are near, or (the 4.3" board) a handheld near it has none
+    // (PairingDesk). Home says so, NODES on a handheld too, and it is told once a start.
+    void pairingState(pairing::State state,bool notPaired=false) {
+        if(!pairing_)return;
+        settings_.pairing(PairingApp::word(state),state==pairing::State::Locked);
+        const bool offered=pairing_->offered();
+        if(offered && !setUpOffered_ && child_!=Pairing)notices_.post("PAIRED","TAP TO SET UP",skateboard::Role::Success,SettingsApp::OpenPairing);
+        setUpOffered_=offered;
+        if(notPaired==notPaired_)return;
+        notPaired_=notPaired;
+        rebuild();
+    }
+    bool notPaired() const {return notPaired_;}
     void showBoardUpdate() {if(!boardUpdate_)return;leave();current_=Menu;boardUpdate_->open();child_=BoardUpdate;}
     bool onBoardUpdate() const {return current_==Menu && child_==BoardUpdate;}
     void holdBoardUpdate(bool held) {boardUpdateHeld_=held;}
@@ -316,7 +328,7 @@ public:
     // `stays`: the board stays up while it sends, and the question before it says what that costs instead.
     void driveSends(bool on,bool stays=false) {drive_.sends(on);drive_.sendStays(stays);rebuild();}
     // The 4.3" board, which is there to manage: what does nothing on it is not offered (SettingsApp, ConnectionsApp).
-    void managerBoard() {settings_.manages(true);connections_.manages(true);alerts_.manages(true);rebuild();}
+    void managerBoard() {manager_=true;settings_.manages(true);connections_.manages(true);alerts_.manages(true);rebuild();}
     // --- A manager's alerts, both ways (src/told_alerts.h; Skateboard's Alerts frame).
     // On a board that manages nodes: called for each alert as this board comes to it, the list's or the
     // air's, whatever TELL ME lets it say aloud here, to be said on to the handhelds beside it.
@@ -552,7 +564,10 @@ public:
         else if(action==OpenCrew){leave();current_=Home;crew_.open();child_=Crew;}
         else if(action==SettingsApp::OpenNodeUpdate){if(enterShortcut(NodeUpdate))nodeUpdate_.open();}
         else if(action==SettingsApp::OpenBoardUpdate){if(boardUpdate_ && enterShortcut(BoardUpdate))boardUpdate_->open();}
-        else if(action==SettingsApp::OpenPairing){if(pairing_ && enterShortcut(Pairing))pairing_->open();}
+        else if(action==SettingsApp::OpenPairing){
+            if(!notices_.empty() && notices_.front().act==action)notices_.pop();
+            if(pairing_ && enterShortcut(Pairing))pairing_->open();
+        }
         else if(action==OpenFiles || action==OpenStatus || action==OpenGps || action==OpenChecks) {
             const Child destination=action==OpenFiles?Files:Status;
             const auto statusPage=action==OpenGps?StatusApp::Gps:action==OpenChecks?StatusApp::Diagnostics:StatusApp::Status;
@@ -659,6 +674,11 @@ public:
             if(action!=skateboard::exitAction && !backFromMatch){
                 const bool historyList=historyOnly_ && alerts_.listing();
                 const auto result=open()->perform(action);
+                if(child_==Pairing && pairing_->wants().setUp!=setUps_) {      // SET UP: the two switches a paired handheld needs beside the other boards.
+                    setUps_=pairing_->wants().setUp;
+                    settings_.setNodes(true);settings_.setSharePosition(true);
+                    rebuild();
+                }
                 if(child_==Crew)if(const int code=crew_.take();code!=CrewApp::none) {
                     settings_.crew(code);leave();current_=Home;
                     if(code>=0)notices_.post(crewName(static_cast<std::size_t>(code)),"THEME ADDED",skateboard::Role::Success);
@@ -758,7 +778,7 @@ public:
             else if(nowMs-barSince_>=(notices_.front().role==skateboard::Role::Danger?alertBarMs:noteBarMs)){notices_.pop();barShowing_=false;}
         }
         const uint32_t homeState=(nowMs/60000*256+scanHealth()+(starting()?16:0)+
-            (power_.nodesOn?uint32_t(power_.nodeScan)*32+(power_.nodesMissing?128:0):0))^(wifiState()==ScanState::None?0x80000000u:0)^(power_.wifiOwn?0x40000000u:0);
+            (power_.nodesOn?uint32_t(power_.nodeScan)*32+(power_.nodesMissing?128:0):0))^(wifiState()==ScanState::None?0x80000000u:0)^(power_.wifiOwn?0x40000000u:0)^(notPaired_?0x20000000u:0)^(nodesElsewhere()?0x10000000u:0);
         const bool homeMoved=homeState!=homeShown_ && !child_ && current_==Home;
         homeShown_=homeState;
         const bool noticesChanged=notices_.revision()!=seenNotices;
@@ -794,10 +814,12 @@ private:
     ScanState bleState() const {return StatusApp::scanState(power_.blePasses,power_.bleFailed,bleAt_,nowMs_);}
     // Radio nodes held: on a board whose Wi-Fi is theirs alone and that holds none (wifiNone), none, whoever else reports.
     unsigned radioNodes() const {return power_.wifiNone || power_.wifiOwn?0:power_.nodes;}
+    // Another board runs the nodes and this one works for it: none of its own is then as it should be, on every page as in the header.
+    bool nodesElsewhere() const {return power_.nodesOn && !power_.nodes && power_.managerNear;}
     uint8_t scanHealth() const {
         const auto wifi=wifiState();   // No Wi-Fi scan to have (ScanState::None) is no fault of Wi-Fi's: NODES on with none is the nodes' to say.
         return (wifi!=ScanState::Healthy && wifi!=ScanState::None?1:0) | (bleState()!=ScanState::Healthy?2:0) |
-               ((power_.nodesOn && (power_.nodesMissing || (!power_.wifiOwn && (!radioNodes() || power_.nodeScan!=NodeScanState::Healthy))))?4:0) |
+               ((power_.nodesOn && !nodesElsewhere() && (power_.nodesMissing || (!power_.wifiOwn && (!radioNodes() || power_.nodeScan!=NodeScanState::Healthy))))?4:0) |
                (!feeds_.watchlist?8:0);
     }
     // Acknowledged: its notice has been read too, and the list and the landing page are made again.
@@ -815,14 +837,14 @@ private:
     bool starting() const {
         const auto wifi=wifiState(),ble=bleState();
         return (wifi==ScanState::Starting || ble==ScanState::Starting || (power_.nodesOn && radioNodes() && power_.nodeScan==NodeScanState::Starting)) &&
-            feeds_.watchlist && !(power_.nodesOn && (power_.nodesMissing || power_.nodeScan==NodeScanState::Stalled)) &&
+            feeds_.watchlist && !(power_.nodesOn && !nodesElsewhere() && (power_.nodesMissing || power_.nodeScan==NodeScanState::Stalled)) &&
             wifi!=ScanState::Failed && ble!=ScanState::Failed && wifi!=ScanState::Stalled && ble!=ScanState::Stalled;
     }
     // The page inside this application's own frame.
     struct PageScreen final : skateboard::Screen {
         explicit PageScreen(const LookoutApp& app):app_(app){}
         void paint(skateboard::Painter& p,skateboard::Size s,const skateboard::Theme& t) const override {
-            if(app_.current_==Home && app_.homeScale_>t.textScale){skateboard::Theme large=t;large.textScale=static_cast<uint8_t>(app_.homeScale_);current().paint(p,s,large);}
+            if(app_.current_==Home && app_.homeScale_!=t.textScale){skateboard::Theme large=t;large.textScale=static_cast<uint8_t>(app_.homeScale_);current().paint(p,s,large);}
             else current().paint(p,s,t);
         }
         skateboard::HitList hits(skateboard::Size s) const override {return current().hits(s);}
@@ -938,7 +960,7 @@ private:
                 !power_.gps?-1:power_.fix>0?1:0,power_.satellites,power_.inView,
                 power_.nodesOn && power_.nodesMissing && power_.nodes>0,
                 power_.nodesOn,power_.nodes,power_.nodesMissing,power_.nodeScan,power_.gpsDated,power_.latitude,power_.longitude,
-                power_.wifiFailed,power_.bleFailed,wifiAt_,bleAt_,power_.wifiNone};
+                power_.wifiFailed,power_.bleFailed,wifiAt_,bleAt_,power_.wifiNone,nodesElsewhere()};
     }
     // The header symbols, from what the board reports. Radio nodes and the phone bridge show
     // only while switched on: amber while nothing is connected, green once something is (the
@@ -954,7 +976,8 @@ private:
         // The percentage sits under the battery, in the smallest text; nothing when there is no reading.
         static char percent[6],sats[4],nodeCount[4];
         std::snprintf(nodeCount,sizeof nodeCount,"%u",static_cast<unsigned>(now.nodes));
-        const skateboard::StatusItem nodes{none,nullptr,!now.nodesOn?R::Muted:!now.nodes && now.managerNear?R::Accent:!now.nodes || now.nodesMissing?R::Warning:now.nodeScan==NodeScanState::Healthy?R::Success:now.nodeScan==NodeScanState::Stalled?R::Warning:R::Muted,skateboard::Symbol::Nodes,100,now.nodesOn?nodeCount:"OFF",OpenNodes};
+        // One green over the whole header says all is well, so a handheld whose nodes another board runs wears it too.
+        const skateboard::StatusItem nodes{none,nullptr,!now.nodesOn?R::Muted:!now.nodes && now.managerNear?R::Success:!now.nodes || now.nodesMissing?R::Warning:now.nodeScan==NodeScanState::Healthy?R::Success:now.nodeScan==NodeScanState::Stalled?R::Warning:R::Muted,skateboard::Symbol::Nodes,100,now.nodesOn?nodeCount:"OFF",OpenNodes};
         if(known)std::snprintf(percent,sizeof percent,"%d%%",now.battery);else percent[0]=0;
         // The position ring: grey with no GPS heard, amber while it looks for a fix, green with one. Under it,
         // the satellites in the fix, or in view while there is none.
@@ -974,12 +997,28 @@ private:
         }
         if(settings_.uploadState(words,skateboard::Role::Warning) && child_==Settings)headerRedraw_=true;
     }
+    // On a screen larger than the handheld's Home is drawn in the largest text that fits it whole, and keeps that size whatever
+    // is up, so that the tiles do not grow and shrink as bars come and go. A notice's bar moves the page down only as
+    // far as there is room for, a pixel or two short of its own height at 800x480, where it lies on the band's edge; a second
+    // high alert has no row of its own there and is counted on the band's line. A handheld's size is its theme's.
+    void fitHome() {
+        homeScale_=settings_.theme().textScale;
+        if(size_.width>=largeScreen) {
+            const auto room=frame_.contentSize(skateboard::navBarContent(size_));
+            const auto whole=[&]{const auto l=overview_.layout(room,homeScale_);return l.tile[0].h>0 && l.tile[0].y+l.tile[0].h<=l.button[0].y;};
+            const int bar=overviewModel_.inset;overviewModel_.inset=0;
+            for(homeScale_=mostHomeScale;homeScale_>1 && !whole();)--homeScale_;
+            for(overviewModel_.inset=bar;overviewModel_.inset>0 && !whole();)--overviewModel_.inset;
+        }
+        overview_.textScale(homeScale_);
+    }
     void rebuild() {
         files_.timeZone(settings_.zone());
         if(child_!=Connections)connections_.answered();   // NODES OFF? left unanswered is a NO: it is not there to come back to.
         connections_.state(settings_.nodes(),settings_.bridge(),power_.nodes,power_.nodesMissing,power_.bridge,
                            settings_.nodes() && power_.nodesOn && power_.nodesMissing && power_.nodes>0 && !connectionAcceptPending_,power_.nodeScan,settings_.bridgeApp()==SettingsApp::BridgeApp::Biscuit,
-                           settings_.sharePosition(),settings_.listenOnly(),wifidwell::label(settings_.wifiDwell()),settings_.takeAll());
+                           settings_.sharePosition(),settings_.listenOnly(),wifidwell::label(settings_.wifiDwell()),settings_.takeAll(),notPaired_ && !manager_,nodesElsewhere());
+        if(pairing_)pairing_->switches(settings_.nodes(),settings_.sharePosition());
         uploadRow();
         // The open section draws the header's symbols as they were when it was last made: make it
         // again when it is opened and when they have changed.
@@ -1031,9 +1070,15 @@ private:
                 m.state=starting()?"STARTING":unknownNode?"UNKNOWN":health?"CHECK SCAN":seen?"ALL SEEN":"CLEAR";m.detail=health?healthDetail:seen?detail_.data():"NO RECENT MATCHES";m.role=starting() || unknownNode?R::Muted:health?R::Warning:seen?R::Text:R::Success;m.filled=false;m.glyph=starting() || unknownNode?G::None:health?G::Warn:G::Check;
                 m.action=(health&8)?0:(health&3)?skateboard::Action(OpenChecks):
                          (health&4)?skateboard::Action(OpenNodes):seen?skateboard::Action(BarAlerts):0;
+                if(notPaired_) {                                    // Before what the scan says: this is why no node comes, or no place.
+                    m.state=manager_?"HANDHELD NOT PAIRED":"NOT PAIRED";m.detail=manager_?"IT HAS NO KEY":"PAIRED BOARDS NEARBY";
+                    m.role=R::Warning;m.filled=false;m.glyph=G::Warn;m.action=SettingsApp::OpenPairing;
+                }
                 m.act=m.action?">":"";
             }
-            m.secondaryVisible=topCount_>1 && top_[1].evidence>=2;
+            const bool second=topCount_>1 && top_[1].evidence>=2;
+            m.secondaryVisible=second && size_.width<largeScreen;
+            if(second && !m.secondaryVisible) {const std::size_t used=std::strlen(detail_.data());std::snprintf(detail_.data()+used,detail_.size()-used,"  +%lu MORE HIGH",static_cast<unsigned long>(moreHighs_+1));}
             secondaryKey_=m.secondaryVisible?top_[1].key:0;
             if(m.secondaryVisible) {
                 const auto& other=top_[1];
@@ -1059,9 +1104,12 @@ private:
             // Nothing wrong and no Wi-Fi scan to have: the tile says which, in place of OK or a count of none.
             const bool noWifi=!health && wifiState()==ScanState::None;
             const bool ownWifi=!health && power_.wifiOwn;     // Its own scan, which has not the other band.
-            m.tiles={{{noWifi || ownWifi?"WIFI":scanLabel,noWifi?"NO NODES":ownWifi?"2.4 ONLY":health?scanIssue:power_.nodesOn?nodeText_.data():"OK",
+            m.tiles={{{noWifi || ownWifi?"WIFI":scanLabel,noWifi?"NO NODES":ownWifi?"2.4 ONLY":health?scanIssue:power_.nodesOn && !nodesElsewhere()?nodeText_.data():"OK",
                        noWifi || starting() || unknownNode?R::Muted:health?R::Warning:R::Success,noWifi || nodeTile?OpenNodes:(health&3)?OpenChecks:MenuBase+0},
                       {"DRIVE",drive_.live().label(),writing?R::Danger:driveBusy || drive_.live().card==0?R::Warning:R::Muted,BarDrive}}};
+            // NOT PAIRED on the first tile, the same on either board: an alert has the band then, and a row of its own pushed the
+            // foot of the page off the 4.3" board. How many nodes there are is in the header.
+            if(notPaired_)m.tiles[0]={"PAIRING","NOT PAIRED",R::Warning,SettingsApp::OpenPairing};
             // With the phone bridge switched on, whether a phone is there and being sent to: on a
             // ride that is asked at a glance, and no other page says it without a tap.
             // Three tiles fit the wide screen; upright there is room for two, so it is the line over them.
@@ -1089,7 +1137,8 @@ private:
             };
             const bool fault=health && !starting() && !unknownNode;
             std::snprintf(nowLine_.data(),nowLine_.size(),fault?"NOW  %s %s":"NOW",scanLabel,scanIssue);
-            m.moreCaption=nowLine_.data();m.moreRole=fault?R::Warning:R::Muted;m.moreCount=4;
+            if(notPaired_)std::snprintf(nowLine_.data(),nowLine_.size(),"NOW  %s",manager_?"HANDHELD NOT PAIRED":"NOT PAIRED");
+            m.moreCaption=nowLine_.data();m.moreRole=fault || notPaired_?R::Warning:R::Muted;m.moreCount=4;
             m.more={{near(0,"WI-FI",WifiBase,feeds_.networks),near(1,"BLE",BleBase,feeds_.devices),
                      near(2,"CLIENTS",WifiBase+6,feeds_.clients),near(3,"PROBES",WifiBase+1,feeds_.probes)}};
             // What is wanted without looking for it: a place marked, a drive begun or ended, the alerts read.
@@ -1100,18 +1149,6 @@ private:
                         {drive_.requested()?"STOP":"REC",HomeDrive,drive_.requested() || drive_.canStart()?V::Available:V::Disabled},
                         {"POI",HomePoi,drive_.canPoi()?V::Available:V::Disabled}}};
             m.rows=nullptr;m.rowCount=0;m.empty="";
-            // On a screen larger than the handheld's the page is drawn in the largest text that still fits it whole,
-            // so it fills the screen and not its top two thirds. The handheld's own sizes are as they were.
-            homeScale_=settings_.theme().textScale;
-            if(size_.width>=largeScreen) {
-                const auto room=frame_.contentSize(skateboard::navBarContent(size_));
-                const bool tiles=overview_.layout(room,homeScale_).tile[0].h>0;        // Larger only while nothing is given up for it.
-                for(;homeScale_<mostHomeScale;++homeScale_) {
-                    const auto next=overview_.layout(room,homeScale_+1);
-                    if(next.rows.h<=0 || (tiles && next.tile[0].h<=0))break;
-                }
-            }
-            overview_.textScale(homeScale_);
         }
         // The two tile pages.
         if(current_==Menu) {
@@ -1141,6 +1178,7 @@ private:
             notices_.front().act==OpenNoticeMatch;
         bannerModel_.visible=!notices_.empty() && !sameHomeEntry;
         overviewModel_.inset=bannerModel_.visible && onHome?skateboard::bannerBounds(size_).h:0;
+        fitHome();
         bannerOld_=false;
         if(bannerModel_.visible){const auto& n=notices_.front();bannerModel_.title=n.title;bannerModel_.message=n.message;bannerModel_.role=n.role;
             if(n.tag) {
@@ -1171,7 +1209,8 @@ private:
             }
         }
         bannerModel_.action=joinNoticeAtFront()?DismissNodeJoins:
-            !notices_.empty() && notices_.front().act==OpenNoticeMatch?OpenNoticeMatch:DismissAlert;
+            !notices_.empty() && notices_.front().act==OpenNoticeMatch?OpenNoticeMatch:
+            !notices_.empty() && notices_.front().act==SettingsApp::OpenPairing?skateboard::Action(SettingsApp::OpenPairing):DismissAlert;
         static constexpr const char* titles[]={"","LOOKOUT","NEARBY","MENU"};
         frameModel_.title=titles[current_];
         frameModel_.titleMark=current_==Home?&marks::name:nullptr;   // The landing page carries the drawn name,
@@ -1568,7 +1607,7 @@ private:
     char bannerAge_[24]{};bool bannerOld_=false;
     bool alertExpiryPending_=false;uint32_t alertExpiryAt_=0;
     uint32_t nowMs_=0,wifiAt_=0,bleAt_=0,wifiNoneAt_=0,homeShown_=0;
-    std::array<char,10> nodeText_{};std::array<char,24> nowLine_{};char nowText_[7][6]{};
+    std::array<char,10> nodeText_{};std::array<char,28> nowLine_{};char nowText_[7][6]{};
     uint32_t settingsListed_=0,mineListed_=0;bool vendorMoved_=false,autoStarted_=false,huntMoved_=false,filesMoved_=false,driveMoved_=false;
     ReconApp::Page nearbyList_=ReconApp::Networks;
     // Origins are unique: one per non-Status Child (including None), plus
@@ -1589,6 +1628,7 @@ private:
     skateboard::OverviewModel overviewModel_{};
     bool onBanner_=false,joinPress_=false,onBar_=false,valid_=false,lowBatteryTold_=false,alertsListed_=false;
     Power power_{};
+    bool manager_=false,notPaired_=false,setUpOffered_=false;uint32_t setUps_=0;
     bool noNodesTimed_=false,noNodesTold_=false;uint32_t noNodesSince_=0;uint8_t wifiChannel_=0;char noNodesText_[20]{};
     Watched networkWatch_{},deviceWatch_{},probeWatch_{};
     // So an air notice is posted once per episode, not once per frame (src/air_alerts.h).

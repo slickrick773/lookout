@@ -149,7 +149,7 @@ export class PairStep {
       const screens = known.filter(b => b.kind !== 'node');
       if (!screens.length) return end('noscreen', 'No board with a screen answered. Plug in the 4.3" board or a handheld as well, and add it.');
       for (const until = Date.now() + this.waitMs; !screens.some(b => b.giving);) {
-        this.say(screens.some(b => b.state === 'locked') ? `Now on the board that has the key: ${GIVE}, GIVE KEY.` : `No board has a key yet. On one with a screen: ${GIVE}, NEW KEY, then GIVE KEY.`);
+        this.say(screens.some(b => b.state === 'locked') ? `Now on the board that has the key: ${GIVE}, GIVE KEY.` : `None of these boards has a key. If another board of yours has one, press Stop and plug that one in too. If none has: on one with a screen, ${GIVE}, NEW KEY, then GIVE KEY.`);
         if (Date.now() > until) return end('nobody', 'Nobody pressed GIVE KEY. Nothing was changed.');
         this.check(); await pause(this.pauseMs);
         await Promise.all(screens.map(b => b.who(5000)));

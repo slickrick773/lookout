@@ -153,6 +153,31 @@ int main() {
         assert(page.mapped());
         page.maps(nullptr);page.tick(now);assert(!page.mapped());
     }
+    {   // A handheld that is on is not told as lost for a quiet spell: counted for thirty seconds, the one followed and the others alike.
+        Heard h;const uint8_t a[3]={1,1,1},b[3]={2,2,2};assert(!h.counted(5000));
+        h.take(a,at(0.5,0.5,1),1000);h.take(b,at(0.5,0.5,1),1000);assert(h.counted(1000)==2);
+        assert(h.counted(13000)==2 && !h.othersFresh(13000));h.take(a,at(0.5,0.5,9),13000);
+        assert(h.counted(1000+Heard::otherCountedMs-1)==2 && h.counted(1000+Heard::otherCountedMs)==1 && !h.counted(13000+Heard::otherCountedMs));
+    }
+    {   // The first heard has no fix and the second has: the one with a fix is followed, after five seconds.
+        Heard h;uint32_t now=1000;uint16_t n=1;const uint8_t blind[3]={1,1,1},sees[3]={2,2,2};
+        const auto none=[&](uint8_t marks=0){h.take(blind,at(0,0,n,marks),now);};
+        none();assert(!h.take(sees,at(0.5,0.5,1),now) && !std::memcmp(h.from(),blind,3));
+        for(int i=0;i<4;++i){now+=1000;++n;none();assert(!h.take(sees,at(0.5,0.5,n),now));}
+        now+=1000;++n;none();assert(h.take(sees,at(0.5,0.5,n),now) && !std::memcmp(h.from(),sees,3) && h.turned()==1 && (h.last().marks&link::HasFix) && h.route().pointCount==1);
+        assert(h.otherCount()==1 && !std::memcmp(h.other(0).from,blind,3));
+        // It stays there: with both at a fix, and through a short loss.
+        for(int i=0;i<20;++i){now+=1000;++n;none(link::HasFix);assert(h.take(sees,at(0.5,0.5,n,i%4?link::HasFix:0),now));}
+        assert(h.turned()==1);
+        // Not while the one followed is recording, though its fix is lost: its drive is not cut in two.
+        for(int i=0;i<20;++i){now+=1000;++n;assert(h.take(sees,at(0,0,n,link::Recording),now));none(link::HasFix);}
+        assert(h.turned()==1 && !std::memcmp(h.from(),sees,3));
+        // Nor from one chosen by a tap; nor to one that has no fix either.
+        assert(h.followOther(0) && !std::memcmp(h.from(),blind,3));
+        for(int i=0;i<20;++i){now+=1000;++n;none();assert(!h.take(sees,at(0.5,0.5,n),now));}
+        Heard both;now=1000;for(int i=0;i<20;++i){now+=1000;both.take(blind,at(0,0,uint16_t(i),0),now);assert(!both.take(sees,at(0,0,uint16_t(i),0),now));}
+        assert(!both.turned() && !std::memcmp(both.from(),blind,3));
+    }
     {   // Other handhelds: kept by what each last said, in the order of their addresses, and let go when silent.
         const uint8_t three[3]{0x02,0x03,0x04},four[3]{0x05,0x06,0x07},five[3]{0x08,0x09,0x0A};
         Heard h;uint32_t now=1000;

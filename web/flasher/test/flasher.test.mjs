@@ -408,6 +408,20 @@ test('the page asks which board, stops on a replaced pack, and drops a late answ
   assert.match(page, /addEventListener\('disconnect'/);
 });
 
+test('a board with a screen just written: the page asks whether others are paired, and never sends an owner of paired boards to NEW KEY', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const page = await readFile(new URL('../app.mjs', import.meta.url), 'utf8'), html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.deepEqual(F.KINDS.filter(F.hasScreen), ['handheld', 'manager43']);
+  for (const id of ['askpaired', 'askyes', 'askno', 'pairstep']) assert.equal(html.split(`id="${id}"`).length, 2, id);
+  // Asked only once the write was read back, shown only when nothing runs, and gone at the next Connect.
+  const write = page.slice(page.indexOf("$('write').onclick"), page.indexOf("$('restore').onclick"));
+  assert.ok(write.indexOf('writeThese(plan.parts)') < write.indexOf('pairAsk = F.hasScreen(plan.kind)') && write.includes('pairAsk = F.hasScreen(plan.kind)'));
+  assert.match(page, /\$\('askpaired'\)\.hidden = !pairAsk \|\| busy;/);
+  assert.match(page, /\$\('connect'\)\.onclick = async \(\) => \{\n  pairAsk = false;/);
+  assert.match(page.slice(page.indexOf("$('askyes').onclick")), /Do not press NEW KEY/);
+  assert.doesNotMatch(html, /NEW KEY the first time|\(optional\)/);
+});
+
 test('same suffix after swapping boards must stop the write', async () => {
   const {readFileSync} = await import('node:fs');
   const page = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');

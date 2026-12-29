@@ -914,7 +914,7 @@ static void manageLine() {
      std::printf("S31RESTARTED,nodes=%lu,last_up_s=%lu,last_why=%u\n",(unsigned long)began.count,(unsigned long)began.upSeconds,unsigned(began.why));
      std::printf("S31STANDING,now=%u,said=%lu,looking=%lu,told=%u\n",mine,(unsigned long)standingsSaid.load(),(unsigned long)lookingHeard.load(),told);}
 #ifdef S31_PAIRED
-    {char pair[decltype(paired::run)::lineRoom];paired::run.line(pair,sizeof pair);std::printf("S31PAIRED,%s\n",pair);}
+    {char pair[decltype(paired::run)::lineRoom];paired::run.line(pair,sizeof pair);std::printf("S31PAIRED,%s,not_paired=%d\n",pair,paired::desk.notPaired());}
 #endif
 #ifdef S31_PAGES
     if(comings) {   // Counts only: which ones is on the page.
@@ -1434,7 +1434,7 @@ static void step(uint32_t now,bool carded,unsigned nodesLive,bool recording,uint
         uint32_t worst=0;
         for(const auto& f:from){p.saved+=f.saved;p.dropped+=f.dropped;p.unbalanced+=f.unbalanced;if(f.dropped>worst){worst=f.dropped;p.worstSource=f.name;}}
     }
-    p.nodesOn=app->settings().nodes();p.nodes=static_cast<uint8_t>(nodesLive+(hand?1:0)+h.othersFresh(now));       // Every board reporting here, a handheld among them.
+    p.nodesOn=app->settings().nodes();p.nodes=static_cast<uint8_t>(nodesLive+h.counted(now));       // Every board reporting here, a handheld among them.
     p.bridge=bridgeState;
     // Whether the live nodes are finishing sweeps, by the counts in their Hellos, as the handheld judges it.
     portENTER_CRITICAL(&dealGuard);p.nodeScan=deal->scanState(now);portEXIT_CRITICAL(&dealGuard);

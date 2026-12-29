@@ -23,6 +23,7 @@ let cardRun = null;            // The step, while it runs.
 let cardPort = null;           // The port a handheld was last read, written or answered on: asked first, without the list.
 let cardDoneOn = null;         // Which port and pack the files below went to.
 let pairRun = null;            // Pairing, while it runs.
+let pairAsk = false;           // A board with a screen was just written: the page asks whether others are paired.
 let pairPorts = 0;             // Boards this browser has been allowed to use and still sees.
 const cardDone = new Set();    // Files a run that did not finish put on the card: the next press carries on after them.
 
@@ -63,6 +64,7 @@ function controls() {
   $('pairadd').disabled = !able || busy;
   $('pairgo').disabled = !able || busy || pairPorts < 2;
   $('pairstop').hidden = !pairRun;
+  $('askpaired').hidden = !pairAsk || busy;
 }
 
 // The pack ages while the page is open, and the folder may be assembled again under it.
@@ -131,7 +133,7 @@ async function readBoard() {
 }
 
 $('connect').onclick = async () => {
-  busy = true; board = null; $('confirm').value = ''; $('thiskind').checked = $('newlayout').checked = $('unchecked').checked = false; controls();
+  pairAsk = false; busy = true; board = null; $('confirm').value = ''; $('thiskind').checked = $('newlayout').checked = $('unchecked').checked = false; controls();
   $('log').textContent = ''; show('report', ''); show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first'; bar(0, 1);
   try {
     await letGo();
@@ -243,6 +245,7 @@ $('write').onclick = async () => {
     const started = await restart(loader);
     await letGo();
     cardPort = plan.kind === 'handheld' ? port : null;
+    pairAsk = F.hasScreen(plan.kind);      // The question is under what is said here, once the write is over.
     say(`Done: ${F.KIND_NAMES[plan.kind]} ${plan.commit.slice(0, 7)}${plan.nodeBuild ? ', node build ' + plan.nodeBuild : ''} written to ${board.tail}, every piece read back by MD5. ${started ? 'The board is starting.' : 'Press RST on the board once to start it.'}`
       + (cardInFolder && plan.kind === 'handheld' ? ' Then step 3 puts the card\'s files on.' : ''));
   } catch (problem) {
@@ -405,6 +408,17 @@ $('pairgo').onclick = async () => {
   } finally { pairRun = null; busy = false; await countPorts(); }
 };
 $('pairstop').onclick = () => pairRun?.stop();
+// Asked after a board with a screen is written: without the key the others have, it finds none of them, and nothing but this page says so first.
+$('askyes').onclick = async () => {
+  pairAsk = false;
+  await countPorts();
+  $('pairstatus').textContent = 'The board just written is on the list. Plug in one that already has the key, a handheld or the 4.3" board, and press Add a board for it. Once both screens are up, press Pair. Do not press NEW KEY.';
+  $('pairstep').scrollIntoView({ behavior: 'smooth' });
+};
+$('askno').onclick = () => {
+  pairAsk = false; controls();
+  say('Done. To check: on your other handheld or 4.3" board, SETTINGS, NODES + PHONE, PAIRING. If KEY shows six digits, pair this one too, in step 4. If it says NONE, step 4 can wait.');
+};
 if ('serial' in navigator) for (const change of ['connect', 'disconnect']) navigator.serial.addEventListener(change, () => { if (!busy) countPorts(); });
 $('kind').onchange = choose;
 setInterval(lookAgain, 30000);

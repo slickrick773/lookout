@@ -8,7 +8,7 @@ A handheld detector on the Waveshare ESP32-C5-Touch-LCD-3.5. It listens to Wi-Fi
 Bluetooth, checks what it picks up against a watch list, and tells you what is near: HIGH, MED or LOW. Scanning is
 passive by default.
 
-**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.6.0](../../releases/latest) · [Release notes](docs/releases/v0.6.0.md)
+**[Flash it](https://slickrick773.github.io/lookout/)** · [Get v0.6.1](../../releases/latest) · [Release notes](docs/releases/v0.6.1.md)
 
 ## What it looks for
 
@@ -111,7 +111,7 @@ A handheld's SD card takes a few files from the release: the vendor names (`vend
 [keys file](docs/UPLOADS.md). It restarts to look, and scans nothing meanwhile. Only an image signed with Lookout's key is taken. The new
 one starts on trial: if it does not run well for a minute, the old one comes back. The flasher is still the way to change the node images the handheld carries.
 
-Offline, the same page is in `lookout-0.6.0-installer.zip` from [the release](../../releases/latest): unzip it, run
+Offline, the same page is in `lookout-0.6.1-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
 
@@ -121,20 +121,21 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 | File | What |
 | --- | --- |
-| `lookout-0.6.0-installer.zip` | The flasher and its images, to run offline |
-| `lookout-0.6.0-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
-| `lookout-0.6.0-nodes.bin` | The node images as the handheld's own flash carries them |
+| `lookout-0.6.1-installer.zip` | The flasher and its images, to run offline |
+| `lookout-0.6.1-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
+| `lookout-0.6.1-nodes.bin` | The node images as the handheld's own flash carries them |
 | `lookout_board_1.bin` `lookout_board_1.upd` | The 4.3" board's own update and its signed description, for its card or for CHECK ONLINE |
 | `lookout_board_2.bin` `lookout_board_2.upd` | The handheld's, the same |
-| `lookout-0.6.0-papers.zip` | The disclaimer, the credits and the licences' texts |
-| `lookout-0.6.0-handheld-relink.zip` `lookout-0.6.0-node-xiao-relink.zip` `lookout-0.6.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
+| `lookout-0.6.1-papers.zip` | The disclaimer, the credits and the licences' texts |
+| `lookout-0.6.1-handheld-relink.zip` `lookout-0.6.1-node-xiao-relink.zip` `lookout-0.6.1-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
 ## How it was checked
 
 - Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
   matched here. What came since is in the release notes: [v0.2.0](docs/releases/v0.2.0.md), [v0.3.0](docs/releases/v0.3.0.md),
-  [v0.4.0](docs/releases/v0.4.0.md), [v0.5.0](docs/releases/v0.5.0.md), [v0.6.0](docs/releases/v0.6.0.md).
+  [v0.4.0](docs/releases/v0.4.0.md), [v0.5.0](docs/releases/v0.5.0.md), [v0.6.0](docs/releases/v0.6.0.md),
+  [v0.6.1](docs/releases/v0.6.1.md).
 - On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
   minutes, no card error.
 

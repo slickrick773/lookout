@@ -33,9 +33,9 @@ public:
         std::copy_n(columns,columnsMost,columns_);fleet_.columns=columns_;fleet_.columnCount=columnsMost-1;fleet_.controls=controls_.data();fleet_.empty=nodesText_;
     }
     void state(bool nodes,bool bridge,unsigned reporting,bool missing,uint8_t phone,bool accept,NodeScanState scan=NodeScanState::Unknown,bool biscuit=false,bool share=false,bool passive=false,
-               const char* plan="",bool takeAll=false) {      // `plan`: SCAN PLAN's word, a constant. `takeAll`: this board takes nodes from a board that is only on.
+               const char* plan="",bool takeAll=false,bool notPaired=false,bool elsewhere=false) {      // `plan`: SCAN PLAN's word, a constant. `takeAll`: this board takes nodes from a board that is only on. `notPaired`: paired boards are near, and this one has no key. `elsewhere`: another board runs the nodes.
         const uint32_t signature=uint32_t(nodes)|(uint32_t(bridge)<<1)|(uint32_t(missing)<<2)|(uint32_t(accept)<<3)|(uint32_t(phone)<<4)|(uint32_t(reporting)<<8)|(uint32_t(scan)<<16)|(uint32_t(biscuit)<<24)|
-                                 (uint32_t(share)<<25)|(uint32_t(passive)<<26)|(uint32_t(takeAll)<<27);
+                                 (uint32_t(share)<<25)|(uint32_t(passive)<<26)|(uint32_t(takeAll)<<27)|(uint32_t(notPaired)<<28)|(uint32_t(elsewhere)<<29);
         dirty_=dirty_ || plan!=plan_;plan_=plan;
         // The strip: every switch that has to do with nodes, where the nodes are.
         // TAKE ALL has its place on a page with the room for it (the 4.3" board), and anywhere it is on, so that a
@@ -55,11 +55,11 @@ public:
         fleet_.controlCount=n;
         dirty_=dirty_ || signature!=signature_;signature_=signature;
         using R=skateboard::Role;
-        const char* state=!nodes?"OFF":missing?"%u REPORTING / LOST":!reporting?"WAITING":
+        const char* state=!nodes?"OFF":notPaired && !reporting?"NOT PAIRED":elsewhere && !reporting?"WITH ANOTHER BOARD":missing?"%u REPORTING / LOST":!reporting?"WAITING":
             scan==NodeScanState::Healthy?"%u SCANNING":scan==NodeScanState::Starting?"%u LIVE / STARTING":
             scan==NodeScanState::Stalled?"%u LIVE / STALLED":"%u LIVE / UNKNOWN";
         std::snprintf(nodesText_,sizeof nodesText_,state,reporting);
-        model_.rows={{{"NODES",nodesText_,nodes,!nodes?R::Muted:missing || !reporting?R::Warning:scan==NodeScanState::Healthy?R::Success:scan==NodeScanState::Stalled?R::Warning:R::Muted,ToggleNodes,focusNodes_},
+        model_.rows={{{"NODES",nodesText_,nodes,!nodes?R::Muted:elsewhere && !reporting?R::Success:missing || !reporting?R::Warning:scan==NodeScanState::Healthy?R::Success:scan==NodeScanState::Stalled?R::Warning:R::Muted,ToggleNodes,focusNodes_},
                       {"PHONE BRIDGE",!bridge?"DISABLED":phone>=3?"SENDING NETWORKS":phone>=2?"CONNECTED":"WAITING",bridge,!bridge?R::Muted:phone>=2?R::Success:R::Warning,0,!focusNodes_}}};
         auto& phoneRow=model_.rows[1];
         phoneRow.options={{{"OFF",BridgeOff},{"WARDRIVE GO",BridgeWarDriveGo},{"BISCUIT",BridgeBiscuit}}};

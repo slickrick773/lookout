@@ -48,6 +48,7 @@ public:
         bool gpsDated=false;double latitude=0,longitude=0;
         bool wifiFailed=false,bleFailed=false;uint32_t wifiAt=0,bleAt=0;
         bool wifiNone=false;     // As LookoutApp::Power: no Wi-Fi scan of its own and no node held.
+        bool nodesElsewhere=false; // Another board runs the nodes, and this one works for it.
     };
     // The Wi-Fi scan, told as each pass ends: when that was on the clock tick() is given, and the
     // one channel the scan is set to stay on, or zero while it sweeps them all.
@@ -85,7 +86,7 @@ protected:
                 // What the Wi-Fi scan is set to do. With NODES on this board stays on the meeting
                 // channel and hears the others only through nodes.
                 card("WIFI SCAN",wifiChannel_?text("FIXED CH %u",static_cast<unsigned>(wifiChannel_)):"SWEEPING");
-                card("NODES",!board_.nodesOn?"OFF":!board_.nodes?"NONE LIVE":board_.nodesMissing?text("%u LIVE, LOST",board_.nodes):
+                card("NODES",!board_.nodesOn?"OFF":board_.nodesElsewhere?"OTHER BOARD":!board_.nodes?"NONE LIVE":board_.nodesMissing?text("%u LIVE, LOST",board_.nodes):
                      board_.nodeScan==NodeScanState::Healthy?text("%u SCANNING",board_.nodes):
                      board_.nodeScan==NodeScanState::Starting?text("%u STARTING",board_.nodes):
                      board_.nodeScan==NodeScanState::Stalled?text("%u STALLED",board_.nodes):text("%u LIVE",board_.nodes));

@@ -59,8 +59,9 @@ struct Host {
 // A computer's clock is believed between 2023 and 2096: one far off would use up the start numbers at once.
 constexpr uint32_t clockOf(uint32_t seconds) {return seconds>=1672531200u && seconds<4000000000u?seconds:0;}
 
-// What the board has seen of the others: nodes here now with the key and without, and frames of another key since the start.
-struct Seen {uint8_t paired=0,open=0;uint32_t otherKey=0;};
+// What the board has seen of the others: nodes here now with the key and without, frames of another key since the start, and
+// places a handheld with no key said, once a second, that a board with the key did not take.
+struct Seen {uint8_t paired=0,open=0;uint32_t otherKey=0,clearPlaces=0;};
 
 namespace detail {
 inline int hexOf(char c) {return c>='0' && c<='9'?c-'0':c>='a' && c<='f'?c-'a'+10:c>='A' && c<='F'?c-'A'+10:-1;}

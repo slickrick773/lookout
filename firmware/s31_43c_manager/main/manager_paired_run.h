@@ -21,6 +21,6 @@ static void step(lookout::LookoutApp& app,uint32_t now) {
     run.takeOpen(!run.board().pairedOnly());
     if(!page)return;
     desk.step(run.board(),*page,run.seen(),true,now);
-    app.pairingState(run.board().state());
+    app.pairingState(run.board().state(),desk.notPaired());
 }
 }

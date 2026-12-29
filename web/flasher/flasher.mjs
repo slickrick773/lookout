@@ -11,6 +11,7 @@ export const IMAGE_MAGIC = 0xE9;
 export const SAVE_SIZE = 0x10000;      // The first 64 KB: bootloader, table, saved settings, start-up choice.
 // What a pack is for, and the number a node image's own mark gives its board.
 export const KINDS = ['handheld', 'xiao', 'tdongle', 's31zero', 'manager43'];
+export const hasScreen = kind => kind === 'handheld' || kind === 'manager43';      // One that can give the key, and that is lost beside paired boards without it.
 export const KIND_NAMES = { handheld: 'Lookout handheld (Waveshare ESP32-C5-Touch-LCD-3.5)', xiao: 'Lookout node (Seeed XIAO ESP32-C5)',
   tdongle: 'Lookout node (LilyGO T-Dongle C5)', s31zero: 'Lookout skimmer node (Waveshare ESP32-S31-Zero)', manager43: 'Lookout 4.3" board (Waveshare ESP32-S31-Touch-LCD-4.3C)' };
 // The chip each is built round: a plan's word for it, and the loader's.

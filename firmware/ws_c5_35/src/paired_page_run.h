@@ -9,11 +9,12 @@ static void begin() {
     page=new(room) lookout::PairingApp(input,skateboard::navBarContent(board.screen()));
     if(page->valid())theScreen().pairing(page);else page=nullptr;
 }
+static bool notPaired() {return desk.notPaired();}
 static void step() {
     const uint32_t now=millis();
     run.step(now);
     if(!page)return;
     desk.step(run.board(),*page,run.seen(),false,now);
-    theScreen().pairingState(run.board().state());
+    theScreen().pairingState(run.board().state(),desk.notPaired());
 }
 }

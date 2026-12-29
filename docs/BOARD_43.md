@@ -47,10 +47,10 @@ It takes a few minutes. The page saves the board's first 64 KB to your downloads
 5. **Pair your boards**, so that only they can read and command each other: [how](PAIR_YOUR_BOARDS.md).
 
 **It talks by radio, and until it is paired anyone can read it.** The board says each alert out loud for the handhelds beside it, with the address
-and name of what it found; SEND ALERTS, on the PAIRING page, switches that off. Unpaired, it follows the first handheld with SHARE POSITION on that it hears, so near other people's Lookouts its REC could ask
+and name of what it found; SEND ALERTS, on the PAIRING page, switches that off. Unpaired, it follows a handheld with SHARE POSITION on that it hears, whosever it is, so near other people's Lookouts its REC could ask
 somebody else's handheld to record. [What it sends](../DISCLAIMER.md#what-it-sends).
 
-A handheld out of range or unheard for ten seconds drops off the count, and comes back by itself. With the board gone for
+A handheld unheard for thirty seconds drops off the count, and comes back by itself. With the board gone for
 half a minute, the handheld runs the nodes again.
 
 ## What is different from the handheld
@@ -142,7 +142,8 @@ FILES, DRIVES, tap the drive, SEND. The keys file is the handheld's, on this boa
 | --- | --- |
 | No 5 GHz networks, Home says 2.4 ONLY | No node has joined and no handheld is handing over its scan: the board is scanning for itself. Look at NODES, and at SHARE POSITION on the handheld. |
 | NO HANDHELD HEARD | SHARE POSITION is off on the handheld, or it is too far away. |
-| REC does not start | No handheld with a fix is heard. |
+| REC does not start | No handheld with a fix is heard. With more than one on, the board takes one that has a fix. |
+| HANDHELD NOT PAIRED | A handheld near it has no key, or not yours: [pair it](PAIR_YOUR_BOARDS.md#a-new-handheld-when-your-boards-are-already-paired). |
 | The handheld is not heard after pairing | Only one of the two has the key, or their six digits differ. Look at PAIRING on both. |
 | The count goes up and down by one | The handheld is at the edge of range. |
 | Lit screen, no picture | Unplug it and plug it in again. |
