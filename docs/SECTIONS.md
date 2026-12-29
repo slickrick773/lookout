@@ -41,5 +41,4 @@ the desk by `tests/detector_test.cpp` and `tests/strip_test.cpp`):
 
 - Desk: `tests/sections_test.cpp` drives both sections through the run loop in
   both orientations with no label cut off and every model well formed.
-- Board: unknown for the shell in `lookout_app.h`; it has been compiled for
-  the board and not yet flashed.
+- Board: the shell in `lookout_app.h` is what the handheld and the 4.3" board run, in every release.

@@ -3,7 +3,7 @@
 The big screen for the car or the desk: a Waveshare ESP32-S31-Touch-LCD-4.3C, 800 by 480. It runs the radio nodes, shows
 Lookout's pages with room to read them, and draws your drive on a map.
 
-![HOME, DRIVE on a map, NODES and RADAR](releases/v0.4.0/board-sheet.png)
+![HOME, DRIVE on a map, NODES and RADAR](releases/v0.6.1/board-sheet.png)
 
 Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 

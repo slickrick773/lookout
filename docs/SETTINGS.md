@@ -1,5 +1,8 @@
 # Settings
 
+This is about the kit's settings screen and its example. Lookout's own settings are in `src/settings_app.h`: they are saved, they sound
+(ALERT BEEP, KEY CLICK), and BOARD UPDATE is among them.
+
 ## Typed settings rows: `SettingsListScreen`
 
 A scrolling page of settings, each drawn with the control that suits it:
