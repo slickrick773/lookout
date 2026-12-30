@@ -1,8 +1,8 @@
 {
   "chip": "esp32c5",
   "kind": "xiao",
-  "commit": "6f79bc61c5988d18d88cdc06dae5ee7a91b7a1f8",
-  "assembledAt": 1798523017,
+  "commit": "423415ef24487a6cc229071f85f5286f501ab068",
+  "assembledAt": 1798651707,
   "flashBytes": 8388608,
   "parts": [
     {
@@ -29,16 +29,16 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 1493808,
-      "sha256": "7ab6fb6a13b51152a928ec5a64dde1b04f2e10aecdf6376ebde6766d663764cb",
-      "md5": "9fce009462b404ee7a2b2e295bdbe6da"
+      "bytes": 1499536,
+      "sha256": "5a01e1341e5fb8a7a748ab33f0d1c83cda8a508f99be3305f9d3df54b59b3d9f",
+      "md5": "917665d08505ade1196715698b86a741"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 20480
   },
-  "build": "0.6.1-6F79BC6",
-  "nodeBuild": 29,
+  "build": "0.7.0-423415E",
+  "nodeBuild": 30,
   "nodeBoard": 1
 }

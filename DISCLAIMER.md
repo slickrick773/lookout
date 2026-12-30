@@ -34,7 +34,7 @@ only your own boards can read that. SEND ALERTS in SETTINGS, NODES + PHONE, PAIR
 
 **A powered node** calls for a handheld or a 4.3" board.
 It asks for scan responses only on that board's instruction. It returns to passive scanning after
-15 unanswered visits. On build 16 that took about 45 seconds once with the link switched off.
+15 unanswered visits.
 Powering off the handheld was desk-checked only. If its saved settings cannot be read at power-on it starts as from
 the factory and writes nothing over them until they read again; most settings you touch meanwhile are kept as you set them. It has no jamming, no password guessing and no fake networks.
 
