@@ -1,14 +1,14 @@
 {
  "lookout_card_pack": 1,
- "name": "lookout-0.7.0-card",
- "version": "0.7.0",
- "source": "423415e",
+ "name": "lookout-0.8.0-card",
+ "version": "0.8.0",
+ "source": "3a837ba",
  "made": "2026-12-30",
  "files": [
   {
    "name": "lookout_node_1.bin",
    "bytes": 1499536,
-   "sha256": "5a01e1341e5fb8a7a748ab33f0d1c83cda8a508f99be3305f9d3df54b59b3d9f",
+   "sha256": "6bb72d30633d6825430b5edbfa1b883d2251d3588ae5c6c0ceb241db4b928119",
    "what": "node image",
    "board": 1,
    "board_name": "XIAO ESP32-C5",
@@ -17,7 +17,7 @@
   {
    "name": "lookout_node_1.upd",
    "bytes": 263,
-   "sha256": "8660e5881abc2c0af93adf91c9fa4f98814bc9250d385b5ab2cf86a811aa871c",
+   "sha256": "9c5daef951db292fd2fe5543ffe8e5c45561d81dae9a15c8083e2187d916dfa4",
    "what": "node image description, signed",
    "board": 1,
    "board_name": "XIAO ESP32-C5",
@@ -26,7 +26,7 @@
   {
    "name": "lookout_node_2.bin",
    "bytes": 1525936,
-   "sha256": "a486388ada9f88e4527aa8d3e0c21ba924c77919b8db28871a8778b14a4e7c34",
+   "sha256": "ec6f456f529b22192895e030bdd2e24a70e5c1e760aa89e2bc6ef491a231d8d4",
    "what": "node image",
    "board": 2,
    "board_name": "T-Dongle C5",
@@ -35,7 +35,7 @@
   {
    "name": "lookout_node_2.upd",
    "bytes": 263,
-   "sha256": "963ed202c5aebc40d248a4ef3fb95718f1fb1bd487ee69340438b3dcb45f072b",
+   "sha256": "44769b7a0e1ebf7ccccd48b01094cb6e71b9c07402666724fa45ed3973e90723",
    "what": "node image description, signed",
    "board": 2,
    "board_name": "T-Dongle C5",
@@ -44,7 +44,7 @@
   {
    "name": "lookout_node_3.bin",
    "bytes": 2170704,
-   "sha256": "d783ebe83db6637936190d970682a5b1eaf4673061c3c22f497a776815a61070",
+   "sha256": "087f802704970f19b0b7b03a1e61c3e2b38571a5df359d9093e899de902210e9",
    "what": "node image",
    "board": 3,
    "board_name": "ESP32-S31-Zero",
@@ -53,7 +53,7 @@
   {
    "name": "lookout_node_3.upd",
    "bytes": 265,
-   "sha256": "97eb1a9f035a0e73951521ccaf67318af8778417c8cc48e3b6eadc6276b4db7b",
+   "sha256": "a7766879b98963324076d0eb1c655fe280e60b2610e189d11e0b49dc04ef0e28",
    "what": "node image description, signed",
    "board": 3,
    "board_name": "ESP32-S31-Zero",
@@ -78,9 +78,9 @@
   }
  ],
  "flash": {
-  "name": "lookout-0.7.0-nodes.bin",
+  "name": "lookout-0.8.0-nodes.bin",
   "bytes": 3033264,
-  "sha256": "fd56b5536d607d0b6188e4258c8e6e7ec0fcbc15455f30bb3420fb28973355e0",
+  "sha256": "c0d6e0d877b29ae178fa67261899f68f5f7d7feb7691aae8acbf2578df1227c1",
   "images": [
    {
     "board": 1,
