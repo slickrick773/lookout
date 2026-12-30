@@ -47,8 +47,7 @@ and those before them share one.
 - Beside a 4.3" board, a handheld counts what that board tells it on the same line. A stay that board finds is told on the handheld too; where the
   handheld does not hear the truck itself, its log has one more line for the stay.
 
-Nothing else is grouped: police gear and every other camera are told one by one. The rule is in `src/truck_group.h`, tested at the desk with
-made-up addresses; it has been on no ride.
+Nothing else is grouped: police gear and every other camera are told one by one. The rule is in `src/truck_group.h`.
 
 ## Bluetooth signs
 
