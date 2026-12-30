@@ -3,6 +3,12 @@
 #include "manager_record.h"
 #include "manager_solo.h"
 #include "own_radio.h"
+#include "skateboard/core/remote_id.h"
+#if __has_include("esp32-c5/wifi_remote_id.h")
+#include "esp32-c5/wifi_remote_id.h"
+#else
+#include "../kit/platform/esp32-c5/wifi_remote_id.h"
+#endif
 #include <cassert>
 #include <cstdio>
 #include <memory>
@@ -141,6 +147,29 @@ int main() {
         const uint8_t self[3]={};std::size_t networks=list.give(7,self,[](const uint8_t*,std::size_t){});
         assert(networks==SoloList::most && list.over()==5);
         list.heard(net(1,6));assert(list.count()==1 && list.over()==5);
+    }
+    // A drone this board's own radio hears is on its list, marked, whether it scans or not: from its beacon, whole, and
+    // from a broadcast that is no network at all, by its address.
+    {
+        const uint8_t sender[6]={0x02,0,0x5E,0,0,0x77},other[6]={0x02,0,0x5E,0,0,0x78};
+        const auto drone=[](const std::vector<uint8_t>& f){return skateboard::platform::esp32c5::remoteid::advertised(f.data(),f.size());};
+        std::vector<uint8_t> plain(36,0);plain[0]=0x80;for(int i=0;i<6;++i){plain[4+i]=0xFF;plain[10+i]=plain[16+i]=sender[i];}
+        const char* name="MADE UP UAS";plain.push_back(0);plain.push_back(11);plain.insert(plain.end(),name,name+11);
+        std::vector<uint8_t> says=plain;for(const uint8_t b:{221,5,0xFA,0x0B,0xBC,0x0D,1})says.push_back(static_cast<uint8_t>(b));
+        std::vector<uint8_t> aware(24,0);aware[0]=0xD0;for(int i=0;i<6;++i)aware[10+i]=other[i];
+        for(const uint8_t b:{0x04,0x09,0x50,0x6F,0x9A,0x13,0x03,9,0,0x88,0x69,0x19,0x9D,0x92,0x09,1,0,0x10})aware.push_back(static_cast<uint8_t>(b));
+        assert(!drone(plain) && drone(says) && drone(aware));
+        core::BeaconNetwork one;
+        assert(!ownRow(plain.data(),plain.size(),1,-60,false,false,one) && ownRow(plain.data(),plain.size(),1,-60,true,false,one) && !one.flags);
+        assert(!ownRow(aware.data(),aware.size(),1,-60,true,false,one));          // Not a network, and not said to be a drone.
+        auto rows=std::make_unique<core::BeaconNetwork[]>(SoloList::most);auto places=std::make_unique<uint16_t[]>(SoloList::slots);
+        SoloList list;list.attach(rows.get(),places.get());
+        assert(ownRow(says.data(),says.size(),1,-60,false,true,one) && !std::memcmp(one.bssid,sender,6) && !std::strcmp(one.name,name) && one.channel==1);list.heard(one);
+        assert(ownRow(aware.data(),aware.size(),6,-71,false,true,one) && !std::memcmp(one.bssid,other,6) && !one.name[0] && one.channel==6 && one.signal==-71);list.heard(one);
+        // As the frames a node would hand over, the mark still on them.
+        static unsigned marked;marked=0;
+        const uint8_t self[3]={0xAB,0,1};unsigned frames=0;link::Network got;
+        assert(list.give(0,self,[&](const uint8_t* f,std::size_t n){++frames;link::ReportReader r;assert(r.begin(f,n));while(r.next(got))marked+=(got.flags&core::networkRemoteId)!=0;})==2 && frames==1 && marked==2);
     }
     std::puts("manager solo: when it scans, its round, the home share, refusals and its networks' way to the lists and the card hold");
 }

@@ -18,6 +18,11 @@
 // network sends many at that one network in a short span. We count each network's own frames over a short
 // sliding window, so a burst at one network stands out while ordinary frames spread across many networks, or
 // a slow trickle at one, do not. Networks are counted apart, so two attacked at once are each told.
+//
+// A radio node goes from channel to channel and hears a tenth of a second of each at a time. It judges a run by the
+// time it listened there (Passing, below) and tells its board, which lists it as its own (Findings::handed): by the
+// network's address, so that one flood is one alert however many nodes and boards heard it. A Pwnagotchi's beacon it
+// hears is told the same way (Beacons, below; Findings::handedBeacon).
 #include "serial_module.h"
 #include "skimmer.h"
 #include <atomic>
@@ -95,11 +100,116 @@ inline bool openElsewhere(const Net* nets,std::size_t count,const char* name,uin
         if(nets[j].open && nets[j].name && !std::strcmp(nets[j].name,name) && packed(nets[j].address)!=address)return true;
     return false;
 }
+// A run of frames that throw clients off, as a node on its round can tell it. The rule is the board's own, thirty of one
+// network's in five seconds, with the seconds counted only while the radio was on that channel; and the thirty
+// within half a minute by the clock, so that a few now and a few much later are no run. How much of a real flood that
+// catches is not measured: a tool that sends hundreds in a burst fills it in a stay or two, and one that sends
+// twenty-five a second will often be missed. What one node heard is never added to what another did: twelve that heard
+// the same three frames heard three.
+//
+// frame() is the radio's task's, stay(), left() and the rest the loop's; the caller guards them all together. No clock of its own.
+class Passing {
+public:
+    static constexpr unsigned least=30;
+    static constexpr uint32_t listenedMs=5000,withinMs=30000;
+    static constexpr uint32_t goneMs=60000;                  // No run this long, and it is over. The odd frame after one is not it going on.
+    static constexpr std::size_t slots=6;                    // Networks counted at once, each on each channel it is heard on.
+    struct Run {uint8_t address[6];int8_t signal;uint8_t channel;uint16_t number;uint32_t heardAtMs;};
+    // The number the first run gets. Any: a node switched on again must not seem to repeat itself.
+    void first(uint16_t number) {number_=number;}
+    // The radio is on a channel from now; and has left it.
+    void stay(uint8_t channel,uint32_t ms) {stay_=placed(channel)<channels?channel:0;from_=ms;}
+    void left(uint32_t ms) {if(stay_)listened_[placed(stay_)]+=since(ms,from_);stay_=0;}
+    // A frame heard, of any kind. Between stays nothing is counted.
+    void frame(const uint8_t* f,std::size_t length,int8_t signal,uint32_t ms) {
+        if(!stay_ || !throwsOff(f,length))return;
+        ++frames_;
+        if(again(f))return;
+        uint64_t net=0;for(int i=0;i<6;++i)net=net<<8|f[16+i];
+        const uint32_t clock=listened_[placed(stay_)]+since(ms,from_);
+        Slot& s=slotFor(net,stay_,ms);
+        const std::size_t at=s.count%least;s.wall[at]=ms;s.clock[at]=clock;++s.count;
+        if(!s.fresh || signal>s.signal)s.signal=signal;
+        s.last=ms;
+        const std::size_t oldest=s.count%least;
+        if(s.count<least || clock-s.clock[oldest]>listenedMs || ms-s.wall[oldest]>withinMs)return;
+        if(!running(s,ms)) {
+            s.number=0;
+            for(const Slot& o:slot_)if(&o!=&s && running(o,ms) && o.net==net)s.number=o.number;   // Heard beside its own channel as well: one run.
+            if(!s.number){if(!++number_)++number_;s.number=number_;++runs_;}
+        }
+        s.ran=ms;s.fresh=true;
+    }
+    // The runs heard since they were last given here, one for each network: where it is loudest. notSaid(): the frame that
+    // carried them did not arrive, and they are given again.
+    std::size_t take(Run* out,std::size_t room,uint32_t ms) {
+        std::size_t n=0;
+        for(Slot& s:slot_) {
+            s.given=false;
+            if(s.count && ms-s.last>=goneMs)s=Slot{};
+            if(!running(s,ms))s.fresh=false;                 // One never told, with no board there, is not told when it is long over.
+            if(!s.fresh)continue;
+            std::size_t at=0;uint8_t address[6];for(int i=0;i<6;++i)address[i]=static_cast<uint8_t>(s.net>>(8*(5-i)));
+            while(at<n && std::memcmp(out[at].address,address,6))++at;
+            if(at==room)continue;
+            s.given=true;s.fresh=false;
+            if(at==n)++n;else if(out[at].signal>=s.signal)continue;
+            std::memcpy(out[at].address,address,6);out[at].signal=s.signal;out[at].channel=s.channel;out[at].number=s.number;out[at].heardAtMs=s.ran;
+        }
+        return n;
+    }
+    void notSaid() {for(Slot& s:slot_)if(s.given)s.fresh=true;}
+    uint32_t frames() const {return frames_;}                // Frames that throw off, retries among them.
+    uint32_t runs() const {return runs_;}
+private:
+    struct Slot {uint64_t net=0;uint32_t count=0,last=0,ran=0;uint32_t wall[least]={},clock[least]={};uint16_t number=0;uint8_t channel=0;int8_t signal=-127;bool fresh=false,given=false;};
+    static bool running(const Slot& s,uint32_t ms) {return s.number && ms-s.ran<goneMs;}
+    // A channel's place: 1 to 14, then 32 to 177 by fours.
+    static constexpr std::size_t channels=14+37;
+    static constexpr std::size_t placed(uint8_t channel) {return channel>=1 && channel<=14?channel-1u:channel>=32 && channel<=177?14u+(channel-32u)/4u:channels;}
+    // Its own; else one empty or long quiet; else, of those that are no run, the one with the fewest frames: the odd
+    // frame of many a network goes by without holding a place against a flood.
+    Slot& slotFor(uint64_t net,uint8_t channel,uint32_t ms) {
+        Slot* pick=nullptr;
+        for(Slot& s:slot_)if(s.count && s.net==net && s.channel==channel){pick=&s;break;}
+        if(pick && ms-pick->last<goneMs)return *pick;
+        if(!pick)for(Slot& s:slot_)if(!s.count || ms-s.last>=goneMs){pick=&s;break;}
+        if(!pick)for(Slot& s:slot_)if(!running(s,ms) && (!pick || s.count<pick->count || (s.count==pick->count && ms-s.last>ms-pick->last)))pick=&s;
+        if(!pick)for(Slot& s:slot_)if(!pick || ms-s.last>ms-pick->last)pick=&s;
+        *pick=Slot{};pick->net=net;pick->channel=channel;
+        return *pick;
+    }
+    Slot slot_[slots];uint32_t listened_[channels]={};uint32_t from_=0,frames_=0,runs_=0;uint16_t number_=0;uint8_t stay_=0;
+};
+// A Pwnagotchi's beacons as a node on its round hears them: one is enough, as for the board itself. Given at each visit
+// that follows one, loudest first heard since; not once a minute has gone by with nobody to tell. Guarded as Passing is.
+class Beacons {
+public:
+    static constexpr uint32_t goneMs=60000;
+    void first(uint16_t number) {number_=number;}
+    void frame(int8_t signal,uint8_t channel,uint32_t ms) {
+        if(!heard_ || ms-last_>=goneMs){if(!++number_)++number_;}         // After that long quiet, another time.
+        ++heard_;last_=ms;
+        if(!fresh_ || signal>signal_){signal_=signal;channel_=channel;}
+        fresh_=true;
+    }
+    bool take(Passing::Run& out,uint32_t ms) {
+        given_=false;
+        if(fresh_ && ms-last_>=goneMs)fresh_=false;
+        if(!fresh_)return false;
+        std::memcpy(out.address,pwnagotchiSender,6);out.signal=signal_;out.channel=channel_;out.number=number_;out.heardAtMs=last_;
+        fresh_=false;given_=true;return true;
+    }
+    void notSaid() {if(given_)fresh_=true;}
+    uint32_t heard() const {return heard_;}
+private:
+    uint32_t heard_=0,last_=0;uint16_t number_=0;int8_t signal_=-127;uint8_t channel_=0;bool fresh_=false,given_=false;
+};
 // What the three rules found. frame() is called for every management frame on the driver's task; it reads the
 // frame and keeps a little per-network state, all without a lock. networks() is called on the scan's task at
 // the end of a pass. events() is called on the handheld's task while it builds its alert list; it reads what
-// the other two stored and says which events are live now. Every field a reader touches is atomic; frame() is
-// the one writer of the flood slots, so their window rings need no lock. A reader may see one field a step
+// the other two stored and says which events are live now. Every field a reader touches is atomic; frame() and
+// handed(), called on that same task, are the writers of the flood slots, so their window rings need no lock. A reader may see one field a step
 // ahead of another, which only changes a signal or address shown, never whether an alert stands.
 class Findings {
 public:
@@ -112,6 +222,10 @@ public:
     static constexpr std::size_t nameCap=33;
     static constexpr std::size_t logCapacity=16;             // Episodes that can wait for the card at once.
     static constexpr uint32_t windowMs=5000,quietMs=10000;
+    // One a node handed over stays live this long after the node last heard it running: a node is back on a channel every few
+    // seconds at best, and with one node on every channel a good deal less often. This board's own frames do not lengthen
+    // that: one odd frame a minute would keep it up for good, and the next flood of that network would go untold.
+    static constexpr uint32_t handedQuietMs=60000;
     // How long a Pwnagotchi or twin stays listed after it was last seen, with nothing new.
     static constexpr uint32_t listMs=60000;
     // A twin is held this long before it is told, and dropped untold if another open network turns up with its
@@ -128,24 +242,19 @@ public:
 
     void frame(const uint8_t* f,std::size_t length,int8_t signal,uint8_t channel,uint32_t ms) {
         if(pwnagotchi(f,length)) {
-            const uint32_t last=pwnAtMs_.load(std::memory_order_relaxed);
-            if(pwn_.load(std::memory_order_relaxed)==0 || since(ms,last)>=listMs) { // A beacon after a long quiet is a fresh sighting.
-                const uint32_t r=pwnRaised_.fetch_add(1,std::memory_order_relaxed)+1;
-                logEpisode(0xA1000001u,r,pwnagotchiSender,signal,channel,pwnagotchiLevel,pwnagotchiWord,ms);
-            }
-            pwnSignal_.store(signal,std::memory_order_relaxed);pwnChannel_.store(channel,std::memory_order_relaxed);
-            pwnAtMs_.store(ms,std::memory_order_relaxed);pwn_.fetch_add(1,std::memory_order_relaxed);
+            pwn_.fetch_add(1,std::memory_order_relaxed);
+            beaconAt(signal,channel,ms,ms);
         } else if(throwsOff(f,length)) {
             kicks_.fetch_add(1,std::memory_order_relaxed);
             if(again(f))return;                         // The same frame sent once more is not one more: counted above, and in no run.
             Slot* s=slotFor(packed(f+16),ms);
             if(!s)return;                               // Every slot is busy with another network: this one is counted, not separately told.
             // The slot's own network, back after the quiet: a fresh window and a fresh episode, not the old one.
-            if(s->count && since(ms,s->lastKick.load(std::memory_order_relaxed))>=quietMs){s->count=0;s->episode.store(0,std::memory_order_release);}
+            if(s->count && !s->live(ms))end(*s);
             s->times[s->count%least]=ms;++s->count;
             // The oldest of the last `least` frames, once there are that many, is the one about to be overwritten.
             const bool full=s->count>=least && since(ms,s->times[s->count%least])<=windowMs;
-            const bool live=s->episode.load(std::memory_order_acquire)!=0 && since(ms,s->lastKick.load(std::memory_order_relaxed))<quietMs;
+            const bool live=s->episode.load(std::memory_order_acquire)!=0;
             s->signal.store(signal,std::memory_order_relaxed);s->channel.store(channel,std::memory_order_relaxed);
             s->lastKick.store(ms,std::memory_order_relaxed);   // Every frame keeps the slot this network's and extends a running flood.
             // episode is the gate events() reads first; writing it last (release), after the address and time,
@@ -158,6 +267,32 @@ public:
                 logEpisode(0xA1000003u+static_cast<uint32_t>(s-slots_),ep,f+16,signal,channel,floodLevel,floodWord,ms);
             }
         }
+    }
+    // A Pwnagotchi's beacon a node on its round heard (Beacons), `heardAt` by this board's clock: on frame()'s task, and the one event with
+    // what this board and other nodes hear of it.
+    void handedBeacon(int8_t signal,uint8_t channel,uint32_t heardAt,uint32_t ms) {
+        pwnHanded_.fetch_add(1,std::memory_order_relaxed);
+        beaconAt(signal,channel,heardAt,ms);
+    }
+    // A run a node on its round told of (Passing), heard `heardAt` by this board's clock: on the task frame() is called on.
+    // It is the same event this board's own radio, or another node, may have found: one for a network.
+    void handed(const uint8_t address[6],int8_t signal,uint8_t channel,uint32_t heardAt,uint32_t ms) {
+        handed_.fetch_add(1,std::memory_order_relaxed);
+        Slot* s=slotFor(packed(address),ms,true);
+        if(!s)return;
+        // By when the node heard it, not when it could say so: what it heard while this board did is the same flood,
+        // though this board's own ten seconds are over.
+        if(s->count && !s->live(ms) && since(heardAt,s->newest())>=handedQuietMs)end(*s);
+        if(!s->count){s->times[0]=heardAt;s->count=1;s->lastKick.store(heardAt,std::memory_order_relaxed);}   // Its place is taken, as by a frame.
+        if(!s->byNode.load(std::memory_order_relaxed) || int32_t(heardAt-s->handedAt.load(std::memory_order_relaxed))>0)s->handedAt.store(heardAt,std::memory_order_relaxed);
+        s->byNode.store(true,std::memory_order_relaxed);
+        s->signal.store(signal,std::memory_order_relaxed);s->channel.store(channel,std::memory_order_relaxed);
+        if(s->episode.load(std::memory_order_acquire))return;
+        // Or its place was cleared since, by an odd frame or by another network: told already, and going on.
+        for(const Past& p:past_)if(p.episode && p.net==packed(address) && since(heardAt,p.at)<handedQuietMs){s->episode.store(p.episode,std::memory_order_release);return;}
+        const uint32_t ep=floodSeq_.fetch_add(1,std::memory_order_relaxed)+1;
+        s->episode.store(ep,std::memory_order_release);
+        logEpisode(0xA1000003u+static_cast<uint32_t>(s-slots_),ep,address,signal,channel,floodLevel,floodWord,ms);
     }
     // A Bluetooth Classic device that answered a node's inquiry: one that looks like a skimmer's radio (skimmer.h),
     // or else one that wears a serial module's factory name (serial_module.h), is an event for as long as it is heard
@@ -174,6 +309,16 @@ public:
         }
     }
 private:
+    void beaconAt(int8_t signal,uint8_t channel,uint32_t heardAt,uint32_t ms) {
+        const uint32_t last=pwnAtMs_.load(std::memory_order_relaxed),raised=pwnRaised_.load(std::memory_order_relaxed);
+        if(raised && heardAt!=last && last-heardAt<=300000)return;                   // Older than what is known of it already.
+        const bool fresh=!raised || since(heardAt,last)>=listMs;                     // A beacon after a long quiet is a fresh sighting.
+        pwnSignal_.store(signal,std::memory_order_relaxed);pwnChannel_.store(channel,std::memory_order_relaxed);
+        pwnAtMs_.store(heardAt,std::memory_order_relaxed);
+        if(!fresh)return;
+        pwnRaised_.store(raised+1,std::memory_order_release);
+        logEpisode(0xA1000001u,raised+1,pwnagotchiSender,signal,channel,pwnagotchiLevel,pwnagotchiWord,ms);
+    }
     struct Module {std::atomic<uint64_t> address{0};std::atomic<uint32_t> raised{0},atMs{0};std::atomic<int8_t> signal{-127};};   // raised: 0 for a place never used.
     void classicEvent(Module* places,std::size_t most,std::atomic<uint32_t>& seen,std::atomic<uint32_t>& told,std::atomic<uint32_t>& noRoom,
                       uint32_t keys,uint8_t level,const char* word,const skateboard::core::ClassicHeard& d,uint64_t address,uint32_t ms) {
@@ -264,8 +409,8 @@ public:
         for(std::size_t i=0;i<floodSlots && n<cap;++i) {
             const Slot& s=slots_[i];
             const uint32_t ep=s.episode.load(std::memory_order_acquire);   // The gate: a non-zero value means the address below is this flood's.
-            const uint32_t last=s.lastKick.load(std::memory_order_relaxed);
-            if(!ep || since(ms,last)>=quietMs)continue;
+            const uint32_t last=s.newest();
+            if(!ep || !s.live(ms))continue;
             const uint64_t net=s.net.load(std::memory_order_acquire);
             const int8_t sig=s.signal.load(std::memory_order_relaxed);const uint8_t ch=s.channel.load(std::memory_order_relaxed);
             // If the slot was made over to another network between reading the episode and its fields, episode
@@ -276,12 +421,12 @@ public:
             out[n++]={floodWord,"DEAUTH RUN",floodLevel,{addr[0],addr[1],addr[2],addr[3],addr[4],addr[5]},
                       sig,ch,0xA1000003u+static_cast<uint32_t>(i),ep,last};
         }
-        const uint32_t pwnAt=pwnAtMs_.load(std::memory_order_relaxed);
-        if(pwn_.load(std::memory_order_relaxed) && since(ms,pwnAt)<listMs && n<cap)
+        const uint32_t pwnRaised=pwnRaised_.load(std::memory_order_acquire),pwnAt=pwnAtMs_.load(std::memory_order_relaxed);
+        if(pwnRaised && since(ms,pwnAt)<listMs && n<cap)
             out[n++]={pwnagotchiWord,"ITS BEACON",pwnagotchiLevel,
                       {pwnagotchiSender[0],pwnagotchiSender[1],pwnagotchiSender[2],pwnagotchiSender[3],pwnagotchiSender[4],pwnagotchiSender[5]},
                       pwnSignal_.load(std::memory_order_relaxed),pwnChannel_.load(std::memory_order_relaxed),
-                      0xA1000001u,pwnRaised_.load(std::memory_order_relaxed),pwnAt};
+                      0xA1000001u,pwnRaised,pwnAt};
         const uint32_t twinAt=twinAtMs_.load(std::memory_order_relaxed);
         if(twinSeen_.load(std::memory_order_relaxed) && since(ms,twinAt)<listMs && n<cap) {
             uint8_t addr[6];unpack(twinAddr_.load(std::memory_order_relaxed),addr);
@@ -306,12 +451,14 @@ public:
     }
     // Bumps whenever anything new is seen, so the list is rebuilt when an air event arrives between passes.
     uint32_t generation() const {
-        return pwn_.load(std::memory_order_relaxed)+kicks_.load(std::memory_order_relaxed)
+        return pwn_.load(std::memory_order_relaxed)+kicks_.load(std::memory_order_relaxed)+handed_.load(std::memory_order_relaxed)+pwnHanded_.load(std::memory_order_relaxed)
               +twinSeen_.load(std::memory_order_relaxed)+skimmersSeen_.load(std::memory_order_relaxed)+modulesSeen_.load(std::memory_order_relaxed);
     }
     uint32_t thrownOff() const {return kicks_.load(std::memory_order_relaxed);}
     // For the serial line only: beacons seen, flood runs begun, twin sightings.
+    uint32_t pwnHanded() const {return pwnHanded_.load(std::memory_order_relaxed);}   // Tellings of nodes.
     uint32_t pwnBeacons() const {return pwn_.load(std::memory_order_relaxed);}
+    uint32_t floodsHanded() const {return handed_.load(std::memory_order_relaxed);}   // Tellings of nodes, every one counted.
     uint32_t floods() const {return floodSeq_.load(std::memory_order_relaxed);}
     uint32_t twinsSeen() const {return twinSeen_.load(std::memory_order_relaxed);}
     // Twins held, and those of them dropped untold because their name turned out a common one.
@@ -401,35 +548,59 @@ private:
     struct Slot {
         std::atomic<uint64_t> net{0};
         std::atomic<uint32_t> lastKick{0},episode{0};       // episode 0 means this slot holds no flood.
+        std::atomic<uint32_t> handedAt{0};std::atomic<bool> byNode{false};   // When a node last heard it running, if one did.
         std::atomic<int8_t> signal{-127};
         std::atomic<uint8_t> channel{0};
         uint32_t times[least]={};std::uint32_t count=0;     // The slot's own recent frame times, frame()-only.
+        // Going on still: by this board's own frames, or by a node's word.
+        bool live(uint32_t ms) const {
+            return since(ms,lastKick.load(std::memory_order_relaxed))<quietMs ||
+                   (byNode.load(std::memory_order_relaxed) && since(ms,handedAt.load(std::memory_order_relaxed))<handedQuietMs);
+        }
+        uint32_t newest() const {
+            const uint32_t own=lastKick.load(std::memory_order_relaxed),node=handedAt.load(std::memory_order_relaxed);
+            return byNode.load(std::memory_order_relaxed) && int32_t(node-own)>0?node:own;
+        }
+        void over() {episode.store(0,std::memory_order_release);count=0;byNode.store(false,std::memory_order_relaxed);}
     };
+    // The floods last ended, on the task of frame() and handed() alone: a node's word of one can come after.
+    struct Past {uint64_t net=0;uint32_t at=0,episode=0;};
+    Past past_[floodSlots];std::size_t pastTurn_=0;
+    void end(Slot& s) {
+        if(const uint32_t ep=s.episode.load(std::memory_order_relaxed)) {
+            const uint64_t net=s.net.load(std::memory_order_relaxed);
+            Past* p=nullptr;for(Past& one:past_)if(one.episode && one.net==net)p=&one;
+            if(!p){p=&past_[pastTurn_];pastTurn_=(pastTurn_+1)%floodSlots;}
+            *p={net,s.newest(),ep};
+        }
+        s.over();
+    }
     // The slot already holding this network, or a free or quiet one made over to it (its window cleared). A
     // slot stays a network's own while that network keeps sending frames (its last within quietMs); when all
     // slots are busy with other networks, nothing is returned, so at most floodSlots networks are watched at
-    // once and none in a run is dropped to make room for another.
-    Slot* slotFor(uint64_t net,uint32_t ms) {
+    // once and none in a run is dropped to make room for another. For a `run` a node has judged already, a network with
+    // only the odd frame gives up its place.
+    Slot* slotFor(uint64_t net,uint32_t ms,bool run=false) {
         for(auto& s:slots_)if(s.count && s.net.load(std::memory_order_relaxed)==net)return &s;
         Slot* pick=nullptr;
         for(auto& s:slots_) {
-            const bool busy=s.count && since(ms,s.lastKick.load(std::memory_order_relaxed))<quietMs;
+            const bool busy=s.count && s.live(ms) && !(run && !s.episode.load(std::memory_order_relaxed));
             if(busy)continue;                                // Leave a network that is still sending its frames.
             if(!s.count){pick=&s;break;}                     // A slot never used wins outright.
-            if(!pick || int32_t(s.lastKick.load(std::memory_order_relaxed)-pick->lastKick.load(std::memory_order_relaxed))<0)pick=&s;
+            if(!pick || int32_t(s.newest()-pick->newest())<0)pick=&s;
         }
         if(!pick)return nullptr;
         // Clear the gate (episode) before the address changes, so a reader never pairs a stale episode with the
         // new network; set the address with release so the next activation's episode publishes it.
-        pick->episode.store(0,std::memory_order_release);
+        end(*pick);
         pick->net.store(net,std::memory_order_release);
-        pick->lastKick.store(0,std::memory_order_relaxed);pick->count=0;
+        pick->lastKick.store(0,std::memory_order_relaxed);pick->handedAt.store(0,std::memory_order_relaxed);
         return pick;
     }
     Slot slots_[floodSlots];
     Module skimmers_[skimmerSlots],modules_[moduleSlots];
     std::atomic<uint32_t> skimmersSeen_{0},skimmersTold_{0},skimmersNoRoom_{0},modulesSeen_{0},modulesTold_{0},modulesNoRoom_{0};
-    std::atomic<uint32_t> pwn_{0},pwnRaised_{0},kicks_{0},floodSeq_{0},twinSeen_{0},twinRaised_{0};
+    std::atomic<uint32_t> pwn_{0},pwnRaised_{0},kicks_{0},handed_{0},pwnHanded_{0},floodSeq_{0},twinSeen_{0},twinRaised_{0};
     std::atomic<uint64_t> twinAddr_{0};
     std::atomic<uint64_t> twinName_[4]{};std::atomic<uint32_t> twinNameTurn_{0};
     std::atomic<int8_t> pwnSignal_{-127},twinSignal_{-127};
@@ -501,6 +672,9 @@ inline std::size_t matchRow(char* out,std::size_t cap,const Findings::Event& e) 
 class AirEpisodes {
 public:
     bool fresh(uint32_t key,uint32_t raised) {
+        // The floods' places share one count, and a flood that a node goes on telling of can come back in another place.
+        const auto flood=[](uint32_t k){return k-0xA1000003u<Findings::floodSlots;};
+        if(flood(key))for(std::size_t i=0;i<count_;++i)if(flood(seen_[i].key) && seen_[i].raised==raised)return false;
         for(std::size_t i=0;i<count_;++i)if(seen_[i].key==key){if(seen_[i].raised==raised)return false;seen_[i].raised=raised;return true;}
         if(count_<Findings::maxEvents){seen_[count_++]={key,raised};return true;}
         return true;                                        // No room to remember: tell rather than swallow.

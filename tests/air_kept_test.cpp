@@ -183,12 +183,13 @@ int main() {
         page.live(two,2);page.openMatch(two[0]);page.live(nullptr,0);
         assert(!std::strcmp(page.cardModel().name,"DEAUTH FLOOD"));
     }
-    {   // 5. Beside a manager. A flood it tells at a network this board heard flooded is refused only while the air
-        // here still lists this board's own: ten seconds from its last frame, not the two minutes the row is kept.
+    {   // 5. Beside a manager. A flood it tells at a network this board heard flooded is refused for as long
+        // as a manager's nodes may go on telling of the one this board heard: a minute from its last frame here, not the ten seconds
+        // the air lists it, nor the two minutes the row is kept.
         for(const uint32_t gap:{5000u,15000u,60000u,110000u}) {
             Board b;b.flood(netA);b.wait(gap);const uint32_t before=b.app->alertsTold();
             const bool taken=b.app->managerTold(toldAir(told::DeauthFlood,netA,5),0,b.now);b.tick(b.now+100);
-            assert(taken==(gap>=Findings::quietMs) && b.app->alertsTold()==before+(taken?1:0));
+            assert(taken==(gap>=Findings::handedQuietMs) && b.app->alertsTold()==before+(taken?1:0));
             // One row for the one flood: this board's own while it is the later hearing, else the manager's.
             assert(b.app->alerts().count()==1 && (b.row(floodWord,netA)!=nullptr)==!taken);
             assert((b.app->alerts().findMatch(told::keySpace|5)!=nullptr)==taken);
@@ -280,6 +281,11 @@ int main() {
             Board b;b.flood(netA);b.relist();b.app->perform(K::HomeAck);b.relist();
             const auto* r=b.row(floodWord,netA);assert(r && r->seen && r->raised==1 && b.app->alerts().unseen()==0);
             b.wait(15000);const uint32_t before=b.app->alertsTold();
+            assert(!b.app->managerTold(toldAir(told::DeauthFlood,netA,number),0,b.now));   // Within the minute: the one told here.
+            // A node's word of a run is no manager's telling, whichever board it reaches (told::RunLevel).
+            lookout::airalert::Passing::Run run{};std::memcpy(run.address,netB,6);run.number=9;run.heardAtMs=b.now;
+            assert(!b.app->managerTold(told::fromRun(run,b.now),0,b.now) && !b.app->managerTold(told::fromRun(run,b.now,told::Pwnagotchi),0,b.now));
+            b.wait(50000);
             assert(b.app->managerTold(toldAir(told::DeauthFlood,netA,number),0,b.now));b.relist();
             // A new time: told once, and new again though this board's own row of it was acknowledged.
             r=b.app->alerts().findMatch(told::keySpace|number);

@@ -58,7 +58,7 @@ struct Said {int status=200;std::string body;};
 struct Exchange {std::string host,bytes;};
 struct Air final : snd::Wire {
     uint32_t clock=0;std::vector<uint32_t> waits;
-    bool canJoin=true,on=false,dropped=false,rec=false,canPack=false,packGrows=false;
+    bool canJoin=true,on=false,dropped=false,rec=false,canPack=false,packGrows=false,packStops=false;
     int joins=0,leaves=0,closes=0,packs=0,packFrees=0,locked=0;
     std::string joinedName,joinedPassword,fed,packedOut;uint32_t endRaw=0,endCrc=0;
     std::vector<Exchange> seen;std::size_t written=0;
@@ -67,7 +67,8 @@ struct Air final : snd::Wire {
     std::function<bool(std::size_t,std::size_t)> writing;       // After each write to the nth: false, and the connection breaks.
     bool cardIn=true;int inside=0,turns=0;uint32_t mounts=1;      // The card's gate, as the board's.
     bool cardEnter() override {assert(inside==0);if(!cardIn)return false;++inside;++turns;return true;}
-    void cardLeave() override {assert(inside==1);--inside;}
+    std::function<void()> leaving;                              // As each turn at the card ends.
+    void cardLeave() override {assert(inside==1);--inside;if(leaving)leaving();}
     uint32_t cardGeneration() override {return mounts;}
     void lock() override {assert(locked==0);++locked;}
     void unlock() override {assert(locked==1);--locked;}
@@ -75,6 +76,7 @@ struct Air final : snd::Wire {
     std::function<void(uint32_t)> waiting;
     void wait(uint32_t ms) override {waits.push_back(ms);clock+=ms;if(waiting)waiting(ms);}
     bool recording() override {return rec;}
+    std::function<void()> feeding;                              // At each piece of a body fed to the packing.
     uint32_t joinTakes=0,writeTakes=0,answerTakes=0,joinMost=0;std::vector<uint32_t> answerMost;   // What each costs on the made-up clock.
     bool join(const up::Keys& keys,const std::atomic<bool>& stop,uint32_t mostMs) override {
         ++joins;joinMost=mostMs;clock+=joinTakes;joinedName=keys.wifiName;joinedPassword=keys.wifiPassword;on=canJoin && !stop.load();return on;
@@ -107,17 +109,31 @@ struct Air final : snd::Wire {
         const std::string all=head+said.body;const std::size_t n=std::min(room,all.size());
         std::memcpy(out,all.data(),n);return n;
     }
-    void close() override {++closes;}
+    std::function<void()> closing;
+    void close() override {++closes;if(closing)closing();}
     // A made-up packing, which is not deflate: every other byte, or with `packGrows` more than it was given.
-    bool packBegin(uint32_t) override {if(!canPack)return false;++packs;fed.clear();return true;}
-    bool packFeed(const uint8_t* bytes,std::size_t count) override {fed.append(reinterpret_cast<const char*>(bytes),count);return true;}
-    bool packEnd(uint32_t rawBytes,uint32_t crc,const uint8_t*& data,uint32_t& bytes) override {
-        packedOut.clear();
-        if(packGrows)packedOut=fed+"more";else for(std::size_t i=0;i<fed.size();i+=2)packedOut+=fed[i];
-        endRaw=rawBytes;endCrc=crc;
-        data=reinterpret_cast<const uint8_t*>(packedOut.data());bytes=static_cast<uint32_t>(packedOut.size());return true;
+    // What it makes goes to the run's store, as the board's compressor puts it: some at a time, whenever it likes.
+    snd::PackedStore* store=nullptr;bool packRefuses=false,packWrong=false;
+    bool packBegin(uint32_t,snd::PackedStore& to) override {if(!canPack)return false;++packs;heldMost=std::max(heldMost,++held);fed.clear();packedOut.clear();store=&to;return true;}
+    int held=0,heldMost=0;                                      // Packings not let go yet: a board has room for one.
+    bool give(const std::string& some) {packedOut+=some;return store->keep(some.data(),some.size());}
+    bool packFeed(const uint8_t* bytes,std::size_t count) override {
+        std::string some;
+        for(std::size_t i=0;i<count;++i)if(packGrows || !((fed.size()+i)&1))some+=static_cast<char>(bytes[i]);
+        fed.append(reinterpret_cast<const char*>(bytes),count);if(feeding)feeding();
+        return give(some) && (!packStops || fed.size()<90000);  // `packStops`: it fails, most of the way through a body.
     }
-    void packFree() override {++packFrees;}
+    std::function<void()> ending;
+    bool packEnd(uint32_t rawBytes,uint32_t crc) override {
+        endRaw=rawBytes;endCrc=crc;
+        if(ending)ending();
+        if(!store->kept())return false;
+        std::string back;
+        for(const uint8_t* at=nullptr;back.size()<store->bytes();){const int n=store->read(static_cast<uint32_t>(back.size()),at);if(n<=0)return false;back.append(reinterpret_cast<const char*>(at),static_cast<std::size_t>(n));}
+        assert(back==packedOut);                                // Read again as it was made, whatever the lengths it came in.
+        return !packRefuses;
+    }
+    void packFree() override {++packFrees;--held;}
 };
 // A run with its room, as the board gives it.
 struct Bench {
@@ -135,6 +151,11 @@ std::string mark(up::Service s,std::size_t size,unsigned part,unsigned parts,boo
     char line[64];const std::size_t n=up::markLine(line,sizeof line,s,static_cast<uint32_t>(size),part,parts,sent?up::Outcome::Sent:up::Outcome::Refused,status);
     assert(n);return {line,n};
 }
+up::Marks marksOf(unsigned number,std::size_t size,std::size_t room=up::marksRoom) {std::string text(room,'\0');up::Marks marks;assert(snd::marksOf(root,number,static_cast<uint32_t>(size),&text[0],room,marks));return marks;}
+// A file the card holds and will not open; and one it reads but takes no more into.
+void shut(const std::string& path) {fs::permissions(path,fs::perms::none);}
+void readOnly(const std::string& path) {fs::permissions(path,fs::perms::owner_read);}
+void opened(const std::string& path) {fs::permissions(path,fs::perms::owner_read|fs::perms::owner_write);}
 const auto wigle=static_cast<std::size_t>(up::Service::Wigle),wardrift=static_cast<std::size_t>(up::Service::Wardrift),wdg=static_cast<std::size_t>(up::Service::WdgWars);
 
 // ---- The keys file: read and written as a handheld's is ------------------------------------------------
@@ -265,13 +286,13 @@ void listing() {
     fs::remove_all(on("/Lookout"));assert(snd::listRecordings(root,-1,found.get(),snd::mostFound)==1);
     // Marks: none, a handheld's, and only the newest of a long file's.
     fresh();recordDrive(0,three);
-    assert(!snd::marksOf(root,1000,static_cast<uint32_t>(three.size())).sent(up::Service::Wardrift,static_cast<uint32_t>(three.size())));
+    assert(!marksOf(1000,three.size()).sent(up::Service::Wardrift,static_cast<uint32_t>(three.size())));
     std::string old;for(int i=0;i<200;++i)old+=mark(up::Service::Wardrift,999,1,1);
     spit(drive(0,"Sightings.upl"),old+mark(up::Service::Wigle,three.size(),1,1));
-    assert(snd::marksOf(root,1000,static_cast<uint32_t>(three.size())).sent(up::Service::Wigle,static_cast<uint32_t>(three.size())));
+    assert(marksOf(1000,three.size()).sent(up::Service::Wigle,static_cast<uint32_t>(three.size())));
     const std::string line=mark(up::Service::WdgWars,three.size(),1,1,false,400);
     assert(snd::addMark(root,1000,line.data(),line.size()) && slurp(drive(0,"Sightings.upl"))==old+mark(up::Service::Wigle,three.size(),1,1)+line);
-    assert(snd::marksOf(root,1000,static_cast<uint32_t>(three.size())).refused(up::Service::WdgWars,static_cast<uint32_t>(three.size())));
+    assert(marksOf(1000,three.size()).refused(up::Service::WdgWars,static_cast<uint32_t>(three.size())));
     spit(on("/lookout_wardrive_007.csv"),three);
     assert(snd::addMark(root,7,line.data(),line.size()) && slurp(on("/lookout_wardrive_007.upl"))==line);
     std::printf("recordings: a handheld's and this board's listed, the open and the empty left out\n");
@@ -507,9 +528,42 @@ void answers() {
     }
     // A mark the card will not take: the body went, the drive is still due, and the line of counts says so.
     {
-        card();Bench b;fs::create_directories(drive(0,"Sightings.upl"));
+        card();Bench b;spit(drive(0,"Sightings.upl"),mark(up::Service::Wardrift,1,1,1));readOnly(drive(0,"Sightings.upl"));
         const View v=b.send();
         assert(b.run.tally().notMarked==3 && b.run.tally().sent==6 && v.service[wardrift].due==1 && v.service[wardrift].sent==1);
+    }
+    // Marks that are there and will not be read are not "nothing sent yet": that drive is left for another run, still
+    // counted as due, and the other goes. One that will not open, one that opens and will not read.
+    for(const bool opens:{false,true}) {
+        card();Bench b;const std::string marks=drive(0,"Sightings.upl");
+        std::string all;for(const up::Service s:snd::order)all+=mark(s,a.size(),1,1);
+        if(opens)fs::create_directories(marks);else {spit(marks,all);shut(marks);}
+        const View v=b.send();
+        assert(b.air.seen.size()==3 && bodyOf(b.air.seen[0])==c && v.sentNow==1 && v.askedNow==2 && b.run.tally().later==3 && b.run.tally().left==1 && v.service[wdg].due==1);
+        // Read again, they say what they said.
+        if(opens)fs::remove(marks);else opened(marks);
+        if(opens)spit(marks,all);
+        assert(!b.send().askedNow && b.air.seen.size()==3 && slurp(marks)==all);
+    }
+    {
+        // It fails part of the way through a run: the service in hand has its body, and the two that had it before are not sent it.
+        card();fs::remove_all(fs::path(drive(1)).parent_path());const std::string marks=drive(0,"Sightings.upl");
+        spit(marks,mark(up::Service::Wigle,a.size(),1,1)+mark(up::Service::WdgWars,a.size(),1,1));
+        Bench b;b.air.opening=[&](std::size_t){shut(marks);return true;};
+        const View v=b.send();
+        assert(b.air.seen.size()==1 && !v.sentNow && b.run.tally().notMarked==1 && b.run.tally().later==2);
+        opened(marks);
+    }
+    // A mark cut short by power-off at any byte: what it was for goes once more, and the mark that follows holds.
+    {
+        const std::string before=mark(up::Service::Wardrift,a.size(),1,1)+mark(up::Service::Wigle,a.size(),1,1),last=mark(up::Service::WdgWars,a.size(),1,1);
+        for(std::size_t kept=0;kept<=last.size();++kept) {
+            card();fs::remove_all(fs::path(drive(1)).parent_path());spit(drive(0,"Sightings.upl"),before+last.substr(0,kept));
+            Bench b;b.send();const std::size_t once=kept==last.size()?0:1;
+            assert(b.air.seen.size()==once && !b.run.tally().notMarked);
+            assert(!b.send().askedNow && b.air.seen.size()==once);
+            if(once)assert(slurp(drive(0,"Sightings.upl"))==before+last.substr(0,kept)+(kept?"\n":"")+last);
+        }
     }
     // A recording gone between the count and the sending is left, and the next one goes.
     {
@@ -544,10 +598,13 @@ void spells() {
     {
         // The rule itself.
         const snd::Aside whole;
-        assert(whole.mostMs==600000 && whole.answerMostMs==180000 && whole.restMs>=3*2500);   // 30 MB at 56 KB/s, the slowest service measured, is 536 s; three visits back with the nodes.
+        assert(whole.mostMs==600000 && whole.answerMostMs==180000 && whole.restMs>=3*2500);   // Three visits back with the nodes.
         const snd::Aside& rule=brief;
         assert(rule.left(1000,1000)==25000 && rule.left(26000,1000)==0 && rule.left(90000,1000)==0 && rule.left(5,0xFFFFFFF0u)==25000-21);
         assert(rule.mayBegin(18000,1000) && !rule.mayBegin(18001,1000));
+        // A body needs its own time too, and the longest there is can always begin in a spell just joined.
+        assert(whole.needMs(0)==8000 && whole.needMs(5600000)==208000 && whole.needMs(up::bodyMostBytes)<whole.mostMs-whole.joinMostMs);
+        assert(whole.mayBegin(393000,1000,5600000) && !whole.mayBegin(393001,1000,5600000));
     }
     {
         // Each body costs six seconds: three go in a spell, then the board is back with its nodes before the next three.
@@ -648,31 +705,189 @@ void spells() {
     std::printf("spells: one until the drive is sent, ten minutes at most; an early refusal read, a line for each service\n");
 }
 
-// A long recording goes to Wardrift as several bodies, each the opening lines and whole rows; the others take it whole.
+// A long recording goes to every service in the same bodies, each the opening lines and whole rows.
 void parts() {
-    fresh();keysOnCard();
-    const std::string body=rows(0,30),all=boardTop+body;recordDrive(4,all);
-    Bench b;b.run.limits(static_cast<uint32_t>(boardTop.size()+rows(0,12).size()),1000);
-    // The cut, as upload_plan.h makes it.
-    std::vector<up::Cutter::Part> cut;
-    {up::Cutter c(static_cast<uint32_t>(boardTop.size()+rows(0,12).size()),1000);for(const char ch:all)if(c.feed(static_cast<uint8_t>(ch)))cut.push_back(c.part());if(c.finish())cut.push_back(c.part());}
-    assert(cut.size()==3);
-    // The second body is not answered: the third is not sent after it, and the drive is not counted as sent.
-    b.air.opening=[&](std::size_t nth){return nth<1 || nth>3;};
-    View v=b.send();
-    assert(b.air.seen.size()==1+3+2 && v.sentNow==0 && v.askedNow==1 && b.run.tally().later==1);
-    assert(bodyOf(b.air.seen[0])==boardTop+all.substr(cut[0].begin,cut[0].end-cut[0].begin) && whole(b.air.seen[0]));
-    assert(headOf(b.air.seen[0]).find("X-File-Name: lookout_wardrive_004_part1.csv\r\n")!=std::string::npos);
-    assert(bodyOf(b.air.seen[4]).find(all)!=std::string::npos && bodyOf(b.air.seen[5]).find(all)!=std::string::npos);
-    assert(slurp(drive(4,"Sightings.upl"))==mark(up::Service::Wardrift,all.size(),1,3)+mark(up::Service::Wigle,all.size(),1,1)+mark(up::Service::WdgWars,all.size(),1,1));
-    assert(v.service[wardrift].due==1 && !v.service[wigle].due);
-    // The next run sends what is left of it, and not the part that was had.
-    b.air.opening=nullptr;v=b.send();
-    assert(b.air.seen.size()==6+2 && v.sentNow==1 && v.askedNow==1 && !v.service[wardrift].due);
-    assert(bodyOf(b.air.seen[6])==boardTop+all.substr(cut[1].begin,cut[1].end-cut[1].begin) && headOf(b.air.seen[6]).find("lookout_wardrive_004_part2.csv")!=std::string::npos);
-    assert(bodyOf(b.air.seen[7])==boardTop+all.substr(cut[2].begin,cut[2].end-cut[2].begin) && whole(b.air.seen[7]));
-    assert(bodyOf(b.air.seen[0]).size()+bodyOf(b.air.seen[6]).size()+bodyOf(b.air.seen[7]).size()==all.size()+2*boardTop.size());
-    std::printf("parts: three bodies for Wardrift, the one not answered sent at the next run\n");
+    const std::string all=boardTop+rows(0,30);const uint32_t most=static_cast<uint32_t>(boardTop.size()+rows(0,12).size());
+    // The cut, as upload_plan.h makes it, and a body of it as it should arrive.
+    const auto cutOf=[](const std::string& text,uint32_t bytes) {
+        std::vector<up::Cutter::Part> cut;up::Cutter c(bytes,100000);
+        for(const char ch:text)if(c.feed(static_cast<uint8_t>(ch)))cut.push_back(c.part());
+        if(c.finish())cut.push_back(c.part());
+        return cut;
+    };
+    const auto cut=cutOf(all,most);assert(cut.size()==3);
+    const auto piece=[&](unsigned part) {return boardTop+all.substr(cut[part-1].begin,cut[part-1].end-cut[part-1].begin);};
+    const auto named=[&](const Exchange& e,unsigned part) {return e.bytes.find("lookout_wardrive_004_part"+std::to_string(part)+".csv")!=std::string::npos;};
+    const auto card=[&](const std::string& marks="") {fresh();keysOnCard();recordDrive(4,all);if(!marks.empty())spit(drive(4,"Sightings.upl"),marks);};
+    const std::vector<up::Service> three(std::begin(snd::order),std::end(snd::order));
+    {
+        // All three services, the same three bodies under the same names, a mark for each.
+        card();Bench b;b.run.limits(most,100000);
+        const View v=b.send();std::string marks;
+        assert(b.air.seen.size()==9 && v.sentNow==1 && v.askedNow==1 && v.due()==0);
+        for(std::size_t i=0;i<9;++i) {
+            const auto part=static_cast<unsigned>(i%3+1);const Exchange& e=b.air.seen[i];
+            assert(whole(e) && named(e,part) && bodyOf(e).find(piece(part))!=std::string::npos && bodyOf(e).size()<piece(part).size()+400);
+            marks+=mark(three[i/3],all.size(),part,3);
+        }
+        assert(slurp(drive(4,"Sightings.upl"))==marks && b.run.tally().sent==9);
+        assert(!b.send().askedNow && b.air.seen.size()==9);
+    }
+    {
+        // Each service cut off after its first body: the next run sends the other two of each, the same bytes, and those alone.
+        card();Bench b;b.run.limits(most,100000);
+        b.air.says=[&](const Exchange& e,std::size_t){return named(e,1)?Said{200,"{\"ok\":true,\"success\":true}"}:Said{500,"{}"};};
+        View v=b.send();
+        assert(b.air.seen.size()==6 && v.sentNow==0 && b.run.tally().later==3 && v.service[wardrift].due==1 && v.service[wigle].due==1 && v.service[wdg].due==1);
+        const std::vector<Exchange> before=b.air.seen;
+        b.air.says=nullptr;v=b.send();
+        assert(b.air.seen.size()==12 && v.sentNow==1 && !v.due());
+        for(std::size_t s=0;s<3;++s) {
+            assert(named(before[2*s],1) && b.air.seen[6+2*s].bytes==before[2*s+1].bytes);      // Part 2 again, to the byte, key and name too.
+            assert(named(b.air.seen[6+2*s],2) && named(b.air.seen[7+2*s],3) && bodyOf(b.air.seen[7+2*s]).find(piece(3))!=std::string::npos);
+        }
+    }
+    {
+        // CANCEL inside the second body, and between two: the first is marked, and the next run takes up from there.
+        for(const bool inside:{true,false}) {
+            card();Bench b;b.run.limits(most,100000);
+            if(inside)b.air.writing=[&](std::size_t nth,std::size_t){if(nth==1)b.run.cancel();return true;};
+            else b.air.says=[&](const Exchange&,std::size_t){b.run.cancel();return Said{200,"{}"};};
+            b.send();
+            assert(b.air.seen.size()==(inside?2u:1u) && slurp(drive(4,"Sightings.upl"))==mark(up::Service::Wardrift,all.size(),1,3) && b.air.leaves==1);
+            b.air.writing=nullptr;b.air.says=nullptr;const std::size_t had=b.air.seen.size();
+            assert(b.send().sentNow==1 && b.air.seen.size()==had+8 && named(b.air.seen[had],2));
+        }
+        // A recording begun: the radio is wanted, and no further body of this one is sent.
+        card();Bench b;b.run.limits(most,100000);b.air.opening=[&](std::size_t){b.air.rec=true;return true;};
+        b.send();assert(b.air.seen.size()==1 && slurp(drive(4,"Sightings.upl"))==mark(up::Service::Wardrift,all.size(),1,3));
+    }
+    {
+        // Marks from before: whole at WiGLE and refused whole by WDG Wars, neither sent again; one body of WarDrift's had.
+        const std::string old=mark(up::Service::Wigle,all.size(),1,1)+mark(up::Service::WdgWars,all.size(),1,1,false,413)+mark(up::Service::Wardrift,all.size(),2,3);
+        card(old);Bench b;b.run.limits(most,100000);
+        const View v=b.send();
+        assert(b.air.seen.size()==2 && named(b.air.seen[0],1) && named(b.air.seen[1],3) && v.service[wigle].sent==1 && v.service[wdg].refused==1 && v.service[wardrift].sent==1);
+        for(const auto& e:b.air.seen)assert(e.host==up::wardriftHost);
+        // More pieces than there are marks for: left, with nothing sent.
+        card();Bench c;c.run.limits(static_cast<uint32_t>(boardTop.size()+rows(0,1).size()+20),100000);
+        const std::string longOne=boardTop+rows(0,40);recordDrive(4,longOne);
+        assert(!c.send().sentNow && c.air.seen.empty() && c.run.tally().later==3);
+    }
+    {
+        // A recording of many reads is read through once in a run, for all three services, and again in the next.
+        const std::string big=boardTop+rows(0,3000);const auto limit=static_cast<uint32_t>(big.size()/3+2000);
+        const std::size_t through=big.size()/snd::ioBytes;assert(through>=15 && cutOf(big,limit).size()==3);
+        fresh();keysOnCard();recordDrive(4,big);
+        Bench b;b.run.limits(limit,100000);std::vector<int> turns;
+        b.air.opening=[&](std::size_t){turns.push_back(b.air.turns);return true;};
+        b.air.closing=[&]{turns.push_back(b.air.turns);};
+        const int start=b.air.turns;assert(b.send().sentNow==1 && turns.size()==18);
+        assert(turns[0]-start>=static_cast<int>(through));                                // Before the first body.
+        for(std::size_t i=2;i<turns.size();i+=2)assert(turns[i]-turns[i-1]<10);           // Between any two: marks, and no reading through.
+        // Two of the same length in one run: the second is not cut where the first was.
+        std::string other=boardTop+rows(500,1);while(other.size()+rows(501,1).size()<=big.size())other+=rows(static_cast<int>(other.size()%60000),1);
+        const std::size_t kept=other.size();other.append(big.size()-kept,'x');recordDrive(5,other);fs::remove(drive(4,"Sightings.upl"));
+        const auto bigCut=cutOf(big,limit),otherCut=cutOf(other,limit);assert(otherCut[0].end!=bigCut[0].end);
+        b.air.opening=nullptr;b.air.closing=nullptr;b.air.seen.clear();
+        assert(b.send().sentNow==2 && b.air.seen.size()==3*(bigCut.size()+otherCut.size()));
+        for(std::size_t i=0;i<3*otherCut.size();++i) {
+            const auto& p=otherCut[i%otherCut.size()];
+            assert(bodyOf(b.air.seen[3*bigCut.size()+i]).find(boardTop+other.substr(p.begin,p.end-p.begin))!=std::string::npos);
+        }
+        assert(kept<other.size() && b.air.seen.back().bytes.find("xxx")==std::string::npos);
+    }
+    {
+        // The page's percent, over a recording in pieces that are packed, will not pack, or go plain: never backwards at one
+        // service, half way only when half of the recording is, all of it at the end. PACKING is said while it packs.
+        const std::string big=boardTop+rows(0,3000);const auto limit=static_cast<uint32_t>(big.size()/3+2000);
+        for(const int how:{0,1,2}) {
+            fresh();keysOnCard();recordDrive(4,big);
+            Bench b;b.run.limits(limit,100000);b.air.canPack=how>0;b.air.packStops=how==2;
+            int last[3]={-1,-1,-1};unsigned packing=0,steps[3]{};
+            const auto look=[&] {
+                const View v=b.run.view();if(v.to>=View::services)return;
+                assert(v.percent>=last[v.to]);steps[v.to]+=v.percent!=last[v.to];last[v.to]=v.percent;
+                if(v.phase==View::Packing){++packing;assert(v.to==wigle);}
+            };
+            b.air.feeding=look;b.air.writing=[&](std::size_t,std::size_t){look();return true;};
+            b.air.opening=[&](std::size_t nth){look();if(how && nth%3==1)assert(last[b.run.view().to]>=30 && last[b.run.view().to]<=60);return true;};
+            b.air.closing=look;
+            // And one body of the plain ones has to go twice.
+            if(!how)b.air.says=[&](const Exchange&,std::size_t nth){return nth==1?Said{503,""}:Said{200,"{\"ok\":true,\"success\":true}"};};
+            assert(b.send().sentNow==1 && b.air.seen.size()==(how?9u:10u) && last[0]==100 && last[1]==100 && last[2]==100 && (packing>0)==(how>0));
+            for(const unsigned s:steps)assert(s>=6);
+            // Room for one packed piece at a time: each let go before the next.
+            assert(b.air.packs==(how?3:0) && b.air.packFrees==b.air.packs && b.run.tally().packed==(how==1?3u:0u) && b.air.heldMost<=1);
+        }
+        // Taken up in a later run, the page goes on from what was had.
+        fresh();keysOnCard();recordDrive(4,big);spit(drive(4,"Sightings.upl"),mark(up::Service::Wardrift,big.size(),1,3)+mark(up::Service::Wardrift,big.size(),2,3));
+        Bench b;b.run.limits(limit,100000);std::vector<int> at;b.air.opening=[&](std::size_t){at.push_back(b.run.view().percent);return true;};
+        assert(b.send().sentNow==1 && at.size()==7 && at[0]==60 && at[1]==0);
+    }
+    {
+        // At the limits a board has: a recording over 30 MB, which WDG Wars was never sent, goes to it in bodies it takes.
+        std::string big=boardTop;big.reserve(34u<<20);const std::string some=rows(0,2000);
+        while(big.size()<=33000000)big+=some;
+        fresh();keysOnCard("wifi_name=Desk Net\nwdgwars_key="+wdgKey+"\n");recordDrive(4,big);
+        Bench b;assert(b.send().sentNow==1 && b.air.seen.size()==4);
+        std::size_t sent=0;for(const auto& e:b.air.seen){assert(whole(e) && bodyOf(e).size()<up::bodyMostBytes+1024 && bodyOf(e).size()<up::wdgwarsMost);sent+=bodyOf(e).size();}
+        assert(sent>big.size() && sent<big.size()+4*1024);
+    }
+    {
+        // Another card put in while the second body is on its way, with another recording of the same number: no body is made
+        // of both, nothing of the new one is cut or marked by the old one's length, and the next run sends it whole.
+        const std::string old=boardTop+rows(0,3000);std::string other=boardTop+rows(0,4000);const auto limit=static_cast<uint32_t>(old.size()/3+2000);
+        for(std::size_t at=0;(at=other.find("Made Up Net",at))!=std::string::npos;)other.replace(at,11,"Second Card");
+        fresh();keysOnCard();recordDrive(4,old);
+        Bench b;b.run.limits(limit,100000);bool swapped=false;
+        b.air.writing=[&](std::size_t nth,std::size_t bytes) {
+            if(nth==1 && bytes>40000 && !swapped){swapped=true;++b.air.mounts;fs::remove(drive(4,"Sightings.upl"));recordDrive(4,other);}
+            return true;
+        };
+        const View v=b.send();
+        assert(swapped && !v.sentNow && b.run.tally().sent==1 && b.air.seen.size()>=2 && !fs::exists(drive(4,"Sightings.upl")));
+        for(const auto& e:b.air.seen)assert(e.bytes.find("Second Card")==std::string::npos);
+        for(std::size_t i=1;i<b.air.seen.size();++i)assert(!whole(b.air.seen[i]));
+        b.air.writing=nullptr;b.air.seen.clear();
+        const auto otherCut=cutOf(other,limit);assert(b.send().sentNow==1 && b.air.seen.size()==3*otherCut.size());
+        for(std::size_t i=0;i<b.air.seen.size();++i) {
+            const auto& p=otherCut[i%otherCut.size()];assert(bodyOf(b.air.seen[i]).find(boardTop+other.substr(p.begin,p.end-p.begin))!=std::string::npos);
+        }
+        // The same card mounted again part of the way through a body is no such thing: it goes on, whole.
+        fresh();keysOnCard();recordDrive(4,old);b.air.seen.clear();swapped=false;
+        b.air.writing=[&](std::size_t nth,std::size_t bytes){if(!nth && bytes>40000 && !swapped){swapped=true;++b.air.mounts;}return true;};
+        b.send();const auto first=cutOf(old,limit)[0];
+        assert(swapped && whole(b.air.seen[0]) && bodyOf(b.air.seen[0])==boardTop+old.substr(first.begin,first.end-first.begin));
+    }
+    {
+        // A damaged recording, a stretch in it longer than a body with no line end: whole to the two that take a file that
+        // long, as before there were pieces, and not to WarDrift, which does not. Neither of the two is owed it afterwards.
+        const std::string hurt=boardTop+rows(0,50)+std::string(up::bodyMostBytes+1000,'x')+"\n"+rows(50,50);
+        fresh();keysOnCard();recordDrive(4,hurt);
+        Bench b;View v=b.send();
+        assert(b.air.seen.size()==2 && b.air.seen[0].host==up::wigleHost && b.air.seen[1].host==up::wdgwarsHost && b.run.tally().later==1);
+        for(const auto& e:b.air.seen)assert(whole(e) && bodyOf(e).find(hurt)!=std::string::npos && e.bytes.find("lookout_wardrive_004.csv")!=std::string::npos);
+        assert(slurp(drive(4,"Sightings.upl"))==mark(up::Service::Wigle,hurt.size(),1,1)+mark(up::Service::WdgWars,hurt.size(),1,1));
+        assert(v.service[wardrift].due==1 && !v.service[wigle].due && !v.service[wdg].due);
+        b.send();assert(b.air.seen.size()==2);
+    }
+    {
+        // More bodies than a spell on the network holds: back with the nodes between two of them, none cut, all sent in the one run.
+        card();Bench b;b.run.limits(most,100000);snd::Aside brief;brief.mostMs=25000;b.run.aside(brief);b.air.joinTakes=3000;b.air.answerTakes=6000;
+        std::vector<View> seenAt;b.air.opening=[&](std::size_t){seenAt.push_back(b.run.view());return true;};
+        const View v=b.send();const auto& t=b.run.tally();
+        assert(v.sentNow==1 && t.sent==9 && !t.cut && !t.later && t.spells==3 && t.asideLongestMs<=25000 && b.air.leaves==3);
+        for(std::size_t i=0;i<9;++i)assert(seenAt[i].state==View::Sending && seenAt[i].to==static_cast<uint8_t>(three[i/3]));
+        // The time a body needs is by its length: with less than that left it waits for the next spell, and is not cut in this one.
+        const std::string big=boardTop+rows(0,3000);fresh();keysOnCard("wifi_name=Desk Net\nwardrift_key="+wardriftKey+"\n");recordDrive(4,big);
+        Bench c;c.run.limits(static_cast<uint32_t>(big.size()/3+2000),100000);c.run.aside(brief);c.air.writeTakes=1600;
+        assert(c.send().sentNow==1 && c.run.tally().sent==3 && !c.run.tally().cut && c.run.tally().spells==3 && c.run.tally().asideLongestMs<=25000);
+        // CANCEL while back with the nodes: the rest is left, and the network not joined again.
+        card();Bench s;s.run.limits(most,100000);s.run.aside(brief);s.air.joinTakes=3000;s.air.answerTakes=9000;s.air.waiting=[&](uint32_t){s.run.cancel();};
+        assert(!s.send().sentNow && s.air.joins==1 && slurp(drive(4,"Sightings.upl"))==mark(up::Service::Wardrift,all.size(),1,3)+mark(up::Service::Wardrift,all.size(),2,3));
+    }
+    std::printf("parts: the same bodies for every service, taken up where a run left off, read through once, the percent across them all\n");
 }
 
 // WiGLE takes a zip: the body is packed when the board can and it pays, and goes as it is when not.
@@ -707,6 +922,57 @@ void packed() {
         card();Bench b;b.air.canPack=true;
         b.air.says=[&](const Exchange&,std::size_t nth) {return nth==0?Said{502,""}:Said{200,"{\"success\":true}"};};
         assert(b.send().sentNow==1 && b.air.seen.size()==2 && b.air.packs==1 && b.air.packFrees==1 && b.air.seen[0].bytes==b.air.seen[1].bytes);
+    }
+    const std::string temp=on(snd::packedPath);
+    // The file it is packed into is on the card only while it is wanted: there as each connection is made, gone after.
+    {
+        card();Bench b;b.air.canPack=true;std::vector<bool> there;
+        b.air.opening=[&](std::size_t){there.push_back(fs::exists(temp));return true;};
+        spit(temp,"left by a power cut");
+        // Off the card before the mark is written: with little room left it would have had the mark's.
+        b.air.leaving=[&]{assert(!fs::exists(drive(7,"Sightings.upl")) || !fs::exists(temp));};
+        assert(b.send().sentNow==1 && there==std::vector<bool>{true} && !fs::exists(temp) && b.run.tally().packed==1);
+        assert(b.air.held==0 && bodyOf(b.air.seen[0]).find(b.air.packedOut)!=std::string::npos && bodyOf(b.air.seen[0]).find("power cut")==std::string::npos);
+    }
+    // Longer than a page many times over, and not a round number of them.
+    {
+        fresh();keysOnCard("wifi_name=Desk Net\nwigle_name=AIDmadeup\nwigle_token="+wigleToken+"\n");
+        const std::string big=boardTop+rows(0,4000);recordDrive(7,big);
+        Bench b;b.air.canPack=true;
+        assert(b.send().sentNow==1 && b.air.packedOut.size()>4*snd::ioBytes && b.air.packedOut.size()%snd::ioBytes);
+        assert(whole(b.air.seen[0]) && bodyOf(b.air.seen[0]).find(b.air.packedOut)!=std::string::npos && !fs::exists(temp));
+    }
+    // It does not come out as it went in, or the card will not have the file: the recording goes as it is, whole.
+    for(const int how:{0,1}) {
+        card();Bench b;b.air.canPack=true;b.air.packRefuses=!how;
+        if(how)fs::create_directory(temp);                      // A thing of that name which is no file: it cannot be opened.
+        assert(b.send().sentNow==1 && !b.run.tally().packed && b.air.packs==b.air.packFrees && b.air.packs==(how?0:1));
+        assert(whole(b.air.seen[0]) && bodyOf(b.air.seen[0]).find(a)!=std::string::npos && (how || !fs::exists(temp)));
+        if(how)fs::remove(temp);
+    }
+    // CANCEL while it packs: nothing is sent, and the file is gone.
+    {
+        card();Bench b;b.air.canPack=true;b.air.feeding=[&]{b.run.cancel();};
+        assert(b.send().sentNow==0 && b.air.seen.empty() && !fs::exists(temp) && b.air.held==0 && !fs::exists(drive(7,"Sightings.upl")));
+    }
+    // The card pulled as the packing ends, or another put in: nothing half read is sent, and nothing is marked.
+    // On another card's mount a file of the same name is not this one: it is left alone.
+    for(const bool swapped:{false,true}) {
+        card();Bench b;b.air.canPack=true;
+        b.air.ending=[&]{if(swapped){++b.air.mounts;spit(temp,"another card's");}else b.air.cardIn=false;};
+        b.send();
+        assert(!b.run.tally().packed && b.air.packs==1 && b.air.packFrees==1);
+        if(swapped)assert(slurp(temp)=="another card's" && whole(b.air.seen.back()) && bodyOf(b.air.seen.back()).find(a)!=std::string::npos);
+        else assert(!fs::exists(drive(7,"Sightings.upl")));
+        fs::remove(temp);
+    }
+    // Pulled between the packing and the sending: the body is cut short, which is no answer, and nothing is marked.
+    {
+        card();recordDrive(7,boardTop+rows(0,4000));Bench b;b.air.canPack=true;b.air.opening=[&](std::size_t){b.air.cardIn=false;return true;};
+        b.send();
+        assert(!b.run.tally().sent && !b.run.tally().packed && !fs::exists(drive(7,"Sightings.upl")));
+        for(const auto& e:b.air.seen)assert(!whole(e));
+        fs::remove(temp);
     }
     std::printf("packed: a zip for WiGLE when it pays, the recording as it is when not\n");
 }

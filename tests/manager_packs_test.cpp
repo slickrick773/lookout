@@ -231,6 +231,27 @@ int main() {
     const std::size_t count=many.lines(&lines);
     assert(count==Packs::linesMost && !std::strcmp(lines[0].label,"MAP") && !std::strcmp(lines[1].label,"PACK 1") && !std::strcmp(lines[5].label,"PACK 5"));
     assert(!std::strcmp(lines[6].label,"PACKS") && !std::strcmp(lines[6].value,"11 MORE") && !std::strcmp(lines[6].hint,"16 PACKS IN ALL, 12 MB"));
+    // A pack in one file: the same manifest with a 2, taken only as a file, its list in the order map_pack.py writes.
+    std::string filed=town;filed.replace(filed.find("pack=1")+5,1,"2");
+    packs::Pack one;
+    assert(packs::parse(filed.data(),filed.size(),one)==packs::Read::OtherFormat && packs::parse(town,std::strlen(town),one,packs::oneFile)==packs::Read::OtherFormat);
+    filed.resize(packs::manifestMost,'\n');                // Filled out with new lines.
+    assert(packs::parse(filed.data(),filed.size(),one,packs::oneFile)==packs::Read::Good && one.file && one.squares);
+    uint64_t at=packs::manifestMost;
+    for(uint8_t z=0;z<=packs::deep;++z)if(one.zooms>>z&1)
+        for(uint32_t row=one.north>>(packs::deep-z);row<=one.south>>(packs::deep-z);++row)for(uint32_t column=one.west>>(packs::deep-z);column<=one.east>>(packs::deep-z);++column,at+=8)
+            assert(one.has(z,column,row) && one.placeAt(z,column,row)==at);
+    assert(at==packs::manifestMost+8ull*one.squares);
+    Packs both;assert(both.add("a",town,std::strlen(town))==packs::Read::Good && both.add("b",filed.data(),filed.size(),packs::oneFile,4096)==packs::Read::Good);
+    assert(both.pack(1).bytes==4096 && both.pack(0).bytes==one.bytes && one.bytes);
+    assert(both.count()==2 && !both.pack(0).file && both.pack(1).file && !std::strcmp(both.pack(1).folder,"b"));
+    assert(packs::fileNamed("chicago.map")==7 && packs::fileNamed("made-up-town-24-letters-.map")==24 && !packs::fileNamed("made-up-town-24-letters-x.map"));
+    assert(!packs::fileNamed(".map") && !packs::fileNamed("12.map") && !packs::fileNamed("._chicago.map") && !packs::fileNamed("chicago.MAP2") && !packs::fileNamed("pack.txt") && !packs::fileNamed(nullptr));
+    // A square's eight bytes: its block and its length, and none that would read outside the file or past a square's room.
+    packs::Place where;
+    const uint8_t good[8]={3,0,0,0,0x10,2,0,0},longer[8]={3,0,0,0,1,0,2,0},none[8]={3,0,0,0,0,0,0,0},early[8]={1,0,0,0,9,0,0,0},far[8]={0xFF,0xFF,0xFF,0xFF,9,0,0,0};
+    assert(packs::place(good,1536+0x210,where) && where.at==1536 && where.length==0x210 && !packs::place(good,1536+0x20F,where));
+    assert(!packs::place(longer,1u<<30,where) && !packs::place(none,1u<<30,where) && !packs::place(early,1u<<30,where) && !packs::place(far,1u<<30,where));
     std::printf("manager packs: manifests read and refused; two packs told apart by place and square; the page's lines and its words for no map; %u bytes for %u packs\n",
                 static_cast<unsigned>(sizeof(Packs)),static_cast<unsigned>(packs::most));
     return 0;

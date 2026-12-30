@@ -118,7 +118,7 @@ public:
     bool ready() const {return rows_ && index_;}
     void clear() {count_=0;over_=0;probes_=0;if(index_)for(size_t i=0;i<=mask_;++i)index_[i]=empty;}
     // The row for `heard`'s address: an existing one (its signal raised to the stronger, its name
-    // filled if it had none) or a new one. Null when full; then counted over.
+    // filled if it had none, and marked a drone if this one is) or a new one. Null when full; then counted over.
     BeaconNetwork* add(const BeaconNetwork& heard) {
         size_t at=hash(heard.bssid)&mask_;
         for(size_t step=0;step<=mask_;++step,at=(at+1)&mask_) {
@@ -131,8 +131,14 @@ public:
             }
             BeaconNetwork& r=rows_[row];
             if(!std::memcmp(r.bssid,heard.bssid,6)) {
+                // A row that only marks a drone (heard without a network) says nothing of one: the network's own takes its place.
+                if((r.flags&networkRemoteId) && !r.name[0] && !r.security && !r.cipher && (heard.name[0] || heard.security || heard.cipher)) {
+                    const int8_t was=r.signal;r=heard;r.flags|=networkRemoteId;if(was>r.signal)r.signal=was;
+                    return &r;
+                }
                 if(heard.signal>r.signal)r.signal=heard.signal;
                 if(heard.name[0] && !r.name[0])std::memcpy(r.name,heard.name,sizeof r.name);
+                r.flags|=heard.flags&networkRemoteId;
                 return &r;
             }
         }

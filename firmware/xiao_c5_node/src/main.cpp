@@ -42,6 +42,7 @@
 #include "esp32-c5/ble_scan.h"
 #include "skateboard/core/ble_heard.h"
 #include "ble_relay.h"
+#include "told_alerts.h"
 #include "flock_probe.h"
 #include "node_kept_handheld.h"
 #include "node_board_choice.h"
@@ -80,7 +81,7 @@ namespace c5=skateboard::platform::esp32c5;
 #define LOOKOUT_NODE_BOARD 1
 #endif
 #ifndef LOOKOUT_NODE_BUILD
-#define LOOKOUT_NODE_BUILD 29               // A bench build may claim a later number, to be offered over the air.
+#define LOOKOUT_NODE_BUILD 30               // A bench build may claim a later number, to be offered over the air.
 #endif
 #define LOOKOUT_TEXT_OF(x) #x
 #define LOOKOUT_TEXT(x) LOOKOUT_TEXT_OF(x)
@@ -96,7 +97,7 @@ const char imageMark[]="LOOKOUT-IMAGE kind=xiao build=" LOOKOUT_BUILD;
 #endif
 // The framework would keep a new image the moment it starts. This one is kept when its handheld has answered it.
 extern "C" bool verifyRollbackLater() {return true;}
-static constexpr uint16_t nodeBuild=LOOKOUT_NODE_BUILD;     // 29: it can be given its owner's key by cable, and then says and takes nothing unlocked (src/pairing.h). 28: lent, it also sweeps a band for its board and hands over rows (LendSpectrum; lent::sweeping, below). 27: it takes a Lend from the board it works for: off its round to sit on one channel and hand over one address's signal (src/node_lend.h). 26: it goes by a board's standing, and takes no Assign from a board that is not its own (src/node_board_choice.h). 25: nothing new again; the number the fetch from a handheld's own flash ran under. 24: nothing new; the number build 23's proof ran under, so the source is level with the nodes. 23: the board it works for is kept through a restart, so an update does not leave it to whoever answers first (src/node_kept_handheld.h). 22: nothing new in the node; a later number to prove an update served by the S31 board. 21: it says how warm its chip is, about every ten seconds (the Chip frame; a handheld from before that refuses the frame and deals as it did). 12: of each Bluetooth device it says whether it advertised that it takes connections, and its name whole, up to 29 characters where 12 was the most (a handheld from before that refuses the frame). 11: it takes a new image of itself from its handheld, checked and on trial. 10: in the Bluetooth role it visits the handheld between two passes, the scan held for the visit. 9: when asked, it listens for Bluetooth and not Wi-Fi, and hands over the devices it hears. 8: the meeting channel is scanned at each visit; the Detail carries the networks a visit had no room to return. 7: per-channel driver scan totals. 6: after the Detail an Activity (frames heard on each channel and how long it listened) and Devices (clients and probes heard). 5: after each Hello a Detail: the plan in force, the queue, drops and deliveries. 4: Remote ID; sweeps count complete successful plans.
+static constexpr uint16_t nodeBuild=LOOKOUT_NODE_BUILD;     // 30: it tells of a deauth flood or a Pwnagotchi on its round, and keeps Bluetooth over a missed visit. 29: it can be given its owner's key by cable, and then says and takes nothing unlocked (src/pairing.h). 28: lent, it also sweeps a band for its board and hands over rows (LendSpectrum; lent::sweeping, below). 27: it takes a Lend from the board it works for: off its round to sit on one channel and hand over one address's signal (src/node_lend.h). 26: it goes by a board's standing, and takes no Assign from a board that is not its own (src/node_board_choice.h). 25: nothing new again; the number the fetch from a handheld's own flash ran under. 24: nothing new; the number build 23's proof ran under, so the source is level with the nodes. 23: the board it works for is kept through a restart, so an update does not leave it to whoever answers first (src/node_kept_handheld.h). 22: nothing new in the node; a later number to prove an update served by the S31 board. 21: it says how warm its chip is, about every ten seconds (the Chip frame; a handheld from before that refuses the frame and deals as it did). 12: of each Bluetooth device it says whether it advertised that it takes connections, and its name whole, up to 29 characters where 12 was the most (a handheld from before that refuses the frame). 11: it takes a new image of itself from its handheld, checked and on trial. 10: in the Bluetooth role it visits the handheld between two passes, the scan held for the visit. 9: when asked, it listens for Bluetooth and not Wi-Fi, and hands over the devices it hears. 8: the meeting channel is scanned at each visit; the Detail carries the networks a visit had no room to return. 7: per-channel driver scan totals. 6: after the Detail an Activity (frames heard on each channel and how long it listened) and Devices (clients and probes heard). 5: after each Hello a Detail: the plan in force, the queue, drops and deliveries. 4: Remote ID; sweeps count complete successful plans.
 // Kept through a restart, lost when power really goes: how many times this node has started.
 RTC_NOINIT_ATTR static uint32_t startsMark;
 RTC_NOINIT_ATTR static uint16_t startsKept;
@@ -314,6 +315,43 @@ static bool toHandheld(const uint8_t* frame,size_t length,uint32_t until) {
     ++notDelivered;
     return false;
 }
+// Frames that throw clients off a network, counted as this node goes round, and a run of them told to its board at the
+// next visit and at every visit after while it goes on (src/air_alerts.h, Passing). Nothing of the round is given up for it.
+// A Pwnagotchi's beacon is told the same way. The serial port is told counts only.
+namespace kicks {
+static lookout::airalert::Passing run;
+static lookout::airalert::Beacons beacons;
+static portMUX_TYPE lock=portMUX_INITIALIZER_UNLOCKED;                   // Round `run` and `beacons`: the radio's task hands frames in, the loop does the rest.
+static uint32_t said=0,lost=0;
+// In the radio's task, for every frame: all but the few these are about are let go before the lock.
+static void frame(const uint8_t* heard,size_t length,int8_t signal,uint8_t channel) {
+    const bool beacon=lookout::airalert::pwnagotchi(heard,length);
+    if(!beacon && !lookout::airalert::throwsOff(heard,length))return;
+    const uint32_t at=millis();
+    portENTER_CRITICAL(&lock);if(beacon)beacons.frame(signal,channel,at);else run.frame(heard,length,signal,at);portEXIT_CRITICAL(&lock);
+}
+static void stay(uint8_t channel) {const uint32_t at=millis();portENTER_CRITICAL(&lock);run.stay(channel,at);portEXIT_CRITICAL(&lock);}
+static void left() {const uint32_t at=millis();portENTER_CRITICAL(&lock);run.left(at);portEXIT_CRITICAL(&lock);}
+static void visit(uint32_t until) {
+    static uint16_t sequence=0;
+    lookout::airalert::Passing::Run runs[lookout::airalert::Passing::slots];
+    lookout::airalert::Passing::Run beacon{};
+    portENTER_CRITICAL(&lock);const size_t count=run.take(runs,lookout::airalert::Passing::slots,millis());const bool heard=beacons.take(beacon,millis());portEXIT_CRITICAL(&lock);
+    if(!count && !heard)return;
+    uint8_t out[nodelink::maxFrame];nodelink::AlertsWriter writer(out,sizeof out);
+    if(!writer.begin(LOOKOUT_NODE_NETWORK,nodeId,0,sequence++))return;
+    for(size_t i=0;i<count;++i)writer.add(lookout::told::fromRun(runs[i],millis()));
+    if(heard)writer.add(lookout::told::fromRun(beacon,millis(),lookout::told::Pwnagotchi));
+    if(toHandheld(out,writer.size(),until)){++said;return;}
+    ++lost;portENTER_CRITICAL(&lock);run.notSaid();beacons.notSaid();portEXIT_CRITICAL(&lock);
+}
+static void line() {
+    static uint32_t was=0;
+    portENTER_CRITICAL(&lock);const uint32_t frames=run.frames(),runs=run.runs(),pwn=beacons.heard();portEXIT_CRITICAL(&lock);
+    if(frames+pwn==was)return;
+    was=frames+pwn;Serial.printf("NODE_KICKS,frames=%lu,runs=%lu,pwnagotchi=%lu,said=%lu,lost=%lu\n",static_cast<unsigned long>(frames),static_cast<unsigned long>(runs),static_cast<unsigned long>(pwn),static_cast<unsigned long>(said),static_cast<unsigned long>(lost));
+}
+}
 // The Bluetooth role. When the handheld asks, the Wi-Fi sweep stops, the radio stays on the
 // meeting channel for the link alone, and the same scan a handheld runs listens for Bluetooth
 // in passes of three seconds. What a pass heard that is due (src/ble_relay.h) waits in a queue
@@ -341,10 +379,14 @@ static core::BleHeard *queue=nullptr,*sending=nullptr;static std::atomic<size_t>
 static SemaphoreHandle_t lock=nullptr;
 static lookout::BleRelay relay;
 static std::atomic<uint32_t> passes{0},quarantined{0},over{0},sent{0},dueTotal{0};
-static void put(const core::BleHeard& d) {
-    size_t at=0;while(at<queued && memcmp(queue[at].address,d.address,6))++at;
-    if(at==queued){if(queued==queueMost){over=over+1;return;}++queued;}
-    queue[at]=d;
+// Its place in the queue, or the next free one; queueMost with none.
+static size_t placeOf(const uint8_t address[6]) {size_t at=0;while(at<queued && memcmp(queue[at].address,address,6))++at;return at;}
+// Heard again before the visit, or, `older`, back from a visit that did not take it: one row that knows all of it.
+static void put(const core::BleHeard& d,bool older=false) {
+    const size_t at=placeOf(d.address);
+    if(at==queueMost){over=over+1;return;}
+    if(at==queued){++queued;queue[at]=d;}
+    else queue[at]=older?core::bleJoined(queue[at],d):core::bleJoined(d,queue[at]);
 }
 static void before(void*,core::DeviceTracker::Sighting* heard,size_t kept,uint32_t) {
     if(!role)return;
@@ -353,7 +395,8 @@ static void before(void*,core::DeviceTracker::Sighting* heard,size_t kept,uint32
     // The role is asked again with the lock held: set() lays it down and empties the queue under this lock,
     // and a pass that was let in just before must not fill the queue again behind it (the one look before the lock left that gap).
     for(size_t i=0;role && i<kept;++i) {
-        if(!relay.due(heard[i].address,heard[i].signal,heard[i].name && heard[i].name[0],now))continue;
+        if(placeOf(heard[i].address)==queueMost){over=over+1;continue;}   // Before the relay is asked: what has no place was not handed over, and is due at the next pass.
+        if(!relay.due(heard[i].address,heard[i].signal,lookout::BleRelay::evidence(heard[i]),now))continue;
         put(core::BleHeard::from(heard[i],c5::BleScan::ownServiceFromData(i)));++due;
     }
     xSemaphoreGive(lock);
@@ -731,6 +774,7 @@ static void report() {
         if(heard) {
             update::handheldAnswered();
             lent::visit(until);                                          // First of what follows the Hello: a reading is worth less with every moment.
+            kicks::visit(until);
             // The details, for the handheld's NODES page: once a visit, and not asked again if it does not arrive.
             nodelink::Diagnostics more;
             more.dwellMs=plan.dwellMs;more.active=plan.active;more.planSum=nodelink::planSum(plan);
@@ -787,7 +831,8 @@ static void report() {
         }
     }
     // The Bluetooth devices waiting, likewise. What is not acknowledged goes back to wait, behind
-    // anything heard since; with no handheld it is let go.
+    // anything heard since, and so does all of it at a visit the handheld missed, for as long as networks do
+    // (below); with no handheld it is let go.
     if(blue::role) {
         xSemaphoreTake(blue::lock,portMAX_DELAY);
         const size_t count=blue::queued;
@@ -803,12 +848,9 @@ static void report() {
             if(!toHandheld(frame,writer.size(),until)){next=first;break;}
             blue::sent=blue::sent+writer.count();
         }
-        if(heard && next<count) {
+        if((heard || (haveHandheld && silentVisits<3)) && next<count) {
             xSemaphoreTake(blue::lock,portMAX_DELAY);
-            for(;next<count;++next) {
-                size_t at=0;while(at<blue::queued && memcmp(blue::queue[at].address,blue::sending[next].address,6))++at;
-                if(at==blue::queued)blue::put(blue::sending[next]);       // One heard again since keeps the newer reading.
-            }
+            if(blue::role)for(;next<count;++next)blue::put(blue::sending[next],true);
             xSemaphoreGive(blue::lock);
         }
     }
@@ -1007,7 +1049,11 @@ void setup() {
 #endif
     skateboard::core::probeKnown()=lookout::flockProbe;          // A Flock camera's way of asking reaches the handheld as the name asked for.
     listenerReady=c5::NodeScanListener::begin(LOOKOUT_NODE_LISTEN_DATA);
-    c5::NodeScanListener::every(lent::frame);                            // Heeded only while this node is lent and sitting.
+    kicks::run.first(static_cast<uint16_t>(esp_random()));kicks::beacons.first(static_cast<uint16_t>(esp_random()));
+    c5::NodeScanListener::every([](const uint8_t* heard,size_t length,int8_t signal,uint8_t channel) {
+        lent::frame(heard,length,signal,channel);                        // Heeded only while this node is lent and sitting.
+        kicks::frame(heard,length,signal,channel);                       // A run counts only while it is on its round.
+    });
     lent::sweeping::begin();                                             // The sweeper for a band asked of it while lent.
     Serial.println(imageMark);
     Serial.printf("NODE,start,reset=%u,starts=%u,build=%s,link=%d,rid_listener=%d,network=%d,channels=%u,meeting_channel=%u,kept_handheld=%d\n",resetWhy,startsKept,LOOKOUT_BUILD,up,listenerReady,LOOKOUT_NODE_NETWORK,plan.count,nodelink::reportChannel,startedWithHandheld);
@@ -1046,7 +1092,9 @@ void loop() {
         const uint32_t visitAt=millis();
 #endif
         const uint32_t listenedFrom=millis();
+        kicks::stay(channel);
         const bool ok=scanChannel(channel);
+        kicks::left();
         if(ok && listening)c5::NodeScanListener::listened(channel,millis()-listenedFrom);
         listenMs+=millis()-listenedFrom;++channelVisits;
 #ifdef LOOKOUT_PRODUCTIVE_BENCH
@@ -1072,7 +1120,9 @@ void loop() {
     // The meeting channel, once a visit, on the way in: outside the plan, so no sweep counts it.
     if(plan.count && !lentNow) {
         const uint32_t listenedFrom=millis();
+        kicks::stay(nodelink::reportChannel);
         const bool ok=scanChannel(nodelink::reportChannel);
+        kicks::left();
         if(ok && listening)c5::NodeScanListener::listened(nodelink::reportChannel,millis()-listenedFrom);
         listenMs+=millis()-listenedFrom;++meetingScans;
 #ifdef LOOKOUT_NODE_TUNE_BENCH
@@ -1108,6 +1158,7 @@ void loop() {
     static uint32_t told=0;
     if(millis()-told>=10000) {
         told=millis();
+        kicks::line();
         Serial.printf("NODE,sweeps=%lu,held=%u,sent=%lu,handheld=%d,delivered=%lu,not_delivered=%lu,retries=%lu,assigns=%lu,over=%lu,details=%lu,activity=%lu,devices=%lu,devices_over=%lu,free=%u,up_ms=%lu,listen_ms=%lu,meeting_ms=%lu,channel_visits=%lu,meetings=%lu,meeting_scans=%lu,standing=%u,standings=%lu,looks=%lu,moved=%lu,assigns_other=%lu\n",
                       static_cast<unsigned long>(sweep.completed),static_cast<unsigned>(carried),static_cast<unsigned long>(networksSent),haveHandheld,
                       static_cast<unsigned long>(delivered),static_cast<unsigned long>(notDelivered),static_cast<unsigned long>(retries),

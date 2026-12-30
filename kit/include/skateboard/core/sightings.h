@@ -186,7 +186,8 @@ using NetworkStore=skateboard::SnapshotStore<NetworkTable>;
 using NetworkPins=skateboard::PinSet<4>;
 // Which row makes way when the table is full and another network turns up, or `count` for
 // none. First whatever has gone unheard longest, if that is over a minute; otherwise the
-// weakest. A pinned row is never chosen.
+// weakest, one that has raised a notice only when there is no other: raised and dropped in one
+// busy pass, it was on no table the pages ever saw, and nobody was told. A pinned row is never chosen.
 inline constexpr uint16_t staleSeconds=60;
 template <typename Table> std::size_t rowToDrop(const Table& t,const NetworkPins& pins) {
     std::size_t stale=t.count,weak=t.count;
@@ -194,7 +195,7 @@ template <typename Table> std::size_t rowToDrop(const Table& t,const NetworkPins
         const auto& r=t.rows[i];
         if(pins.holds(r.id))continue;
         if(r.lastSeconds>staleSeconds && (stale==t.count || r.lastSeconds>t.rows[stale].lastSeconds))stale=i;
-        if(weak==t.count || r.signal<t.rows[weak].signal)weak=i;
+        if(weak==t.count || (!r.hit!=!t.rows[weak].hit?!r.hit:r.signal<t.rows[weak].signal))weak=i;
     }
     return stale!=t.count?stale:weak;
 }

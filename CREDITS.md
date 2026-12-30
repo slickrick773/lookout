@@ -76,6 +76,11 @@ Read the same way from its own image. It too is built with ESP-IDF alone, with n
 | GCC's support libraries, C++'s among them | Free Software Foundation | GPL 3 with the runtime exception, which allows this use |
 | Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` |
 
+## Map data
+
+The 4.3" board's maps are drawn from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors,
+under the Open Database Licence. None comes with Lookout but the picture of one in the README; a map you make carries the credit, and the board shows it.
+
 ## Thanks, for facts and ideas (no code)
 
 - [SGT. WARHOG](https://github.com/0ct0sec/SGTWARHOG) by 0ct0 (MIT): how the C5's radio can be read raw, and the idea of

@@ -406,9 +406,9 @@ static lookout::airalert::Findings airFound{airLocation};
 static size_t takeDevicesAndAir(void* context,skateboard::core::HeardDevice* room,size_t space) {
     const size_t n=busy::takeDevices(context,room,space);
     static uint32_t told=0;
-    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.twinsHeld()+airFound.twinsDropped()+airFound.logDropped();
-    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,log_dropped=%lu\n",static_cast<unsigned long>(airFound.pwnBeacons()),
-        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.twinsHeld()),static_cast<unsigned long>(airFound.twinsDropped()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.logDropped()));}
+    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.twinsHeld()+airFound.twinsDropped()+airFound.logDropped()+airFound.pwnHanded()+airFound.floodsHanded();
+    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,floods_handed=%lu,pwn_handed=%lu,log_dropped=%lu\n",static_cast<unsigned long>(airFound.pwnBeacons()),
+        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.twinsHeld()),static_cast<unsigned long>(airFound.twinsDropped()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.floodsHanded()),static_cast<unsigned long>(airFound.pwnHanded()),static_cast<unsigned long>(airFound.logDropped()));}
     return n;
 }
 static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t kept) {
@@ -708,7 +708,7 @@ static lookout::BleHearing bleHearing;
 // What radio nodes that listen for Bluetooth alone (src/node_roles.h) have heard since the last
 // pass: put here by the node link in the Wi-Fi task, taken by the Bluetooth scan at the end of
 // each of its passes, so it reaches the table, the list and the card as if this board had
-// heard it. A device waiting twice keeps the stronger reading.
+// heard it. A device waiting twice keeps the stronger reading and all that is known of it.
 namespace bluenode {
 using Heard=skateboard::core::BleHeard;
 constexpr size_t most=c5::BleScan::mostFromOthers;
@@ -748,11 +748,7 @@ static void take(const Heard& d) {
     portENTER_CRITICAL(&guard);
     size_t at=0;while(at<count && memcmp(waiting[at].address,d.address,6))++at;
     if(at<count) {
-        Heard& w=waiting[at];repeat=true;
-        const bool stronger=skateboard::core::bleSignalAvailable(d.signal) && (!skateboard::core::bleSignalAvailable(w.signal) || d.signal>w.signal);
-        const int8_t best=stronger?d.signal:w.signal;
-        if(d.name[0] || !w.name[0])w=d;
-        w.signal=best;
+        repeat=true;waiting[at]=skateboard::core::bleJoined(d,waiting[at]);   // What either node knew of it.
     } else if(count<most)waiting[count++]=d;
     else full=true;
     portEXIT_CRITICAL(&guard);
@@ -936,8 +932,11 @@ static void step();
 static void task(void*) {for(;;){step();vTaskDelay(pdMS_TO_TICKS(20));}}
 static void begin() {
     WsC5_35::Gps::begin();
-    // It uses about 2.2 KB.
-    if(xTaskCreate(task,"gps",4608,nullptr,1,&taskHandle)!=pdPASS){taskHandle=nullptr;Serial.println("GPS,task=0");}
+    // It uses about 2.3 KB. In external memory, which the radios cannot use, so that the 4.6 KB are left to them.
+    // For that nothing in step() may write the flash or read it by the flash calls (settings, the update slots):
+    // while those run, external memory cannot be reached. It does bus work, sets the clock and prints.
+    if(xTaskCreateWithCaps(task,"gps",4608,nullptr,1,&taskHandle,MALLOC_CAP_SPIRAM)!=pdPASS &&
+       xTaskCreate(task,"gps",4608,nullptr,1,&taskHandle)!=pdPASS){taskHandle=nullptr;Serial.println("GPS,task=0");}
 }
 // The last position the GPS task published. Safe from any task.
 static skateboard::gps::Position now() {
@@ -2626,7 +2625,14 @@ static void step(const char* part) {
 // (esp_heap_caps.h, heap_caps_get_minimum_free_size). So the least seen is kept here, looked at
 // once a second and at each Wi-Fi pass; a dip shorter than that can be missed.
 static std::atomic<uint32_t> psramLow{UINT32_MAX};
+// Of internal memory only what the radios can use, which leaves out the 16 KB of the low-power part: MEM's
+// `internal_free` has both, and stood at 11 KB with 1 left here. Its least is since the last MEM line.
+static constexpr uint32_t radioCaps=MALLOC_CAP_INTERNAL|MALLOC_CAP_DMA;
+static std::atomic<uint32_t> radioLow{UINT32_MAX};
 static uint32_t look() {
+    const uint32_t radio=heap_caps_get_free_size(radioCaps);
+    uint32_t least=radioLow.load();
+    while(radio<least && !radioLow.compare_exchange_weak(least,radio)){}
     const uint32_t free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     uint32_t low=psramLow.load();
     while(free<low && !psramLow.compare_exchange_weak(low,free)){}
@@ -2634,10 +2640,11 @@ static uint32_t look() {
 }
 static void report() {
     look();
-    Serial.printf("MEM,internal_free=%u,internal_low=%u,internal_largest=%u,psram_free=%u,psram_low=%u,psram_largest=%u\n",
+    Serial.printf("MEM,internal_free=%u,internal_low=%u,internal_largest=%u,psram_free=%u,psram_low=%u,psram_largest=%u,radio_free=%u,radio_least=%u,radio_largest=%u\n",
                   unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
                   unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)),unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-                  unsigned(psramLow.load()),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)));
+                  unsigned(psramLow.load()),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)),
+                  unsigned(heap_caps_get_free_size(radioCaps)),unsigned(radioLow.exchange(UINT32_MAX)),unsigned(heap_caps_get_largest_free_block(radioCaps)));
     static auto* tasks=static_cast<TaskStatus_t*>(heap_caps_malloc(32*sizeof(TaskStatus_t),MALLOC_CAP_SPIRAM));   // Not in internal memory.
     if(!tasks)return;
     const UBaseType_t n=uxTaskGetSystemState(tasks,32,nullptr);
@@ -3273,6 +3280,13 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         if(ownKnown.load(std::memory_order_acquire) && !memcmp(header.node,ownEnd,3) && link::readDrive(frame,length,ask))
             driveAsk.store(0x80000000u|static_cast<uint32_t>(ask.want)<<16|ask.asking,std::memory_order_release);
         return;
+    }
+    if(header.kind==link::Alerts && !asNode.load(std::memory_order_relaxed)) {   // One of its own nodes, of a run of deauth frames or a Pwnagotchi it heard on its round: this board's own alert.
+        const uint32_t at=millis();size_t slot=0;while(slot<mostNodes && !(known[slot].used && !memcmp(known[slot].id,header.node,3)))++slot;
+        if(slot<mostNodes && live(known[slot],at)) {
+            if(!lookout::told::nodeRunsTo(airFound,frame,length,at))refusedFrames.fetch_add(1,std::memory_order_relaxed);
+            return;
+        }
     }
     if(header.kind==link::Alerts) {                // What a manager has told its holder: taken here once each, shown by the loop.
         if(lookout::told::Heard* heard=toldHeard.load(std::memory_order_acquire)) {

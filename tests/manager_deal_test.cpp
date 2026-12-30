@@ -42,6 +42,15 @@ int main() {
         bool five=false;for(unsigned i=0;i<p.count;++i)five=five || p.channels[i]>14;
         assert(five);
     }
+    {   // Those that look for networks: not a node with no Wi-Fi to sweep with, which alone leaves the board to its own
+        // scan, nor one that listens for Bluetooth, nor one that is lent.
+        Deal deal;link::Status zero;zero.build=lookout::NodeRoles::firstClassic;
+        assert(!deal.sweeping(1000) && deal.hello(a,zero,1000,true,p));deal.radio(a,link::BluetoothLe|link::BluetoothClassic);
+        assert(deal.hello(a,zero,1100,true,p) && p.bluetooth && deal.live(1100)==1 && deal.sweeping(1100)==0);
+        assert(deal.hello(b,s,1200,true,p) && deal.live(1200)==2 && deal.sweeping(1200)==1);
+        assert(deal.hello(b,s,1300,true,p,0,{},b) && deal.sweeping(1300)==0 && deal.hello(b,s,1400,true,p) && deal.sweeping(1400)==1);
+        assert(deal.hello(a,zero,1200+Deal::goneMs,true,p) && deal.sweeping(1400+Deal::goneMs)==0);
+    }
     {   // Every place live: one more is turned away; a node's build before the role is never given it.
         Deal deal;link::Status old;old.build=8;
         for(unsigned i=0;i<Deal::most;++i){const uint8_t id[3]{0x10,0,static_cast<uint8_t>(i)};assert(deal.hello(id,old,1000,true,p) && !p.bluetooth);}

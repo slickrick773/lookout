@@ -82,6 +82,7 @@ static void watch(uint32_t now,bool busy) {
     std::printf("S31CHARGE,start=1,heap=%u\n",static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));gauge::line();
     for(;;) {
         const uint32_t now=millis();
+        if(gauge::setting())gauge::step(now);                  // The cell's size being set: a step at a pass.
         if(now-readAt>=readEveryMs){readAt=now;gauge::step(now);tell();}
         if(now-toldAt>=10000){toldAt=now;std::printf("S31CHARGE,on=1,lit=%d,minutes=%lu\n",lit,(unsigned long)((now-began)/60000));gauge::line();}
         const bool isDown=down();

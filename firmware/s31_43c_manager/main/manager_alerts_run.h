@@ -67,9 +67,12 @@ static void begin(lookout::LookoutFeeds& feeds,lookout::NetworkTracker& wifi,loo
         skateboard::core::remoteIdHeard()=[](const uint8_t address[6],const uint8_t* messages,std::size_t size){drones->heard(address,messages,size);};
     }
 }
-// In the radio's task: quick, nothing waited for, nothing printed.
-static void frame(const uint8_t* bytes,std::size_t length) {
-    if(rules::droneFrame(bytes,length))droneFrames.fetch_add(1,std::memory_order_relaxed);
+// In the radio's task: quick, nothing waited for, nothing printed. True for a drone's broadcast, which the list is
+// then given (manager_solo_run.h).
+static bool frame(const uint8_t* bytes,std::size_t length) {
+    const bool drone=rules::droneFrame(bytes,length);
+    if(drone)droneFrames.fetch_add(1,std::memory_order_relaxed);
+    return drone;
 }
 
 // The chip's store, as the handheld reads its own: nothing kept, a record of the wrong size, or a store that

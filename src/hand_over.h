@@ -68,7 +68,7 @@ template<class Row,class Send> Sent giveClients(const Row* rows,std::size_t coun
     go();
     return out;
 }
-// Bluetooth devices heard and not handed over yet, each once: its last word, the strongest level, and a name once heard.
+// Bluetooth devices heard and not handed over yet, each once: its last word, the strongest level, and what was known of it before.
 // Put in by the Bluetooth scan's task and taken by the Wi-Fi scan's: the caller guards both.
 class Waiting {
 public:
@@ -78,9 +78,7 @@ public:
         std::size_t at=0;while(at<count_ && std::memcmp(rows_[at].address,d.address,6))++at;
         if(at==most){++noRoom_;return false;}
         if(at==count_){rows_[count_++]=d;return true;}
-        Heard& w=rows_[at];const Heard was=w;w=d;
-        if(!skateboard::core::bleSignalAvailable(d.signal) || (skateboard::core::bleSignalAvailable(was.signal) && was.signal>d.signal))w.signal=was.signal;
-        if(!d.name[0]){std::memcpy(w.name,was.name,sizeof w.name);w.shortenedName=was.shortenedName;}
+        rows_[at]=skateboard::core::bleJoined(d,rows_[at]);
         return true;
     }
     // One frame of them, taken out of here; zero with none waiting.

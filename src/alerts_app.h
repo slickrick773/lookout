@@ -9,6 +9,7 @@
 #include "drone_facts.h"
 #include "mine_list.h"
 #include "tag_places.h"
+#include "truck_group.h"
 #include "finder.h"
 #include "turn.h"
 #include "radar.h"
@@ -37,7 +38,7 @@ namespace lookout {
 class AlertsApp final : public SectionApp {
     bool history_=false;
     static constexpr skateboard::Action OpenPressedMatch=9,OpenMore=15;
-    MineList mine_{};const DroneFacts* drones_=nullptr;const TagPlaces* tagPlaces_=nullptr;bool here_=false;double hereNorth_=0,hereEast_=0;
+    MineList mine_{};trucks::TruckGroup trucks_{};const DroneFacts* drones_=nullptr;const TagPlaces* tagPlaces_=nullptr;bool here_=false;double hereNorth_=0,hereEast_=0;
 public:
     enum Page : uint32_t {Alerts=1,Alert,Watch,WatchAdd,WatchRemove,Hunt,Pick,More,Around};
     static constexpr std::size_t watchCap=8,liveCap=skateboard::core::networkCapacity+2*skateboard::core::deviceCapacity,ackCap=256;
@@ -94,10 +95,21 @@ public:
         bool seen=false;        // Acknowledged, and not new again since; or the holder's own.
         bool mine=false;        // On the holder's own list (mine_list.h).
         uint8_t channel=0;      // A network's channel, for a product that can sit on it while finding; 0 unknown.
+        uint16_t together=0;    // The line that stands for its group (truck_group.h): how many addresses it is for. 0: any other.
         const char* what="";    // What the thing is when the entry's label is a maker's name: BODY CAM, PLATE READER. Empty: the label says.
         bool relayed=false;     // Told by the board that manages the nodes (told_alerts.h), not heard by this board's own radio.
         bool classic=false;     // A Bluetooth device heard by Classic alone: its row says BT where another's says BLE.
+        uint8_t group=0;        // Its pack's line (TruckGroup::line) when it is one of a pack, else 0.
+        uint32_t pack=0;        // And which pack that is, since a line is given to another in time.
+        bool folded() const {return group && !together;}         // In a group, and another stands for it: kept, and on no list.
     };
+    // What a row is called: its label, and with it how many it stands for. `why` stays the plain label.
+    static constexpr std::size_t titleRoom=24;
+    static const char* titled(char (&out)[titleRoom],const LiveAlert& a) {
+        if(a.together>1)std::snprintf(out,sizeof out,"%s x%u",a.why,unsigned(a.together));
+        else std::snprintf(out,sizeof out,"%s",a.why);
+        return out;
+    }
     // An acknowledged alert that goes unheard for this long and is then heard is new again: as
     // long as the detector waits before it warns of the same thing again.
     static constexpr uint32_t ackEndsMs=2*60000;
@@ -108,11 +120,16 @@ public:
     // And by whose hearing it was, this board's or a manager's: each numbers its own warnings, so with the two
     // remembered as one a manager's new telling was listed already acknowledged when its number happened to be
     // this board's, and two rows of one address each undid the other's acknowledgement at every list.
+    // A group's is the group's own: it holds as more join and whichever stands for it, until another group. And a
+    // truck's that stayed is that stay's, which going out of earshot for a while does not end (truck_group.h):
+    // nobody is told of it again when it comes back, so it must not turn red either.
     bool stillSeen(const LiveAlert& a) {
+        if(a.group)return trucks_.seen(a.group);
         const std::size_t i=ackIndex(a);
         if(i==ackCount_)return false;
         Ack& k=acks_[i];
-        if(a.evidence>k.evidence || a.raised!=k.raised || int32_t(a.heardAtMs-k.heardAtMs)>=int32_t(ackEndsMs)) {
+        const bool stay=a.persistence && trucks::grouped(a.why);
+        if(a.evidence>k.evidence || a.raised!=k.raised || (!stay && int32_t(a.heardAtMs-k.heardAtMs)>=int32_t(ackEndsMs))) {
             acks_[i]=acks_[--ackCount_];return false;
         }
         if(int32_t(a.heardAtMs-k.heardAtMs)>0)k.heardAtMs=a.heardAtMs;
@@ -120,6 +137,8 @@ public:
     }
     MineList& mine() {return mine_;}
     const MineList& mine() const {return mine_;}
+    trucks::TruckGroup& trucks() {return trucks_;}
+    const trucks::TruckGroup& trucks() const {return trucks_;}
     // What the board knows besides the tables: what drones say of themselves, and where tags have been heard.
     void facts(const DroneFacts* drones,const TagPlaces* places) {drones_=drones;tagPlaces_=places;}
     // Where the holder is, for saying how far off a drone and its pilot are.
@@ -142,9 +161,10 @@ public:
             at+=take;while(*at==' ')++at;
         }
     }
-    // The network name an air alert carries (an evil twin's), whole: a row's own name has room for twelve letters.
-    // Three are kept, each by its row's key: this board's twin, the one before it whose row was kept under a past
-    // key, and one a manager told. With one, the kept twin lost its name to the next. The one named first goes.
+    // The network name an air alert carries (an evil twin's, a flooded network's), whole: a row's own name has room for
+    // twelve letters. Eight are kept, each by its row's key: a flood for each of its four places, this board's twin,
+    // and those kept under a past key or told by a manager. With one, the kept twin lost its name to the next. The one
+    // named first goes.
     void airNamed(uint32_t key,const char* name) {
         AirName* at=nullptr;
         for(AirName& n:airNames_)if(n.key==key)at=&n;
@@ -155,13 +175,15 @@ public:
         if(l.matched==ByAir)for(const AirName& n:airNames_)if(n.key==l.key)return n.name;
         return "";
     }
-    void live(const LiveAlert* list,std::size_t count) {
-        live_=true;liveCount_=std::min(count,liveCap);
+    // `folded`: how many more follow those, each in a group whose line is among them. They are on no list, but a
+    // page open on one, a tap or a notice that means one, and RADAR's marks go on finding it.
+    void live(const LiveAlert* list,std::size_t count,std::size_t folded=0) {
+        live_=true;liveCount_=std::min(count,liveCap);liveTotal_=std::min(count+folded,liveCap);
         // The holder's own device is seen whatever was acknowledged: without that its row lost MINE and its grey at
         // the next list, and ACK ALL stayed lit for it.
-        for(std::size_t i=0;i<liveCount_;++i){liveAlerts_[i]=list[i];const bool still=stillSeen(list[i]);liveAlerts_[i].seen=still || list[i].mine;}
+        for(std::size_t i=0;i<liveTotal_;++i){liveAlerts_[i]=list[i];const bool still=stillSeen(list[i]);liveAlerts_[i].seen=still || list[i].mine;}
         if(pressedKey_ && !findMatch(pressedKey_))pressedKey_=0;
-        for(std::size_t i=0;i<liveCount_;++i)if(skateboard::core::bleSignalAvailable(liveAlerts_[i].signal))trail_.add(liveAlerts_[i].key,liveAlerts_[i].signal,liveAlerts_[i].heardAtMs);
+        for(std::size_t i=0;i<liveTotal_;++i)if(skateboard::core::bleSignalAvailable(liveAlerts_[i].signal))trail_.add(liveAlerts_[i].key,liveAlerts_[i].signal,liveAlerts_[i].heardAtMs);
         if((current_==Alert || current_==More) && selectedIndex()!=none)lastSelected_=liveAlerts_[selectedIndex()];
         if(current_==Hunt && !free_) {                 // A table's reading of what is being found, when it is a new one.
             const std::size_t index=huntedIndex();
@@ -184,6 +206,21 @@ public:
     const LiveAlert* findMatch(uint32_t key) const {
         const auto index=liveIndex(key);
         return index==none?nullptr:&liveAlerts_[index];
+    }
+    // This board's own row of what a manager told, by the same kind of radio at the same address.
+    const LiveAlert* findOwn(const LiveAlert& told) const {
+        for(std::size_t i=0;i<liveTotal_;++i) {
+            const auto& a=liveAlerts_[i];
+            if(!a.relayed && a.ble==told.ble && !std::strcmp(a.kind,told.kind) && std::equal(a.address,a.address+6,told.address))return &a;
+        }
+        return nullptr;
+    }
+    const LiveAlert* listed(std::size_t i) const {return live_ && i<liveCount_?&liveAlerts_[i]:nullptr;}      // The list's rows, in its order.
+    // Whether two keys are one line of the list: the same row, or two of one group.
+    bool sameLine(uint32_t a,uint32_t b) const {
+        if(a==b)return a!=0;
+        const auto *one=findMatch(a),*other=findMatch(b);
+        return one && other && one->group && one->group==other->group;
     }
     skateboard::Action dispatch(skateboard::PointerEvent event,bool ready) override {
         if(!live_ || !listing())return SectionApp::dispatch(event,ready);
@@ -354,7 +391,7 @@ public:
     std::size_t hunted() const {return hunted_;}
     bool acknowledged(std::size_t alert) const {
         if(!live_)return acked_ & (1u<<alert);
-        return alert<liveCount_ && liveAlerts_[alert].seen;
+        return alert<liveTotal_ && liveAlerts_[alert].seen;
     }
     std::size_t unseen() const {std::size_t n=0;for(std::size_t i=0;i<count();++i)n+=!acknowledged(i);return n;}
     std::size_t watchCount() const {return watchCount_;}
@@ -437,7 +474,7 @@ protected:
     static R evidenceRole(uint8_t e) {return e>=2?R::Danger:e==1?R::Warning:R::Muted;}
     static const char* evidenceWord(uint8_t e) {return e>=2?"HIGH":e==1?"MED":"LOW";}
     int signalNow(std::size_t alert) const {
-        if(live_)return alert<liveCount_?liveAlerts_[alert].signal:-100;
+        if(live_)return alert<liveTotal_?liveAlerts_[alert].signal:-100;
         const int phase=static_cast<int>((beat()+alert*3)%8);
         return mock::alerts[alert].signal+(phase<4?phase:8-phase)*2-4;
     }
@@ -447,7 +484,7 @@ protected:
     struct View {const char* kind;const char* name;const char* why;uint8_t evidence;unsigned firstMinutes,lastSeconds;bool drone,gone;const char* device;const char* what="";};
     static constexpr std::size_t none=~std::size_t{0};
     std::size_t liveIndex(uint32_t key) const {
-        for(std::size_t i=0;i<liveCount_;++i)if(key && liveAlerts_[i].key==key)return i;
+        for(std::size_t i=0;i<liveTotal_;++i)if(key && liveAlerts_[i].key==key)return i;
         return none;
     }
     std::size_t selectedIndex() const {return live_?liveIndex(selectedKey_):selected_;}
@@ -457,14 +494,16 @@ protected:
             const auto& a=mock::alerts[i];
             return {a.kind,a.name,a.why,a.evidence,a.firstMinutes,static_cast<unsigned>((beat()+i)%5),a.drone,false,nullptr};
         }
-        if(i>=liveCount_)return {"","GONE","",0,0,0,false,true,nullptr};
+        if(i>=liveTotal_)return {"","GONE","",0,0,0,false,true,nullptr};
         const auto& a=liveAlerts_[i];
         return {a.kind,a.why,a.why,a.evidence,a.firstMinutes,uint32_t(huntNow_-a.heardAtMs)/1000,false,false,a.name,a.what?a.what:""};
     }
     vendor::Detail vendor_{};
     struct AirName {uint32_t key=0;char name[33]{};};
-    std::array<AirName,3> airNames_{};uint8_t airNameNext_=0;
+    std::array<AirName,8> airNames_{};uint8_t airNameNext_=0;
     std::array<std::array<char,40>,maxRows> rowLine_{};
+    struct RowTitle {char text[titleRoom]{};};
+    std::array<RowTitle,trucks::TruckGroup::lines> rowTitle_{};   // A pack's line needs one of its own.
     void build() override {
         vendor_.wanted=0;
         // With a detector's own alerts there is no WATCH tab: nothing checks against that list.
@@ -483,7 +522,7 @@ protected:
             for(std::size_t i=window.first;i<window.first+window.count;++i) {
                 const View a=at(i);const bool seen=acknowledged(i);
                 char age[12];skateboard::lastHeardAge(age,sizeof age,a.lastSeconds);
-                auto& r=row(a.name,"");r.action=RowBase+i;r.id=i+1;
+                auto& r=row(live_ && i<liveCount_ && liveAlerts_[i].group?titled(rowTitle_[liveAlerts_[i].group].text,liveAlerts_[i]):a.name,"");r.action=RowBase+i;r.id=i+1;
                 // Level, which radio heard it, what it is when the title is a maker's name, and how long ago.
                 // Longer than the page's shared texts hold, so each row on screen has one of its own.
                 auto& line=rowLine_[(i-window.first)%rowLine_.size()];
@@ -714,6 +753,8 @@ protected:
                 auto& a=liveAlerts_[selectedIndex()];
                 if(a.mine)own(a);
                 else if(!a.seen)acknowledge(a);
+                else if(a.group && trucks_.pack(a.group)!=a.pack)break;       // The line is another pack's since: read it again.
+                else if(a.group){trucks_.see(a.group,false);a.seen=false;++ackRevision_;}
                 else {const std::size_t i=ackIndex(a);if(i<ackCount_)acks_[i]=acks_[--ackCount_];a.seen=false;++ackRevision_;}
             }
             else if(action==ButtonB)acked_^=1u<<selected_;
@@ -793,6 +834,13 @@ private:
         if(d.pilotId[0]){field("PILOT ID","");field("",text("%s",d.pilotId));}
     }
     void acknowledge(LiveAlert& a) {
+        if(a.group) {                                  // Every row of it, or a notice about one behind the line stayed up.
+            const uint8_t group=a.group;
+            if(trucks_.pack(group)!=a.pack)return;     // Its line is another pack's since this was drawn, and nobody has read that.
+            trucks_.see(group,true);++ackRevision_;
+            for(std::size_t i=0;i<liveTotal_;++i)if(liveAlerts_[i].group==group)liveAlerts_[i].seen=true;
+            return;
+        }
         std::size_t i=ackIndex(a);
         if(i==ackCount_) {
             if(ackCount_<ackCap)++ackCount_;
@@ -804,7 +852,8 @@ private:
     // The alerts not acknowledged, as one number: another when one is added, or raised again.
     uint32_t unseenSum() const {
         uint32_t sum=0;
-        for(std::size_t i=0;i<liveCount_;++i)if(!liveAlerts_[i].seen)sum+=(liveAlerts_[i].key^uint32_t(liveAlerts_[i].raised)<<12^uint32_t(liveAlerts_[i].evidence)<<28)*2654435761u+1;
+        // A group's line is one thing whoever stands for it and however many have joined: another only when the group is.
+        for(std::size_t i=0;i<liveCount_;++i)if(!liveAlerts_[i].seen)sum+=liveAlerts_[i].group?(liveAlerts_[i].pack+1)*2246822519u+1:(liveAlerts_[i].key^uint32_t(liveAlerts_[i].raised)<<12^uint32_t(liveAlerts_[i].evidence)<<28)*2654435761u+1;
         return sum;
     }
     Page current_=Alerts;
@@ -845,12 +894,12 @@ private:
         radarMakerNext();
         Radar::Seen* const seen=radar_->scratch();
         radar_->unpinAll();
-        for(std::size_t i=0;i<liveCount_;++i)radar_->pin(liveAlerts_[i].address);
+        for(std::size_t i=0;i<liveTotal_;++i)radar_->pin(liveAlerts_[i].address);
         const std::size_t heard=radar_->solve(huntNow_,seen,Radar::most);
         // The filters, before the loudest are chosen for the glass: with a kind off, or only the named wanted, the
         // glass is filled from what is left. An alert is on the glass whatever is asked for.
         const auto alerting=[&](const Radar::Contact& c) {
-            for(std::size_t k=0;k<liveCount_;++k)if(liveAlerts_[k].ble==c.ble && !std::memcmp(liveAlerts_[k].address,c.address,6))return true;
+            for(std::size_t k=0;k<liveTotal_;++k)if(liveAlerts_[k].ble==c.ble && !std::memcmp(liveAlerts_[k].address,c.address,6))return true;
             return false;
         };
         std::size_t kept=0,matching=0;
@@ -875,7 +924,7 @@ private:
         for(std::size_t i=0;i<drawn;++i) {
             const auto& c=*seen[i].contact;
             const LiveAlert* alert=nullptr;
-            for(std::size_t k=0;k<liveCount_ && !alert;++k)if(liveAlerts_[k].ble==c.ble && !std::memcmp(liveAlerts_[k].address,c.address,6))alert=&liveAlerts_[k];
+            for(std::size_t k=0;k<liveTotal_ && !alert;++k)if(liveAlerts_[k].ble==c.ble && !std::memcmp(liveAlerts_[k].address,c.address,6))alert=&liveAlerts_[k];
             const skateboard::ItemId id=static_cast<skateboard::ItemId>(radar_->index(&c)+1);
             auto& d=radarDots_[n];
             std::size_t louder=0;
@@ -956,7 +1005,7 @@ private:
         std::copy(liveAlerts_[index].address,liveAlerts_[index].address+6,out);channel=liveAlerts_[index].channel;
         return true;
     }
-    bool live_=false,manages_=false;std::size_t liveCount_=0;uint32_t selectedKey_=0,huntedKey_=0,pressedKey_=0;
+    bool live_=false,manages_=false;std::size_t liveCount_=0,liveTotal_=0;uint32_t selectedKey_=0,huntedKey_=0,pressedKey_=0;
     std::array<LiveAlert,liveCap> liveAlerts_{};
     std::array<std::array<char,entryCap>,watchCap> watch_{};
 };

@@ -5,7 +5,7 @@ They have been watching you for years. Lookout watches back.
 A handheld that listens to Wi-Fi (2.4 and 5 GHz) and Bluetooth and tells you when a plate reader, camera, tracker or drone it knows is near.
 It says what matched and why. A match is a reason to look, not proof.
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Get v0.6.1](../../releases/latest) · [Release notes](docs/releases/v0.6.1.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Get v0.7.0](../../releases/latest) · [Release notes](docs/releases/v0.7.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.3.0/home.png" width="45%" alt="Home: a plate reader heard nearby, and what else is around">
@@ -148,7 +148,7 @@ one starts on trial: if it does not run well for a minute, the old one comes bac
 
 ### Offline
 
-The same page is in `lookout-0.6.1-installer.zip` from [the release](../../releases/latest): unzip it, run
+The same page is in `lookout-0.7.0-installer.zip` from [the release](../../releases/latest): unzip it, run
 `python3 -m http.server 8765 --bind 127.0.0.1` in that folder and open `http://127.0.0.1:8765`. Opening `index.html`
 straight from the folder does not work.
 
@@ -159,13 +159,13 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 | File | What |
 | --- | --- |
-| `lookout-0.6.1-installer.zip` | The flasher and its images, to run offline |
-| `lookout-0.6.1-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
-| `lookout-0.6.1-nodes.bin` | The node images as the handheld's own flash carries them |
+| `lookout-0.7.0-installer.zip` | The flasher and its images, to run offline |
+| `lookout-0.7.0-card.zip` | What goes in a card's top folder: the makers' names and the signed node images |
+| `lookout-0.7.0-nodes.bin` | The node images as the handheld's own flash carries them |
 | `lookout_board_1.bin` `lookout_board_1.upd` | The 4.3" board's own update and its signed description, for its card or for CHECK ONLINE |
 | `lookout_board_2.bin` `lookout_board_2.upd` | The handheld's, the same |
-| `lookout-0.6.1-papers.zip` | The disclaimer, the credits and the licences' texts |
-| `lookout-0.6.1-handheld-relink.zip` `lookout-0.6.1-node-xiao-relink.zip` `lookout-0.6.1-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
+| `lookout-0.7.0-papers.zip` | The disclaimer, the credits and the licences' texts |
+| `lookout-0.7.0-handheld-relink.zip` `lookout-0.7.0-node-xiao-relink.zip` `lookout-0.7.0-node-tdongle-relink.zip` | Each image's compiled parts, the source of the Arduino core and its libraries, and the script that links them again |
 | `SHA256SUMS.txt` | Checksums of all of the above |
 
 </details>
@@ -175,7 +175,7 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 - Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
   matched here. What came since is in the release notes: [v0.2.0](docs/releases/v0.2.0.md), [v0.3.0](docs/releases/v0.3.0.md),
   [v0.4.0](docs/releases/v0.4.0.md), [v0.5.0](docs/releases/v0.5.0.md), [v0.6.0](docs/releases/v0.6.0.md),
-  [v0.6.1](docs/releases/v0.6.1.md).
+  [v0.6.1](docs/releases/v0.6.1.md), [v0.7.0](docs/releases/v0.7.0.md).
 - On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
   minutes, no card error.
 

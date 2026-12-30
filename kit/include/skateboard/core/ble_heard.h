@@ -104,4 +104,17 @@ inline BleMerge mergeBle(DeviceKind::Sighting* heard, char (*names)[bleNameMost 
     if (h.company == noCompany && d.company == noCompany && d.makerData != 0xFFFF && d.serviceFromData && h.service == d.services[0]) h.makerData = d.makerData;
     return fresh ? BleMerge::Added : BleMerge::Joined;
 }
+// One device heard twice before it was handed on: what waits is one row that knows all of it. The newer
+// hearing is kept as it is, its maker's data above all, since a device may send one thing and then another;
+// from the older comes only what the newer lacks, by mergeBle's rules, and the stronger reading.
+inline BleHeard bleJoined(const BleHeard& newer, const BleHeard& older) {
+    if (std::memcmp(newer.address, older.address, 6)) return newer;
+    DeviceKind::Sighting one{};
+    char name[1][bleNameMost + 1]; bool fromData[1]; std::size_t kept = 0;
+    mergeBle(&one, name, fromData, kept, 1, newer);
+    mergeBle(&one, name, fromData, kept, 1, older);
+    // mergeBle takes the data that comes second, for a service that is this entry's own: here that is the older.
+    if (one.company == noCompany && newer.makerData != 0xFFFF && newer.serviceFromData && one.service == newer.services[0]) one.makerData = newer.makerData;
+    return BleHeard::from(one, fromData[0]);
+}
 } // namespace skateboard::core

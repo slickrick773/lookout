@@ -4,6 +4,7 @@
 #include "alert_card.h"
 #include "alert_family.h"
 #include "name_watchlist.h"
+#include "told_alerts.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -159,6 +160,164 @@ int main() {
         Findings g;Findings::Event gev[3];uint32_t gms=1000;const uint8_t net[6]={0x0C,0,0,0,0,1};auto de=frame(0xC0,other,net);
         for(int i=0;i<40;++i)g.frame(de.data(),de.size(),-50,1,gms+=Findings::quietMs+1);
         assert(g.events(gev,3,gms)==0 && g.floods()==0);
+    }
+    // A node on its round. `every`: a tool's frames on channel 6, one each so many milliseconds, from second 10 on; the node
+    // stays 110 ms on each of `round` channels. Returns when it had a run to tell, in seconds since the first frame, or 0.
+    const uint8_t hit[6]={0x0A,0,0,0,0,9};const auto kick=frame(0xC0,other,hit);
+    const auto ride=[&](unsigned round,double every,double lasts,bool resent=false)->double {
+        Passing p;auto one=kick;if(resent)one[1]|=0x08;
+        double next=10000;Passing::Run out[Passing::slots];
+        for(uint32_t t=0,k=0;t<200000;t+=110,++k) {
+            const uint32_t at=k%round;const uint8_t channel=static_cast<uint8_t>(!at?6:at<6?at:at<13?at+1:36+4*(at-13));
+            p.stay(channel,t);
+            for(;next<t+110 && next<10000+lasts*1000;next+=every)if(channel==6 && next>=t)p.frame(one.data(),one.size(),-60,static_cast<uint32_t>(next));
+            p.left(t+110);
+            if(k%8==0 && p.take(out,Passing::slots,t+110)){assert(out[0].channel==6 && !std::memcmp(out[0].address,hit,6));return (t+110-10000)/1000.0;}
+        }
+        assert(!p.runs());return 0;
+    };
+    {   // Its share of the channels small or large, a tool at full speed is told within a few rounds; the sender's own repeats never.
+        assert(ride(3,5,60)>0 && ride(3,5,60)<3 && ride(13,5,60)<6 && ride(38,5,60)>0 && ride(38,5,60)<15);
+        assert(!ride(3,5,60,true) && !ride(38,5,60,true));
+        // A few a second is what this cannot tell, and does not claim.
+        assert(!ride(38,1000,120) && !ride(3,250,120));
+        std::printf("air alerts: a node tells of 200 frames a second in %.1f s with 3 channels, %.1f s with 13, %.1f s with 38; of 25 a second in %.1f, %.1f and %.1f s (0: not told)\n",
+                    ride(3,5,60),ride(13,5,60),ride(38,5,60),ride(3,40,120),ride(13,40,120),ride(38,40,120));
+    }
+    {   // Thirty are needed in five seconds of listening and half a minute by the clock: ordinary frames, a few at each stay, are no run.
+        Passing p;Passing::Run out[Passing::slots];uint32_t t=1000;
+        for(int stay=0;stay<200;++stay,t+=6000){p.stay(11,t);for(int i=0;i<5;++i)p.frame(kick.data(),kick.size(),-60,t+i*10);p.left(t+110);}
+        assert(!p.runs() && !p.take(out,Passing::slots,t) && p.frames()==1000);
+        // The same three heard by twelve nodes are three to each: no node has a run to tell.
+        for(int node=0;node<12;++node){Passing n;n.stay(1,t);for(int i=0;i<3;++i)n.frame(kick.data(),kick.size(),-60,t+i);n.left(t+110);assert(!n.take(out,Passing::slots,t+110));}
+        // Nothing between stays, and nothing on a channel that is none.
+        for(int i=0;i<60;++i)p.frame(kick.data(),kick.size(),-60,t+i);
+        p.stay(20,t);for(int i=0;i<60;++i)p.frame(kick.data(),kick.size(),-60,t+i);p.left(t+110);
+        assert(p.frames()==1000 && !p.runs());
+    }
+    {   // One run is one, though it is heard beside its own channel too: given where it is loudest, under one number; again only when
+        // more of it is heard; again when the frame that carried it did not arrive; and over after a minute without.
+        Passing p;p.first(0xFFFF);Passing::Run out[Passing::slots];uint32_t t=1000;
+        const auto burst=[&](uint8_t channel,int8_t dbm,int count){p.stay(channel,t);for(int i=0;i<count;++i)p.frame(kick.data(),kick.size(),dbm,t+i);p.left(t+=110);};
+        burst(5,-75,40);burst(6,-50,40);burst(7,-72,40);
+        assert(p.take(out,Passing::slots,t)==1 && out[0].channel==6 && out[0].signal==-50 && out[0].number==1 && p.runs()==1);
+        assert(!p.take(out,Passing::slots,t));burst(6,-55,1);assert(p.take(out,Passing::slots,t)==1 && out[0].signal==-55 && out[0].number==1);
+        p.notSaid();assert(p.take(out,Passing::slots,t)==1 && !p.take(out,Passing::slots,t));
+        // The odd frame that comes after a run is not the run going on, however long it is kept up; the next run is a new one.
+        for(int i=0;i<72;++i){t+=50000;burst(6,-55,1);assert(!p.take(out,Passing::slots,t));}
+        burst(6,-55,40);assert(p.take(out,Passing::slots,t)==1 && out[0].number==2 && p.runs()==2);
+        t+=Passing::goneMs;assert(!p.take(out,Passing::slots,t));burst(6,-55,29);assert(!p.take(out,Passing::slots,t));burst(6,-55,1);
+        assert(p.take(out,Passing::slots,t)==1 && out[0].number==3 && p.runs()==3);
+    }
+    {   // A run nobody was there to be told of is not told once it is over, though odd frames go on; one told late says when it last ran.
+        Passing p;Passing::Run out[Passing::slots];uint32_t t=1000;
+        const auto burst=[&](int count){p.stay(6,t);for(int i=0;i<count;++i)p.frame(kick.data(),kick.size(),-60,t+i);p.left(t+110);};
+        burst(40);for(int i=0;i<20;++i){t+=40000;burst(1);}
+        assert(!p.take(out,Passing::slots,t+110));
+        burst(40);const uint32_t ran=t+39;t+=40000;burst(1);assert(p.take(out,Passing::slots,t+110)==1 && out[0].heardAtMs==ran);
+    }
+    {   // The odd frame of many a network does not keep a flood from being counted.
+        Passing p;Passing::Run out[Passing::slots];uint32_t t=1000;
+        for(int stay=0;stay<6;++stay,t+=2000) {
+            p.stay(11,t);
+            for(int i=0;i<40;++i) {
+                const uint8_t odd[6]={0x0E,0,0,0,static_cast<uint8_t>(stay),static_cast<uint8_t>(i)};const auto f=frame(0xA0,other,odd);
+                p.frame(f.data(),f.size(),-80,t+i*2);if(i%4<2)p.frame(kick.data(),kick.size(),-60,t+i*2);
+            }
+            p.left(t+110);
+        }
+        assert(p.runs()==1 && p.take(out,Passing::slots,t)==1 && !std::memcmp(out[0].address,hit,6));
+    }
+    {   // By the link to its board: two nodes that heard the one flood, and the board that hears it too, are one alert, which lasts as
+        // long as they go on telling of it, and a new one after that.
+        namespace link=skateboard::core::nodelink;
+        Findings f;Findings::Event ev[Findings::maxEvents];uint32_t t=100000;const uint8_t node[3]={0xAB,0,1};
+        const auto tell=[&](int8_t dbm,uint8_t channel,uint32_t now,uint32_t heard) {
+            uint8_t out[link::maxFrame];link::AlertsWriter w(out,sizeof out);assert(w.begin(0,node,0,1));
+            Passing::Run r{};std::memcpy(r.address,hit,6);r.signal=dbm;r.channel=channel;r.number=7;r.heardAtMs=heard;assert(w.add(lookout::told::fromRun(r,now)));
+            link::Alert other;other.level=link::AlertHigh;other.radio=link::AlertWifi;other.entry=lookout::told::DeauthFlood;assert(w.add(other));   // By the list's numbers: not from the air, and left.
+            unsigned taken=0;assert(lookout::told::nodeRuns(out,w.size(),[&](const link::Alert& a){++taken;f.handed(a.address,a.signal,a.channel,now-a.ageSeconds*1000u,now);}) && taken==1);
+            assert(!lookout::told::nodeRuns(out,w.size()-1,[](const link::Alert&){assert(false);}));
+        };
+        tell(-70,6,t,t-2500);assert(f.events(ev,Findings::maxEvents,t)==1 && f.floods()==1 && ev[0].evidence==floodLevel && ev[0].channel==6 && ev[0].signal==-70 && ev[0].heardAtMs==t-2000 && !std::memcmp(ev[0].address,hit,6));
+        const uint32_t raised=ev[0].raised;
+        tell(-50,6,t+500,t+500);for(int i=0;i<60;++i)f.frame(kick.data(),kick.size(),-44,6,t+600+i*20);
+        assert(f.floods()==1 && f.events(ev,Findings::maxEvents,t+2000)==1 && ev[0].raised==raised && f.floodsHanded()==2);
+        // A node is back on the channel after half a minute: the same one still. An older hearing does not turn its clock back.
+        t+=30000;assert(f.events(ev,Findings::maxEvents,t)==1);tell(-60,6,t,t);tell(-61,6,t+10,t-20000);assert(f.floods()==1 && f.events(ev,Findings::maxEvents,t+10)==1 && ev[0].heardAtMs==t);
+        assert(f.events(ev,Findings::maxEvents,t+Findings::handedQuietMs-1)==1 && !f.events(ev,Findings::maxEvents,t+Findings::handedQuietMs));
+        t+=Findings::handedQuietMs+5000;tell(-60,6,t,t);assert(f.floods()==2 && f.events(ev,Findings::maxEvents,t)==1 && ev[0].raised!=raised);
+        unsigned lines=0;f.drainLog([&](const Findings::Event& e){++lines;assert(!std::strcmp(e.label,floodWord) && e.channel==6);return true;});assert(lines==2);
+        // Five networks at once: four are told, as of this board's own hearing.
+        for(uint8_t i=0;i<5;++i){const uint8_t many[6]={0x0F,0,0,0,0,i};f.handed(many,-60,6,t,t);}
+        assert(f.events(ev,Findings::maxEvents,t)==4);
+        // The reviewers' four. One odd frame a minute after a node's word does not keep the alert up, and the next flood is told.
+        {Findings k;uint32_t at=1000;k.handed(hit,-60,6,at,at);
+         for(int i=0;i<72;++i)k.frame(kick.data(),kick.size(),-60,6,at+=50000);
+         assert(!k.events(ev,Findings::maxEvents,at) && k.floods()==1);
+         for(int i=0;i<60;++i)k.frame(kick.data(),kick.size(),-60,6,at+=20);
+         assert(k.events(ev,Findings::maxEvents,at)==1 && k.floods()==2);
+         // That one was this board's alone, on a place a node's had been in: over after its own ten seconds.
+         assert(!k.events(ev,Findings::maxEvents,at+Findings::quietMs));}
+        // Four networks with one odd frame each do not keep a run a node has judged from being told.
+        {Findings k;for(uint8_t i=0;i<4;++i){const uint8_t odd[6]={0x0F,0,0,0,2,i};const auto one=frame(0xC0,other,odd);k.frame(one.data(),one.size(),-60,1,1000+i);}
+         k.handed(hit,-60,6,4000,4000);assert(k.events(ev,Findings::maxEvents,4000)==1 && k.floods()==1 && !std::memcmp(ev[0].address,hit,6));}
+        // The same when an odd frame came between, or four other networks' did and took its place: no second notice, no second card line.
+        for(int others=0;others<2;++others) {
+            Findings k;AirEpisodes said;uint32_t at=1000;unsigned notices=0,lines=0;
+            const auto look=[&](uint32_t now){const std::size_t n=k.events(ev,Findings::maxEvents,now);for(std::size_t i=0;i<n;++i)if(said.fresh(ev[i].key,ev[i].raised))++notices;return n;};
+            for(int i=0;i<60;++i)k.frame(kick.data(),kick.size(),-60,6,at+=50);
+            assert(look(at)==1);
+            if(!others)k.frame(kick.data(),kick.size(),-60,6,at+11000);
+            else for(uint8_t i=0;i<4;++i){const uint8_t odd[6]={0x0F,0,0,0,3,i};const auto one=frame(0xC0,other,odd);k.frame(one.data(),one.size(),-60,1,at+11000+i);}
+            assert(!look(at+11500));
+            k.handed(hit,-60,6,at+12000,at+12000);assert(look(at+12000)==1 && notices==1 && k.floods()==1);
+            k.drainLog([&](const Findings::Event&){++lines;return true;});assert(lines==1);
+            k.handed(hit,-60,6,at+200000,at+200000);assert(look(at+200000)==1 && notices==2 && k.floods()==2);   // Minutes later: another.
+        }
+        // Heard by the node while this board heard it, said when this board's ten seconds were over: the one flood.
+        {Findings k;uint32_t at=1000;for(int i=0;i<60;++i)k.frame(kick.data(),kick.size(),-60,6,at+=50);
+         k.handed(hit,-60,6,at-500,at+10500);assert(k.floods()==1 && k.events(ev,Findings::maxEvents,at+10500)==1 && ev[0].heardAtMs==at);}
+        // This board's own flood on a place a node's was in ends after the board's own ten seconds.
+        Findings g;g.handed(hit,-60,6,1000,1000);uint32_t at=1000+Findings::handedQuietMs+1;const uint8_t mine[6]={0x0D,0,0,0,0,1};const auto own=frame(0xC0,other,mine);
+        for(uint8_t i=0;i<4;++i){const uint8_t many[6]={0x0F,0,0,0,1,i};const auto one=frame(0xC0,other,many);g.frame(one.data(),one.size(),-60,1,at-Findings::quietMs-1);}
+        for(int i=0;i<30;++i)g.frame(own.data(),own.size(),-44,1,at+=20);
+        assert(g.events(ev,Findings::maxEvents,at)==1 && !std::memcmp(ev[0].address,mine,6) && !g.events(ev,Findings::maxEvents,at+Findings::quietMs));
+    }
+    {   // A Pwnagotchi's beacon as a node hears it: one is enough. Told at the visit after, loudest hearing first, again only when
+        // heard again or when the telling did not arrive, and not when nobody was there to tell for a minute.
+        Beacons b;Passing::Run r{};uint32_t t=5000;
+        assert(!b.take(r,t));b.first(0xFFFF);
+        b.frame(-70,11,t);b.frame(-50,6,t+10);b.frame(-80,1,t+20);
+        assert(b.take(r,t+100) && !std::memcmp(r.address,pwnagotchiSender,6) && r.signal==-50 && r.channel==6 && r.number==1 && r.heardAtMs==t+20);
+        assert(!b.take(r,t+200));b.notSaid();assert(!b.take(r,t+200));        // Nothing was given, so nothing comes back.
+        b.frame(-60,1,t+300);assert(b.take(r,t+400) && r.signal==-60 && r.number==1);b.notSaid();assert(b.take(r,t+500) && r.signal==-60 && b.heard()==4);
+        b.frame(-60,1,t+=70000);assert(!b.take(r,t+Beacons::goneMs));
+        b.frame(-60,1,t+=70000);assert(b.take(r,t) && r.number==3);           // A minute's quiet each time: other times.
+    }
+    {   // By the link: many nodes and the board's own radio are one alert for as long as it goes on being heard, one card line; a
+        // minute with none, and it is another. The frame carries a flood beside it, and each goes where it belongs.
+        namespace link=skateboard::core::nodelink;namespace told=lookout::told;
+        Findings f;AirEpisodes said;Findings::Event ev[Findings::maxEvents];uint32_t t=100000;const uint8_t node[3]={0xAB,0,1};unsigned notices=0,lines=0;
+        const auto look=[&](uint32_t now){const std::size_t n=f.events(ev,Findings::maxEvents,now);for(std::size_t i=0;i<n;++i)if(said.fresh(ev[i].key,ev[i].raised))++notices;return n;};
+        const auto tell=[&](int8_t dbm,uint8_t channel,uint32_t now,uint32_t heard,bool flood=false) {
+            uint8_t out[link::maxFrame];link::AlertsWriter w(out,sizeof out);assert(w.begin(0,node,0,1));
+            Passing::Run r{};std::memcpy(r.address,pwnagotchiSender,6);r.signal=dbm;r.channel=channel;r.number=7;r.heardAtMs=heard;assert(w.add(told::fromRun(r,now,told::Pwnagotchi)));
+            if(flood){std::memcpy(r.address,hit,6);assert(w.add(told::fromRun(r,now)));}
+            assert(told::nodeRunsTo(f,out,w.size(),now));assert(!told::nodeRunsTo(f,out,w.size()-1,now));
+        };
+        assert(!f.events(ev,Findings::maxEvents,t));
+        tell(-70,11,t,t-2500);assert(look(t)==1 && !std::strcmp(ev[0].label,pwnagotchiWord) && ev[0].evidence==pwnagotchiLevel && ev[0].key==0xA1000001u && ev[0].signal==-70 && ev[0].channel==11 && ev[0].heardAtMs==t-2000);
+        auto pwn=frame(0x80,pwnagotchiSender);f.frame(pwn.data(),pwn.size(),-44,1,t+100);
+        tell(-60,6,t+200,t-4000);assert(look(t+200)==1 && ev[0].signal==-44 && ev[0].heardAtMs==t+100);        // An older hearing changes nothing.
+        for(int i=0;i<40;++i){t+=30000;tell(-60,6,t,t);assert(look(t)==1);}
+        assert(notices==1 && f.pwnHanded()==42 && f.pwnBeacons()==1 && !f.floodsHanded());
+        assert(look(t+Findings::listMs-1)==1 && !look(t+Findings::listMs));
+        t+=Findings::listMs+1000;tell(-60,6,t,t,true);assert(look(t)==2 && notices==3 && f.floods()==1 && f.floodsHanded()==1);
+        f.drainLog([&](const Findings::Event&){++lines;return true;});assert(lines==3);
+        // At a board's very start, and one long after the last.
+        Findings g;g.handedBeacon(-60,6,uint32_t(200-5000),200);assert(g.events(ev,Findings::maxEvents,200)==1);
+        g.handedBeacon(-60,6,0x90000000u,0x90000000u);assert(g.events(ev,Findings::maxEvents,0x90000000u)==1 && ev[0].raised==2);
     }
     {   // An open twin event: a medium, under its own address.
         Findings f;Findings::Event ev[3];uint32_t ms=1000;

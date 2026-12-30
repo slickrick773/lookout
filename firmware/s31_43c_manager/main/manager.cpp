@@ -23,6 +23,8 @@
 #include "ff.h"
 #include "manager_page.h"
 #include "manager_packs.h"
+#include <algorithm>
+#include <miniz.h>
 #include <new>
 #ifdef S31_WATCH
 #include "manager_watch.h"
@@ -131,22 +133,47 @@ using Board=skateboard::boards::WsS3143c;
 static Board board;
 // The fuel gauge by the battery connector (Skateboard's backends/power/bq27220.h), read every five seconds
 // in the loop, where the touch chip on the same bus is read. What it says goes to the header's battery.
+// It forgets the cell's size when its power goes and takes 3,000 mAh for it (read on the board 2026-12-29:
+// 31 percent of a full cell), so the size is looked at with every reading and set when it is wrong: at once
+// with next to nothing flowing, when the gauge judges the cell best, and after a minute whatever flows.
 namespace gauge {
-static bool found=false,cell=false;static skateboard::power::Bq27220::Reading now;static uint32_t reads=0,failed=0;
+using Chip=skateboard::power::Bq27220;using Size=skateboard::power::Bq27220Size;
+static constexpr uint16_t cellMah=1000;                 // The cell the board is sold with.
+static bool found=false,cell=false;static Chip::Reading now;static uint32_t reads=0,failed=0;
+static Size size;static uint16_t design=0;static uint32_t sets=0,setsFailed=0;
+static uint16_t volts[3]{};                             // The last three, so that one sagging moment is not gone by.
 static void step(uint32_t ms) {
-    static uint32_t at=0;static bool first=true;
+    static uint32_t at=0,wrongAt=0,triedAt=0;static bool first=true,wrong=false;static unsigned tries=0;
+    if(size.busy()) {
+        board.gaugeSet(size,ms);
+        if(size.busy())return;
+        ++(size.ended()==Size::Ended::Set?sets:setsFailed);
+        std::printf("S31GAUGE,size_set=%d,mah=%u,tries=%u,ma=%d\n",size.ended()==Size::Ended::Set,cellMah,tries,now.milliamps);
+        at=ms;return;
+    }
     if(!first && ms-at<5000)return;
     first=false;at=ms;found=board.gauged();
     if(!found)return;
-    skateboard::power::Bq27220::Reading r;
+    Chip::Reading r;
     if(!board.gaugeRead(r)){++failed;return;}
-    ++reads;now=r;cell=skateboard::power::Bq27220::plausible(r);
+    volts[reads++%3]=r.millivolts;now=r;cell=Chip::plausible(r);
+    if(!cell || !board.gaugeDesign(design))return;
+    if(!Size::wrong(cellMah,design,r.fullMah)){wrong=false;tries=0;return;}
+    if(!wrong){wrong=true;wrongAt=ms;}
+    if(tries && ms-triedAt<(tries<3?30000u:600000u))return;
+    if(!Size::quiet(cellMah,r.milliamps) && ms-wrongAt<60000)return;
+    ++tries;triedAt=ms;size.begin(cellMah);
 }
-static int8_t percent() {return found && cell && reads?static_cast<int8_t>(now.percent):-1;}
-static bool charging() {return found && cell && skateboard::power::Bq27220::charging(now);}
+static bool setting() {return size.busy();}
+static int8_t percent() {
+    if(!found || !cell || !reads)return -1;
+    const uint8_t most=Chip::mostPercent(std::max({volts[0],volts[1],volts[2]}));
+    return static_cast<int8_t>(now.percent<most?now.percent:most);
+}
+static bool charging() {return found && cell && Chip::charging(now);}
 static void line() {
-    std::printf("S31GAUGE,found=%d,cell=%d,percent=%u,mv=%u,ma=%d,temp_tenths_c=%d,remaining_mah=%u,full_mah=%u,status=0x%04x,charging=%d,reads=%lu,failed=%lu\n",found,cell,now.percent,now.millivolts,
-                now.milliamps,now.tenthsCelsius,now.remainingMah,now.fullMah,now.status,charging(),(unsigned long)reads,(unsigned long)failed);
+    std::printf("S31GAUGE,found=%d,cell=%d,percent=%u,shown=%d,mv=%u,ma=%d,temp_tenths_c=%d,remaining_mah=%u,full_mah=%u,design_mah=%u,status=0x%04x,charging=%d,reads=%lu,failed=%lu,sets=%lu,sets_failed=%lu\n",found,cell,now.percent,percent(),now.millivolts,
+                now.milliamps,now.tenthsCelsius,now.remainingMah,now.fullMah,design,now.status,charging(),(unsigned long)reads,(unsigned long)failed,(unsigned long)sets,(unsigned long)setsFailed);
 }
 }
 static skateboard::graphics::EspLcdFrameDisplay display;
@@ -751,7 +778,7 @@ static lookout::NodeComings* comings=nullptr;            // Which nodes go and c
 // This board answers every node's Hello itself, heard or overheard, with the handheld's own
 // dealing (src/manager_deal.h), so a node hands its reports to it. In the radio's task. Counts only.
 static lookout::manager::Deal* deal=nullptr;                 // In external memory (app_main): each node's channel picture makes it some 44 KB.
-static std::atomic<uint32_t> manageHellos{0},assigns{0},assignsRefused{0},tooMany{0},liveNow{0},blueNow{0};
+static std::atomic<uint32_t> manageHellos{0},assigns{0},assignsRefused{0},tooMany{0},liveNow{0},blueNow{0},sweepNow{0};   // sweepNow: those of them that look for networks.
 static portMUX_TYPE dealGuard=portMUX_INITIALIZER_UNLOCKED;   // The dealing is the radio task's; the loop reads each node's facts from it.
 // SCAN PLAN and PASSIVE SCAN as the NODES page shows them (src/node_scan_plan.h): set by the loop, read in the
 // radio's task. With the pages the nodes only listen until the setting has been read; without them, as it was:
@@ -807,10 +834,21 @@ static void offToItsOwn(const uint8_t* frame,size_t length) {
 #endif
 // `byLink`: handed to this board or said to everyone. Otherwise it was overheard on its way to another board:
 // that board's node, which this one neither counts, deals nor says its standing to.
+#ifdef S31_PAGES
+namespace pages {static void airHanded(const uint8_t* frame,size_t length);}
+#endif
 static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink) {
     nodelink::Header h;
     if(!nodelink::read(frame,length,network,h))return;
     if((h.kind==nodelink::Hello || h.kind==nodelink::Looking) && (!byLink || !standingRead.load(std::memory_order_relaxed)))return;
+    if(h.kind==nodelink::Alerts) {                             // A run of deauth frames or a Pwnagotchi one of its nodes heard on its round. A handheld's own telling is taken in taken().
+#ifdef S31_PAGES
+        const uint32_t at=millis();
+        portENTER_CRITICAL(&dealGuard);const bool own=byLink && deal->holds(h.node,at);portEXIT_CRITICAL(&dealGuard);
+        if(own)pages::airHanded(frame,length);
+#endif
+        return;
+    }
     if(h.kind==nodelink::Handheld)return;                      // How a handheld itself is: for its row (taken()).
     if(h.kind==nodelink::Position) {                           // A handheld close by is this board's node (src/hand_over.h): told so, and lent if it was asked for.
         if(!byLink || !standingRead.load(std::memory_order_relaxed))return;
@@ -871,7 +909,7 @@ static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink
         portENTER_CRITICAL(&dealGuard);
         const bool off=!says.manages(),place=off || deal->holds(h.node,now) || deal->room(now);
         const bool tell=place && says.hello(h.node,status.upSeconds,false);const uint8_t mine=says.now();
-        if(off){liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);}
+        if(off){liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);sweepNow.store(static_cast<uint32_t>(deal->sweeping(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);}
         portEXIT_CRITICAL(&dealGuard);
         if(tell)sayStanding(h.node,mine);
         if(!place)tooMany.fetch_add(1,std::memory_order_relaxed);
@@ -894,7 +932,7 @@ static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink
     if(const size_t size=nodelink::writeAssign(out,sizeof out,network,h.node,plan))
         (Radio::send(out,size)?assigns:assignsRefused).fetch_add(1,std::memory_order_relaxed);
     portENTER_CRITICAL(&dealGuard);
-    liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);
+    liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);sweepNow.store(static_cast<uint32_t>(deal->sweeping(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);
     portEXIT_CRITICAL(&dealGuard);
 }
 // How many of the live nodes have said how warm their chip is, and the coolest and warmest of them: what the
@@ -976,11 +1014,16 @@ static void airFrame(const uint8_t* frame,size_t length,int8_t signal,uint8_t ch
 #ifdef S31_BENCH
     kicks::frame(frame,length,signal,millis());
 #endif
-    alertrun::frame(frame,length);                             // A drone's own broadcast, where this is one.
+    const bool drone=alertrun::frame(frame,length);            // A drone's own broadcast, where this is one.
     radar::airFrame(frame,length,signal,channel);
     ownradio::frame(frame,length,signal);
-    solo::airFrame(frame,length,signal,channel);
+    solo::airFrame(frame,length,signal,channel,drone);
     ownclients::airFrame(frame,length,signal,channel);
+}
+// A node's word of a run it heard, in the radio's task as the frames above are.
+static void airHanded(const uint8_t* frame,size_t length) {
+    const uint32_t now=millis();
+    lookout::told::nodeRunsTo(air,frame,length,now);
 }
 // And for every data frame on it, whose sender is all that is looked at but by CAPTURE: a client is found by these
 // (FIND), since what it sends to manage its link is seldom.
@@ -1377,7 +1420,7 @@ static void step(uint32_t now,bool carded,unsigned nodesLive,bool recording,uint
     lookout::LookoutApp::Power p;
     {   // The NODES pages: each live node as the dealing knows it.
         auto* list=app->fleetRosterBuffer();
-        portENTER_CRITICAL(&dealGuard);std::size_t listed=deal->diagnostics(list,std::min(lookout::mostNodes,lookout::manager::Deal::most),now,app->connections().selectedNode(),&app->fleetChannelSnapshot());portEXIT_CRITICAL(&dealGuard);
+        portENTER_CRITICAL(&dealGuard);std::size_t listed=deal->diagnostics(list,std::min(lookout::mostNodes,lookout::manager::Deal::most),now,app->connections().selectedNode(),&app->fleetChannelSnapshot());sweepNow.store(static_cast<uint32_t>(deal->sweeping(now)),std::memory_order_relaxed);portEXIT_CRITICAL(&dealGuard);
         {int warm=0,low=0,high=0;
          for(std::size_t i=0;i<listed;++i)if(list[i].chipSaid){const int c=lookout::NodeDiagnostics::fahrenheit(list[i].chipCelsius);if(!warm || c<low)low=c;if(!warm || c>high)high=c;++warm;}
          chipsSaid.store(warm);chipLow.store(low);chipHigh.store(high);}
@@ -1414,7 +1457,7 @@ static void step(uint32_t now,bool carded,unsigned nodesLive,bool recording,uint
 #ifdef S31_LENDING
     if(lendrun::hand::lent())helped.lent(now);
 #endif
-    const bool help=helped.on(now);feed->holding(nodesLive>0 || help || solo::on(),now);p.wifiOwn=solo::on();
+    const bool help=helped.on(now);feed->holding(sweepNow.load(std::memory_order_relaxed)>0 || help || solo::on(),now);p.wifiOwn=solo::on();
     {const auto s=feed->scans(now);p.wifiPasses=s.wifiPasses;p.blePasses=s.blePasses;p.wifiFailed=s.wifiFailed;p.bleFailed=s.bleFailed;p.wifiNone=s.wifiNone;}
     {   // Saved and dropped since a start, from every source, and which has dropped most, as the handheld
         // counts them: sightings that reached a row or the card's log, and sightings that found no room. A
@@ -1504,8 +1547,8 @@ static void line() {
                     (unsigned long)s.wifiPasses,(unsigned long)s.blePasses,(unsigned long)c.passes,s.wifiFailed,s.bleFailed,s.wifiNone,static_cast<unsigned>(judged),
                     (unsigned long)swept.wifi,(unsigned long)swept.bluetooth);
     }
-    std::printf("S31AIR,listening=%d,frames=%lu,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,card_lines=%lu,log_dropped=%lu,from_hands=%lu,own_too=%lu\n",airListening,
-                (unsigned long)airFrames.load(),(unsigned long)air.pwnBeacons(),(unsigned long)air.floods(),(unsigned long)air.twinsSeen(),(unsigned long)air.twinsHeld(),
+    std::printf("S31AIR,listening=%d,frames=%lu,pwnagotchi=%lu,floods=%lu,floods_handed=%lu,pwn_handed=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,card_lines=%lu,log_dropped=%lu,from_hands=%lu,own_too=%lu\n",airListening,
+                (unsigned long)airFrames.load(),(unsigned long)air.pwnBeacons(),(unsigned long)air.floods(),(unsigned long)air.floodsHanded(),(unsigned long)air.pwnHanded(),(unsigned long)air.twinsSeen(),(unsigned long)air.twinsHeld(),
                 (unsigned long)air.twinsDropped(),(unsigned long)air.thrownOff(),(unsigned long)airLines,(unsigned long)air.logDropped(),(unsigned long)handShown,(unsigned long)handOwn);
     std::printf("S31WIFIDEV,frames=%lu,probes=%lu,probes_again=%lu,probes_no_room=%lu,clients=%lu,clients_again=%lu,clients_no_room=%lu,own_bluetooth=%lu\n",
                 (unsigned long)c.deviceFrames,(unsigned long)c.probes,(unsigned long)c.probesAgain,(unsigned long)c.probesNoRoom,
@@ -1738,6 +1781,36 @@ static bool start() {
 // for the card in now. Inside the gate, so the card is not unmounted under it. False with no card in: what was
 // read of the last one stays (its squares cannot be asked for meanwhile) until another is in. True once in,
 // whether or not the read came to its end: what was read is what the pages are then told.
+// A square out of a pack's one file: its room is asked for once, when a card first has such a pack.
+static tinfl_decompressor* unpacker=nullptr;static uint8_t* packed=nullptr;
+static uint32_t oneFileReads=0,oneFileFailed=0;
+static bool packedRoom() {
+    if(!unpacker)unpacker=static_cast<tinfl_decompressor*>(heap_caps_malloc(sizeof(tinfl_decompressor),MALLOC_CAP_SPIRAM));
+    if(!packed)packed=static_cast<uint8_t*>(heap_caps_aligned_alloc(4096,squares::bytes,MALLOC_CAP_SPIRAM));   // On a page's edge, as the squares' own room.
+    return unpacker && packed;
+}
+static bool unpackSquare(const lookout::manager::packs::Pack& pack,uint8_t zoom,uint32_t column,uint32_t row,uint16_t* into) {
+    if(!packedRoom())return false;
+    char name[72];std::snprintf(name,sizeof name,"%s/%s.map",maps,pack.folder);
+    const int file=open(name,O_RDONLY);
+    if(file<0)return false;
+    // Whole blocks of 512, or the driver goes through a small buffer of its own.
+    const auto take=[&](uint64_t at,size_t bytes) {
+        if(lseek(file,static_cast<off_t>(at),SEEK_SET)<0)return size_t(0);
+        size_t have=0;
+        while(have<bytes){const ssize_t n=::read(file,packed+have,bytes-have);if(n<=0)break;have+=static_cast<size_t>(n);}
+        return have;
+    };
+    struct stat is{};lookout::manager::packs::Place where;
+    const uint64_t entry=pack.placeAt(zoom,column,row);const size_t in=static_cast<size_t>(entry&511);
+    const bool good=!fstat(file,&is) && take(entry-in,512)==512 && lookout::manager::packs::place(packed+in,static_cast<uint32_t>(is.st_size),where) &&
+                    take(where.at,(where.length+511)&~size_t(511))>=where.length;
+    close(file);
+    if(!good)return false;
+    size_t length=where.length,out=squares::bytes;tinfl_init(unpacker);
+    auto* bytes=reinterpret_cast<uint8_t*>(into);
+    return tinfl_decompress(unpacker,packed,&length,bytes,bytes,&out,TINFL_FLAG_PARSE_ZLIB_HEADER|TINFL_FLAG_COMPUTE_ADLER32|TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF)==TINFL_STATUS_DONE && out==squares::bytes;
+}
 static bool look() {
     namespace pk=lookout::manager::packs;
     // The packs' room is asked for once, whether or not a card is in at the start.
@@ -1756,15 +1829,18 @@ static bool look() {
     // Folders that may be packs: their names first, so no file is opened while the folder is. No more than
     // these are looked into, however many the card has.
     static constexpr unsigned foldersMost=24;
-    static char names[foldersMost][pk::folderMost+1];unsigned folders=0;uint32_t loose=0;
+    static char names[foldersMost][pk::folderMost+1];static bool files[foldersMost];unsigned folders=0;uint32_t loose=0;
     errno=0;
     if(DIR* top=opendir(maps)) {
         for(struct dirent* entry;cardmount::gate.isOpen() && (entry=readdir(top));) {
-            if(entry->d_type!=DT_DIR)continue;
+            if(entry->d_type!=DT_DIR) {                        // Or a pack in one file: its name without the .map.
+                if(const size_t length=pk::fileNamed(entry->d_name)){++packFolders;if(folders<foldersMost){files[folders]=true;std::snprintf(names[folders++],sizeof names[0],"%.*s",int(length),entry->d_name);}}
+                continue;
+            }
             unsigned zoom=0;bool number=entry->d_name[0]!=0;
             for(const char* c=entry->d_name;*c && number;++c){number=*c>='0' && *c<='9';zoom=zoom*10+static_cast<unsigned>(*c-'0');if(zoom>squares::deepest)number=false;}
             if(number)loose|=1u<<zoom;
-            else if(pk::folderNamed(entry->d_name)){++packFolders;if(folders<foldersMost)std::snprintf(names[folders++],sizeof names[0],"%s",entry->d_name);}
+            else if(pk::folderNamed(entry->d_name)){++packFolders;if(folders<foldersMost){files[folders]=false;std::snprintf(names[folders++],sizeof names[0],"%s",entry->d_name);}}
         }
         closedir(top);
     } else refused();
@@ -1778,17 +1854,24 @@ static bool look() {
     zooms=loose;
     auto* text=static_cast<char*>(heap_caps_malloc(pk::manifestMost,MALLOC_CAP_SPIRAM));
     if(packs && text) {
-        const auto manifest=[&](const char* folder) {
+        const auto manifest=[&](const char* folder,bool file=false) {
             char name[72];
-            std::snprintf(name,sizeof name,"%s%s%s/pack.txt",maps,folder[0]?"/":"",folder);
+            std::snprintf(name,sizeof name,"%s%s%s%s",maps,folder[0]?"/":"",folder,file?".map":"/pack.txt");
             if(stopped())return;
             errno=0;
-            if(FILE* f=fopen(name,"r")){const size_t have=fread(text,1,pk::manifestMost,f);fclose(f);packs->add(folder,text,have);}
+            if(FILE* f=fopen(name,"r")) {
+                const size_t have=fread(text,1,pk::manifestMost,f);struct stat is{};
+                const uint64_t takes=file && !fstat(fileno(f),&is)?static_cast<uint32_t>(is.st_size):0;fclose(f);   // A file here is under 4 GB; the size it is told in has a sign.
+                if(!file || packedRoom())packs->add(folder,text,have,file?pk::oneFile:pk::format,takes);
+            }
             else refused();
         };
+        // Maps in one file first: a card may hold the same map as a folder too, and there is room for only so many.
+        for(unsigned i=0;i<folders && !stopped();++i)if(files[i])manifest(names[i],true);
+        const auto met=packs->count()+packs->over();
         manifest("");                                          // The maps folder's own squares, if a manifest says what they are.
-        const bool own=packs->count()>0;
-        for(unsigned i=0;i<folders && !stopped();++i)manifest(names[i]);
+        const bool own=packs->count()+packs->over()>met;
+        for(unsigned i=0;i<folders && !stopped();++i)if(!files[i])manifest(names[i]);
         if(loose && !own)packs->loose(loose,credit);           // With no manifest they are as before: any place, asked last.
         zooms=packs->zooms();
     }
@@ -1808,10 +1891,10 @@ static bool look() {
 }
 // Every five seconds, counts only: what the packs are and what was asked of them.
 static void line() {
-    std::printf("S31PACKS,packs=%u,refused=%lu,over=%lu,squares=%lu,asked=%lu,found=%lu,uncovered=%lu,missing=%lu,loose_reads=%lu,card=%lu,reads=%lu,read_ms=%lu\n",packs?static_cast<unsigned>(packs->count()):0u,
+    std::printf("S31PACKS,packs=%u,refused=%lu,over=%lu,squares=%lu,asked=%lu,found=%lu,uncovered=%lu,missing=%lu,loose_reads=%lu,card=%lu,reads=%lu,read_ms=%lu,one_file=%lu,one_file_failed=%lu\n",packs?static_cast<unsigned>(packs->count()):0u,
                 (unsigned long)(packs?packs->refused():0),(unsigned long)(packs?packs->over():0),(unsigned long)(packs?packs->squares():0),
                 (unsigned long)asked,(unsigned long)found,(unsigned long)uncovered,(unsigned long)missing,(unsigned long)looseReads,
-                (unsigned long)packsRead.from(),(unsigned long)packsRead.reads(),(unsigned long)lookMs);
+                (unsigned long)packsRead.from(),(unsigned long)packsRead.reads(),(unsigned long)lookMs,(unsigned long)oneFileReads,(unsigned long)oneFileFailed);
 }
 static bool whole(const char* name,uint16_t* into) {
     const int file=open(name,O_RDONLY);
@@ -1844,7 +1927,8 @@ struct Reader {
         // Each pack that says it has the square, in the order found; then squares with no manifest, as before.
         if(packs)for(int i=packs->next(zoom,column,row);i>=0 && !ok;i=packs->next(zoom,column,row,i)) {
             covered=true;
-            const char* folder=packs->pack(static_cast<std::size_t>(i)).folder;
+            const auto& pack=packs->pack(static_cast<std::size_t>(i));const char* folder=pack.folder;
+            if(pack.file){++oneFileReads;ok=unpackSquare(pack,zoom,column,row,into);oneFileFailed+=!ok;continue;}
             std::snprintf(root,sizeof root,"%s%s%s",maps,folder[0]?"/":"",folder);
             ok=squares::name(name,sizeof name,root,zoom,column,row) && whole(name,into);
         }
@@ -1890,6 +1974,86 @@ static void bench(uint16_t* room) {
     const bool gone=rmdir("/card/lookout-bench")==0;
     std::printf("S31MGR,card_bench,mounted=1,written=%u,write_ms=%u,read=%u,equal=%u,read_ms=%u,a_square_ms=%u,removed=%u,folder_gone=%d\n",
                 written,writeMs,readBack,equal,readMs,readBack?readMs/readBack:0,removed,gone);
+}
+// The same squares as they would be in one file for a whole map: each packed by zlib and found by its place, near the
+// file's start and near its end. This file system walks a file's chain to a place in it, so the end is the dear one.
+// The file is as long as a wide map's would be, made here and removed.
+static void benchOneFile(const char (*names)[112],unsigned files,uint16_t* room) {
+    constexpr size_t length=64u<<20,slot=64u<<10;
+    const char* path="/card/lookout-bench/one.map";
+    auto* packer=static_cast<tdefl_compressor*>(heap_caps_malloc(sizeof(tdefl_compressor),MALLOC_CAP_SPIRAM));
+    auto* unpacker=static_cast<tinfl_decompressor*>(heap_caps_malloc(sizeof(tinfl_decompressor),MALLOC_CAP_SPIRAM));
+    auto* packed=static_cast<uint8_t*>(heap_caps_aligned_alloc(64,squares::bytes,MALLOC_CAP_SPIRAM));
+    auto* back=static_cast<uint8_t*>(heap_caps_aligned_alloc(64,squares::bytes,MALLOC_CAP_SPIRAM));
+    if(packer && unpacker && packed && back && files) {
+        mkdir("/card/lookout-bench",0777);
+        static size_t lengths[9];size_t most=0,sum=0;unsigned put=0;
+        int64_t began=esp_timer_get_time();
+        int file=open(path,O_WRONLY|O_CREAT|O_TRUNC,0666);
+        const bool made=file>=0 && lseek(file,length-1,SEEK_SET)==off_t(length-1) && ::write(file,"",1)==1;
+        for(unsigned i=0;made && i<files;++i) {
+            if(!whole(names[i],room))continue;
+            size_t in=squares::bytes,out=squares::bytes;
+            tdefl_init(packer,nullptr,nullptr,TDEFL_WRITE_ZLIB_HEADER|TDEFL_DEFAULT_MAX_PROBES);
+            if(tdefl_compress(packer,room,&in,packed,&out,TDEFL_FINISH)!=TDEFL_STATUS_DONE || out>slot)continue;
+            lengths[i]=out;sum+=out;most=std::max(most,out);bool good=true;
+            for(const size_t from:{size_t(0),length-files*slot})good=good && lseek(file,from+i*slot,SEEK_SET)>=0 && ::write(file,packed,out)==ssize_t(out);
+            put+=good;
+        }
+        if(file>=0)close(file);
+        std::printf("S31MGR,one_file,made=%d,megabytes=64,squares=%u,put=%u,packed_mean=%u,packed_most=%u,make_ms=%u\n",made,files,put,unsigned(put?sum/put:0),unsigned(most),unsigned((esp_timer_get_time()-began)/1000));
+        for(unsigned end=0;made && end<2;++end) {
+            int64_t finding=0,reading=0,unpacking=0,longest=0;unsigned same=0;
+            for(unsigned i=0;i<files;++i) {
+                if(!lengths[i])continue;
+                const int64_t t0=esp_timer_get_time();
+                file=open(path,O_RDONLY);if(file<0)continue;
+                const bool there=lseek(file,(end?length-files*slot:0)+i*slot,SEEK_SET)>=0;
+                const int64_t t1=esp_timer_get_time();
+                const size_t ask=(lengths[i]+511)&~size_t(511);
+                const ssize_t have=there?::read(file,packed,ask):-1;close(file);
+                const int64_t t2=esp_timer_get_time();
+                size_t in=lengths[i],out=squares::bytes;tinfl_init(unpacker);
+                const bool well=have>=ssize_t(lengths[i]) && tinfl_decompress(unpacker,packed,&in,back,back,&out,TINFL_FLAG_PARSE_ZLIB_HEADER|TINFL_FLAG_COMPUTE_ADLER32|TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF)==TINFL_STATUS_DONE;
+                const int64_t t3=esp_timer_get_time();
+                finding+=t1-t0;reading+=t2-t1;unpacking+=t3-t2;longest=std::max(longest,t3-t0);
+                same+=well && out==squares::bytes && whole(names[i],room) && !std::memcmp(room,back,squares::bytes);
+            }
+            std::printf("S31MGR,one_file,at=%s,squares=%u,same=%u,find_us=%u,read_us=%u,unpack_us=%u,longest_us=%u\n",end?"end":"start",files,same,
+                        unsigned(finding/files),unsigned(reading/files),unsigned(unpacking/files),unsigned(longest));
+        }
+        unlink(path);rmdir("/card/lookout-bench");
+    }
+    heap_caps_free(packer);heap_caps_free(unpacker);heap_caps_free(packed);heap_caps_free(back);
+}
+// Nine squares of the first map on the card, at its closest zoom: of a few from each of its columns, those with the
+// most in them, by how many of their pixels differ from the one before.
+static void benchOneFile(uint16_t* room) {
+    static char names[9][112];static unsigned busy[9];char at[80]="",column[100],name[112];unsigned files=0,looked=0;long top=-1;
+    const auto each=[](const char* folder,bool folders,auto&& with) {
+        if(DIR* d=opendir(folder)){for(struct dirent* e;(e=readdir(d));)if((e->d_type==DT_DIR)==folders && e->d_name[0]!='.')with(e->d_name);closedir(d);}
+    };
+    const auto digits=[](const char* n){return n[0]>='0' && n[0]<='9';};
+    each(maps,true,[&](const char* n){if(!at[0] && !digits(n))std::snprintf(at,sizeof at,"%s/%.39s",maps,n);});
+    each(at,true,[&](const char* n){if(digits(n))top=std::max(top,std::strtol(n,nullptr,10));});
+    const size_t have=std::strlen(at);std::snprintf(at+have,sizeof at-have,"/%ld",top);
+    if(top>=0)each(at,true,[&](const char* n) {
+        std::snprintf(column,sizeof column,"%.70s/%.20s",at,n);unsigned k=0;
+        each(column,false,[&](const char* q) {
+            if(++k%16)return;
+            std::snprintf(name,sizeof name,"%.90s/%.16s",column,q);
+            if(!whole(name,room))return;
+            ++looked;unsigned differ=0;for(size_t p=1;p<squares::pixels;++p)differ+=room[p]!=room[p-1];
+            unsigned least=files;
+            if(files<9)++files;else {least=0;for(unsigned i=1;i<9;++i)if(busy[i]<busy[least])least=i;if(busy[least]>=differ)return;}
+            busy[least]=differ;std::snprintf(names[least],sizeof names[0],"%s",name);
+        });
+    });
+    if(!files){std::printf("S31MGR,one_file,squares=0\n");return;}
+    int64_t began=esp_timer_get_time();unsigned good=0;
+    for(unsigned i=0;i<files;++i)good+=whole(names[i],room);
+    std::printf("S31MGR,one_file,at=folder,looked=%u,squares=%u,same=%u,whole_us=%u\n",looked,files,good,unsigned((esp_timer_get_time()-began)/files));
+    benchOneFile(names,files,room);
 }
 // And nine of the squares the card really holds, at its deepest zoom, from one folder: where the time goes. Read
 // twice into the room the page uses and once into internal memory. Counts and times only, no square named.
@@ -2297,7 +2461,7 @@ extern "C" void app_main() {
     S31_MEMSTEP("record");
     auto* room=static_cast<uint16_t*>(heap_caps_aligned_alloc(4096,squaresKept*lookout::manager::squares::bytes,MALLOC_CAP_SPIRAM));
 #ifdef S31_CARD_BENCH
-    if(room){card::benchReal(room);card::bench(room);}
+    if(room){card::benchReal(room);card::bench(room);card::benchOneFile(room);}
 #endif
 #ifdef S31_PLACE_BENCH
     if(room)placeBench(room);
@@ -2400,9 +2564,9 @@ extern "C" void app_main() {
 #ifdef S31_PAGES
         {
             const auto& h=page.heard();
-            unsigned live=static_cast<unsigned>(page.fleet().freshCount(millis()));uint32_t wifiRows=0,bleRows=0;
+            unsigned live=static_cast<unsigned>(page.fleet().freshCount(millis())),sweeping=live;uint32_t wifiRows=0,bleRows=0;
 #ifdef S31_MANAGE
-            live=static_cast<unsigned>(liveNow.load(std::memory_order_relaxed));
+            live=static_cast<unsigned>(liveNow.load(std::memory_order_relaxed));sweeping=static_cast<unsigned>(sweepNow.load(std::memory_order_relaxed));
             {   // What the nodes are dealt from their next Hello: the page's PASSIVE and SCAN PLAN.
                 const auto& set=pages::app->settings();
                 dealAsks.store(!set.listenOnly(),std::memory_order_relaxed);
@@ -2440,14 +2604,14 @@ extern "C" void app_main() {
 #endif
             cardput::updating.store(nodeupdate::quiet.load(std::memory_order_relaxed) || nodeupdate::hostUp.load(std::memory_order_relaxed) || linkAside.load(std::memory_order_relaxed) ||
                                     nodeupdate::checkAsked.load()!=nodeupdate::checkDone.load(),std::memory_order_relaxed);   // No file of the card's is replaced while nodes are given one.
-            solo::step(millis(),live+(pages::helped.on(millis())?1u:0u),soloMay());
+            solo::step(millis(),sweeping+(pages::helped.on(millis())?1u:0u),soloMay());
             ownradio::step(millis(),*pages::app,nodeupdate::quiet.load(std::memory_order_relaxed) || nodeupdate::hostUp.load(std::memory_order_relaxed) || linkAside.load(std::memory_order_relaxed));   // Nor does the radio leave.
 #ifdef S31_LENDING
             lendrun::step(millis(),*pages::app,nodeupdate::quiet.load(std::memory_order_relaxed) || nodeupdate::hostUp.load(std::memory_order_relaxed) || linkAside.load(std::memory_order_relaxed) ||
                           nodeupdate::checkAsked.load()!=nodeupdate::checkDone.load());   // Nor is a node asked for.
 #endif
 #else
-            solo::step(millis(),live+(pages::helped.on(millis())?1u:0u),soloMay());
+            solo::step(millis(),sweeping+(pages::helped.on(millis())?1u:0u),soloMay());
             ownradio::step(millis(),*pages::app,false);
 #ifdef S31_LENDING
             lendrun::step(millis(),*pages::app,linkAside.load(std::memory_order_relaxed));

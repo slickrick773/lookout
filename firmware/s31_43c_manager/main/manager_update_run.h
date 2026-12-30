@@ -284,7 +284,7 @@ static void step(uint32_t now,bool carded) {
         const uint8_t board=servingBoard.load();const uint32_t size=board?image[board-1].size:0;
         view.percent=view.now==UpdatePage::Now::Fetching && size?static_cast<uint8_t>(std::min<uint64_t>(100,100ull*served.load()/size)):0;
         // What the header says of nodes is the dealing's, which hears none of them meanwhile.
-        portENTER_CRITICAL(&dealGuard);liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);portEXIT_CRITICAL(&dealGuard);
+        portENTER_CRITICAL(&dealGuard);liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);sweepNow.store(static_cast<uint32_t>(deal->sweeping(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);portEXIT_CRITICAL(&dealGuard);
         show(view);
         const upd::Ending::Why why=stop?upd::Ending::Why::No:ending.step(view.counts,now);
         if(stop || why!=upd::Ending::Why::No || now-toldAt>=10000){toldAt=now;countsLine(view,tally,turnedAway);}

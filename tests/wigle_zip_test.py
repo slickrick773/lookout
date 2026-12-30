@@ -22,7 +22,7 @@ def row(i):
             % (i * 7 >> 16 & 255, i * 7 >> 8 & 255, i * 7 & 255, i * 31 % 977, i // 60 % 60, i % 60, i % 11 + 1, 40 + i % 50, i * 13, i * 17))
 
 
-for name, rows in (("lookout_wardrive_012.csv", 1), ("lookout_wardrive_99999.csv", 30000)):
+for name, rows in (("lookout_wardrive_012.csv", 1), ("lookout_wardrive_99999.csv", 30000), ("lookout_wardrive_999_part32.csv", 400)):
     raw = HEADER + b"".join(map(row, range(rows)))
     squeeze = zlib.compressobj(1, zlib.DEFLATED, -15)
     packed = squeeze.compress(raw) + squeeze.flush()

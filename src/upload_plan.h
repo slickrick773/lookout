@@ -23,13 +23,16 @@
 //   WiGLE     api.wigle.net/swagger.json: POST /api/v2/file/upload, multipart/form-data with a
 //             `file` part (a filename and the payload), Basic authentication with the API name
 //             and token, answered 200 with `success` and transaction ids. At most 180 MiB.
-//             "One or more files may be enclosed within a zip": so the recording goes as one.
+//             "One or more files may be enclosed within a zip": so a recording, or each piece of a
+//             long one, goes as one.
 //   WDG Wars  its public pages, wdgwars.pl/press and /changelog (the full
 //             description is behind its login and was not read): POST /api/upload-csv, multipart
 //             like WiGLE's, the key in X-API-Key, answered in the same connection. Those pages do
 //             not say what the part is called (`file`, as the operator's own public client has it),
 //             name two size limits (30 and 40 MB: the lower one here), and do not show a good
 //             answer (judge(), below, takes only one that says so).
+//
+// A recording too long for one Wardrift body goes to every service in the same pieces (Cutter, below).
 namespace lookout::upload {
 
 enum class Service : uint8_t {Wigle=0,Wardrift=1,WdgWars=2};
@@ -214,10 +217,16 @@ template <class Disk> bool replaceKeys(Disk& d,const char* text,std::size_t byte
 // service, the recording's size in bytes when it was sent, which part of how many, and what
 // came of it. The size ties the mark to the file: a later recording that takes the same number
 // has another size and is due again. A line cut short by power-off does not parse and counts
-// for nothing, so that part is sent again; Wardrift and WiGLE take the same bytes twice without
+// for nothing, so that part is sent again, and the next mark is put on a line of its own; Wardrift and WiGLE take the same bytes twice without
 // counting them twice (Wardrift says so; WiGLE keeps a transaction for each). WDG Wars' public
 // pages say only that networks it has had before count as seen again.
+//
+// A long recording marked `1/1 sent` is one sent whole, before every service got it in pieces: it is had, and
+// is not sent again as pieces.
 inline constexpr std::size_t maxParts=32;
+// Room for the marks of the longest recording at every service, a line of under 40 bytes for each part. With
+// less, the oldest would be passed over and those parts sent twice.
+inline constexpr std::size_t marksRoom=serviceCount*maxParts*40;
 enum class Outcome : uint8_t {None=0,Sent=1,Refused=2};
 struct Marks {
     struct Of {
@@ -292,15 +301,27 @@ struct Recording {
     uint32_t headerBytes=0;     // The two opening lines; a file no longer than that has no rows.
 };
 enum class Due : uint8_t {Yes,Off,Open,Empty,Sent,Refused,TooLarge};
+// What each service takes in one file, by its own word.
+inline constexpr uint32_t wardriftMost=10u*1024*1024,wardriftMostRows=200000;
 inline constexpr uint32_t wigleMost=180u*1024*1024;
 inline constexpr uint32_t wdgwarsMost=30000000;      // 30 MB, read the smaller way.
+inline constexpr uint32_t fileMost[serviceCount]={wigleMost,wardriftMost,wdgwarsMost};      // In Service's order.
+// What one body holds here, whichever service it is for: the smallest of those. No row is shorter than
+// `leastRowBytes` (an address, a time, thirteen commas and the shortest of everything else is over sixty), so
+// a body within the bytes is within the rows. The opening lines, and any row, are within `edgeBytes`.
+inline constexpr uint32_t bodyMostBytes=10u*1024*1024,bodyMostRows=199000,leastRowBytes=53,edgeBytes=512;
+static_assert(bodyMostBytes<=wardriftMost && bodyMostRows<=wardriftMostRows && bodyMostBytes/leastRowBytes<=bodyMostRows);
+static_assert(bodyMostBytes+2*edgeBytes<=wigleMost && bodyMostBytes+2*edgeBytes<=wdgwarsMost);      // With the form round it (248 bytes) and over.
+// The longest recording that is sure to go in `maxParts` pieces: each but the last is full to within a row,
+// and gives up the room of the opening lines. About 335 MB.
+inline constexpr uint32_t recordingMost=maxParts*(bodyMostBytes-2*edgeBytes);
 inline Due due(Service s,const Keys& keys,const Recording& file,const Marks& marks) {
     if(!keys.on(s))return Due::Off;
     if(file.open)return Due::Open;
     if(file.size<=file.headerBytes)return Due::Empty;
     if(marks.sent(s,file.size))return Due::Sent;
     if(marks.refused(s,file.size))return Due::Refused;
-    if((s==Service::Wigle && file.size>wigleMost) || (s==Service::WdgWars && file.size>wdgwarsMost))return Due::TooLarge;
+    if(file.size>recordingMost)return Due::TooLarge;     // More pieces than there are marks for, at any service.
     return Due::Yes;
 }
 
@@ -308,13 +329,16 @@ inline Due due(Service s,const Keys& keys,const Recording& file,const Marks& mar
 // Wardrift takes at most 10 MiB and 200,000 records in one body. A longer recording goes as
 // several bodies, each the two opening lines and then whole rows. The cut depends only on the
 // file's bytes, so a part sent again is the same bytes and the service knows it.
+// The others get the same parts, though they take longer files: a part should pack into the room the board has
+// for WiGLE's zip (by the ratio measured on shorter recordings; no part has been packed on a board yet), is under
+// WDG Wars' limit, and is all that is lost when a connection breaks.
 //
 // Feed the file from its first byte; each time feed() returns true a part has ended and
 // part() says where. finish() gives the last one.
 class Cutter {
 public:
     struct Part {uint32_t begin=0,end=0;};      // Rows only: [begin,end) of the file, after the opening lines.
-    Cutter(uint32_t mostBytes=10u*1024*1024,uint32_t mostRows=199000):mostBytes_(mostBytes),mostRows_(mostRows) {}   // The same limits as bodyMostBytes and bodyMostRows, below.
+    Cutter(uint32_t mostBytes=bodyMostBytes,uint32_t mostRows=bodyMostRows):mostBytes_(mostBytes),mostRows_(mostRows) {}
     // The opening lines, which every part begins with: [0,headerBytes()).
     uint32_t headerBytes() const {return header_;}
     // One byte at a time is plenty at card speed; the caller loops over its buffer.
@@ -326,7 +350,7 @@ public:
         bool cut=false;
         if(header_+(offset_-part_.begin)>mostBytes_ || rows_+1>mostRows_) {
             if(lineStart_>part_.begin){done_={part_.begin,lineStart_};part_.begin=lineStart_;rows_=0;cut=true;}
-            // A single row longer than a body cannot be sent at all.
+            // A single row longer than a body fits no part.
             if(header_+(offset_-part_.begin)>mostBytes_)tooLong_=true;
         }
         ++rows_;lineStart_=offset_;
@@ -341,18 +365,17 @@ public:
         return true;
     }
     bool tooLong() const {return tooLong_;}
+    uint32_t rowsEnd() const {return lineStart_;}      // Where the last whole row so far ends.
 private:
     uint32_t mostBytes_,mostRows_,offset_=0,header_=0,lineStart_=0,rows_=0;
     unsigned lines_=0;bool tooLong_=false;
     Part part_,done_;
 };
 
-// Most recordings fit one body, and for those nothing needs counting: no row is shorter than
-// `leastRowBytes` (an address, a time, thirteen commas and the shortest of everything else is
-// over sixty), so a file within the byte limit cannot hold more rows than the row limit. Such a
-// file is sent from the end of its opening lines to the end of its last whole row, both found
-// in its first and last few hundred bytes: it is read off the card once, not twice.
-inline constexpr uint32_t bodyMostBytes=10u*1024*1024,bodyMostRows=199000,leastRowBytes=53,edgeBytes=512;
+// Most recordings fit one body, and for those nothing needs counting: a file within the byte limit
+// cannot hold more rows than the row limit. Such a file is sent from the end of its opening lines to
+// the end of its last whole row, both found in its first and last few hundred bytes: it is read off
+// the card once, not twice.
 inline bool onePart(uint32_t size,uint32_t mostBytes=bodyMostBytes,uint32_t mostRows=bodyMostRows) {
     return size<=mostBytes && size/leastRowBytes<=mostRows;
 }
@@ -368,6 +391,99 @@ inline uint32_t lastRowEnd(const uint8_t* last,std::size_t n,uint32_t from) {
     for(std::size_t i=n;i>0;--i)if(last[i-1]=='\n')return from+static_cast<uint32_t>(i);
     return 0;
 }
+
+// Where one recording's bodies begin and end. Finding that reads a long recording through, so it is kept from
+// one service to the next: for that recording, that size and that mount of the card, and no other. The board
+// gives it its room (about 300 bytes), outside internal memory, and forgets it when a run begins.
+struct Cuts {
+    // Unread: the card would not be read, or the run is over. OnlyWhole: a stretch with no line end is longer than a
+    // body, which only a damaged file has. No part holds it, so the one part here is all the rows, for a service that
+    // takes a file that long, as each was sent before there were parts.
+    enum State : uint8_t {None,Ready,Unread,NoRows,CannotCut,OnlyWhole};
+    State state=None;uint8_t count=0;uint16_t number=0;uint32_t size=0,card=0,headerBytes=0;
+    Cutter::Part part[maxParts]{};
+    bool of(uint32_t n,uint32_t bytes,uint32_t mount) const {return state!=None && number==n && size==bytes && card==mount;}
+    void forget() {state=None;}
+    Cutter::Part rows() const {return {part[0].begin,part[count-1].end};}       // All of them, once Ready.
+    // The bytes of a body: the opening lines and its rows.
+    uint32_t bodyBytes(unsigned p) const {return headerBytes+(part[p-1].end-part[p-1].begin);}
+    bool goesTo(Service s) const {return state==Ready || (state==OnlyWhole && bodyBytes(1)<=fileMost[static_cast<std::size_t>(s)]-2*edgeBytes);}
+};
+// File: read(at,out,room) gives the bytes read, nought or less for none, and none from a file that is not `cuts.size`
+// long (another card's, under the same number); stopped(), that the run is over; card(),
+// a number that changes with each mount; alive(), called at each tenth of a long read. `io` holds edgeBytes or more.
+// A long recording that could not be read through is not tried again for the next service. The answer is
+// also left in `cuts`, but for a run that is over.
+template <class File> Cuts::State findCuts(Cuts& cuts,File& f,uint32_t number,uint32_t size,uint8_t* io,std::size_t room,
+                                           uint32_t mostBytes=bodyMostBytes,uint32_t mostRows=bodyMostRows) {
+    const uint32_t card=f.card();
+    if(cuts.of(number,size,card))return cuts.state;
+    cuts.state=Cuts::None;cuts.count=0;cuts.headerBytes=0;cuts.number=static_cast<uint16_t>(number);cuts.size=size;cuts.card=card;
+    if(onePart(size,mostBytes,mostRows)) {
+        const uint32_t edge=size<edgeBytes?size:edgeBytes;
+        int n=f.read(0,io,edge);
+        if(n<=0)return Cuts::Unread;
+        cuts.headerBytes=headerEnd(io,static_cast<std::size_t>(n));
+        n=f.read(size-edge,io,edge);
+        if(n<=0)return Cuts::Unread;
+        const uint32_t end=lastRowEnd(io,static_cast<std::size_t>(n),size-edge);
+        if(!cuts.headerBytes || end<=cuts.headerBytes)return cuts.state=Cuts::NoRows;
+        cuts.part[0]={cuts.headerBytes,end};cuts.count=1;
+    } else {
+        bool fits=true;Cutter cutter(mostBytes,mostRows);
+        const auto keep=[&] {if(cuts.count<maxParts)cuts.part[cuts.count++]=cutter.part();else fits=false;};
+        const uint32_t tenth=size/10+1;
+        for(uint32_t at=0,next=tenth;at<size;) {
+            const int n=f.read(at,io,room<size-at?room:size-at);
+            if(f.stopped())return Cuts::Unread;
+            if(n<=0)return cuts.state=Cuts::Unread;
+            for(int i=0;i<n;++i)if(cutter.feed(io[i]))keep();
+            at+=static_cast<uint32_t>(n);
+            if(at>=next){next+=tenth;f.alive();}
+        }
+        if(f.card()!=card)return Cuts::Unread;             // Part of one card and part of another, perhaps.
+        if(cutter.finish())keep();
+        cuts.headerBytes=cutter.headerBytes();
+        if(cutter.tooLong()){cuts.part[0]={cuts.headerBytes,cutter.rowsEnd()};cuts.count=1;return cuts.state=Cuts::OnlyWhole;}
+        if(!cuts.count)return cuts.state=Cuts::NoRows;
+        if(!fits)return cuts.state=Cuts::CannotCut;
+    }
+    return cuts.state=Cuts::Ready;
+}
+// The name a body goes under: the recording's, and which part it is when there are several.
+inline bool bodyName(char* out,std::size_t room,unsigned shown,unsigned part,unsigned parts) {
+    const int n=parts>1?std::snprintf(out,room,"lookout_wardrive_%03u_part%u.csv",shown,part):std::snprintf(out,room,"lookout_wardrive_%03u.csv",shown);
+    return n>0 && static_cast<std::size_t>(n)<room;
+}
+
+// How far a service is with a recording: across all its rows, whichever part is in hand, and never backwards.
+// Parts it had in an earlier run count as gone. A part that is packed first is half way once it is packed.
+// The run's own patience goes by something smaller, a tenth of the step in hand, or a very long
+// recording over a slow line would look like one that has stopped.
+class Way {
+public:
+    enum Step : uint8_t {Packing,SendingPacked,Sending};
+    explicit Way(Cutter::Part rows):rows_(rows) {}
+    // `bytes`: how much there is to do in this step. The same step begun again (a second try) starts it over.
+    void step(Cutter::Part part,Step what,uint32_t bytes) {part_=part;step_=what;bytes_=bytes?bytes:1;done_=0;tenth_=0;settle();}
+    // So many bytes further. True when that made another tenth of the step.
+    bool moved(uint32_t by) {
+        done_=by<bytes_-done_?done_+by:bytes_;settle();
+        const auto tenth=static_cast<uint8_t>(10ull*done_/bytes_);
+        if(tenth==tenth_)return false;
+        tenth_=tenth;return true;
+    }
+    // By tens: the page is drawn again for each change.
+    uint8_t percent() const {return percent_;}
+private:
+    void settle() {
+        const uint64_t part=part_.end-part_.begin,whole=rows_.end>rows_.begin?rows_.end-rows_.begin:1,gone=part*done_/bytes_;
+        const uint64_t halves=2ull*(part_.begin-rows_.begin)+(step_==Packing?gone:step_==SendingPacked?part+gone:2*gone);
+        const auto now=static_cast<uint8_t>(100*halves/(2*whole)/10*10);
+        if(now>percent_)percent_=now;
+    }
+    Cutter::Part rows_,part_;uint32_t bytes_=1,done_=0;Step step_=Sending;uint8_t tenth_=0,percent_=0;
+};
 
 // ---- What a request looks like -------------------------------------------------------------
 inline std::size_t base64(char* out,std::size_t room,const uint8_t* in,std::size_t n) {

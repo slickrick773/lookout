@@ -75,6 +75,26 @@ int main() {
     assert(relay.due(b,BleRelay::noSignal,false,1000) && !relay.due(b,BleRelay::noSignal,false,2000) && relay.due(b,-95,false,3000));
     // An address of all noughts is a device like any other.
     assert(relay.due(zero,-60,false,1000) && !relay.due(zero,-60,false,2000) && relay.used==3);
+    // Something new is known of it: due at once, and once for each thing. A device sends its name, its maker's data and
+    // its services in turn, and the list may know it by the one that comes last.
+    {
+        using D=skateboard::core::DeviceKind::Sighting;relay.begin(memory.data());std::memset(memory.data(),0,memory.size()*sizeof memory[0]);
+        const uint8_t c[6]={0x02,0,0,0,0,3};uint32_t t=30000;
+        D d{};d.company=skateboard::core::noCompany;
+        const auto fresh=[&]{t+=100;const bool due=relay.due(c,-70,BleRelay::evidence(d),t);assert(!relay.due(c,-70,BleRelay::evidence(d),t+50));return due;};
+        assert(!BleRelay::evidence(d) && fresh());
+        d.name="MADE U";d.shortenedName=true;assert(fresh());           // A name cut short; then the whole of it.
+        d.name="MADE UP";d.shortenedName=false;assert(fresh());
+        d.company=0x0123;assert(fresh());d.makerData=0x0102;assert(fresh());d.makerData=0x0103;assert(fresh());
+        d.service=0xFEAA;assert(fresh());d.moreServices[0]=0x1812;assert(fresh());
+        // Less known in a later pass is nothing new, and neither is the same again.
+        D less{};less.company=skateboard::core::noCompany;assert(!relay.due(c,-70,BleRelay::evidence(less),t+200) && !relay.due(c,-70,BleRelay::evidence(d),t+300));
+        // Data that is never the same twice cannot have it handed over without end: thirty-two times at most.
+        unsigned extra=0;for(unsigned i=0;i<4000;++i){d.makerData=static_cast<uint16_t>(0x2000+i);extra+=relay.due(c,-70,BleRelay::evidence(d),t+400+i);}
+        assert(extra<=32);
+        relay.begin(memory.data());std::memset(memory.data(),0,memory.size()*sizeof memory[0]);
+        assert(relay.due(a,-90,1,16000) && relay.due(b,-95,0,16000) && relay.due(zero,-60,0,16000));
+    }
     // Three quarters full: emptied, and everything is due again.
     uint8_t one[6]={0x02,1,0,0,0,0};
     for(unsigned i=0;relay.used<BleRelay::room*3/4;++i){one[4]=static_cast<uint8_t>(i>>8);one[5]=static_cast<uint8_t>(i);assert(relay.due(one,-70,false,20000));}

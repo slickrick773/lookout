@@ -64,7 +64,7 @@ static constexpr uint8_t network = 0;                  // Open: any Lookout hand
 // only an image made for its own board.
 #define S31_NODE_BOARD 3
 #ifndef S31_NODE_BUILD
-#define S31_NODE_BUILD 3110                            // 3108: Bluetooth only, Classic too, and it can be paired. Not a C5 node's number: no C5 image is ever newer.
+#define S31_NODE_BUILD 3111                            // 3108: Bluetooth only, Classic too, and it can be paired. Not a C5 node's number: no C5 image is ever newer.
 #endif
 #define S31_TEXT_OF(x) #x
 #define S31_TEXT(x) S31_TEXT_OF(x)
@@ -270,17 +270,22 @@ static void onClassic(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *p) {
     else { if (!d.name[0]) { memcpy(d.name, classic[at].name, sizeof d.name); d.shortenedName = classic[at].shortenedName; } classic[at] = d; }
     xSemaphoreGive(lock);
 }
-static void put(const core::BleHeard &d) {
-    size_t at = 0; while (at < queued && memcmp(queue[at].address, d.address, 6)) ++at;
-    if (at == queued) { if (queued == queueMost) { ++queueOver; return; } ++queued; }
-    queue[at] = d;
+// Its place in the queue, or the next free one; queueMost with none.
+static size_t placeOf(const uint8_t address[6]) { size_t at = 0; while (at < queued && memcmp(queue[at].address, address, 6)) ++at; return at; }
+// Heard again before the visit, or, `older`, back from a visit that did not take it: one row that knows all of it.
+static void put(const core::BleHeard &d, bool older = false) {
+    const size_t at = placeOf(d.address);
+    if (at == queueMost) { ++queueOver; return; }
+    if (at == queued) { ++queued; queue[at] = d; }
+    else queue[at] = older ? core::bleJoined(queue[at], d) : core::bleJoined(d, queue[at]);
 }
 // A pass is over: what it heard that is due waits for the visit, and the next pass starts empty.
 static void endPass() {
     const uint32_t now = ms(); uint32_t due = 0;
     xSemaphoreTake(lock, portMAX_DELAY);
     for (size_t i = 0; role && i < kept; ++i) {
-        if (!relay.due(heard[i].address, heard[i].signal, heard[i].name && heard[i].name[0], now)) continue;
+        if (placeOf(heard[i].address) == queueMost) { ++queueOver; continue; }   // Before the relay is asked: what has no place was not handed over, and is due at the next pass.
+        if (!relay.due(heard[i].address, heard[i].signal, lookout::BleRelay::evidence(heard[i]), now)) continue;
         put(core::BleHeard::from(heard[i], fromData[i])); ++due;
     }
     lastKept = kept; kept = 0;
@@ -356,7 +361,7 @@ static bool begin() {
 }
 } // namespace blue
 
-static uint8_t handheld[6]; static bool haveHandheld = false; static uint8_t unanswered = 0;
+static uint8_t handheld[6]; static bool haveHandheld = false; static uint8_t unanswered = 0, silentVisits = 0;   // silentVisits: in a row whose Hello was not acknowledged.
 // The board this node works for, kept through a restart that is not a loss of power (src/node_kept_handheld.h), as a
 // C5 node keeps it from build 23: after an update it goes back to the board that gave it, whoever else answers first.
 RTC_NOINIT_ATTR static lookout::nodekept::Kept keptHandheld; static bool startedWithHandheld = false;
@@ -483,7 +488,7 @@ static bool toHandheld(const uint8_t *frame, size_t length, uint32_t until) {
 // This node has a board, or another one: frames go to it by address from here on.
 static void boardIs(const uint8_t from[6]) {
     if (haveHandheld) Radio::forget(handheld);
-    memcpy(handheld, from, 6); haveHandheld = Radio::peer(handheld); unanswered = 0;
+    memcpy(handheld, from, 6); haveHandheld = Radio::peer(handheld); unanswered = 0; silentVisits = 0;
     paired::run.worksFor(haveHandheld ? handheld : nullptr);
     if (haveHandheld) lookout::nodekept::keep(keptHandheld, handheld); else { lookout::nodekept::forget(keptHandheld); choice.lost(); }
     chip::told = false;                               // Another board has not been told how warm the chip is.
@@ -503,6 +508,7 @@ static void visit() {
     bool heard = false;
     if (haveHandheld) {
         for (int attempt = 0; attempt < 6 && !heard; ++attempt) { heard = Radio::deliver(handheld, frame, hello); if (!heard) { ++retries; rest(10); } }
+        silentVisits = heard ? 0 : static_cast<uint8_t>(silentVisits < 255 ? silentVisits + 1 : 255);
         // With the key, and its board not heard since this node was switched on: that board takes the Hello and nothing
         // after it (core/node_lock.h). What is held stays held until it has answered, by the next visit.
         if (heard && !paired::run.met(handheld)) heard = false;
@@ -557,7 +563,8 @@ static void visit() {
         }
     }
     // The low energy devices waiting. What is not acknowledged goes back to wait, behind anything
-    // heard since; with no handheld it is let go.
+    // heard since, and so does all of it at a visit the handheld missed, three in a row at most as on a C5 node:
+    // nothing old is handed over later as if just heard. With no handheld it is let go.
     if (blue::role) {
         xSemaphoreTake(blue::lock, portMAX_DELAY);
         const size_t count = blue::queued;
@@ -573,12 +580,9 @@ static void visit() {
             if (!toHandheld(frame, writer.size(), until)) { next = first; break; }
             blue::sent += writer.count();
         }
-        if (heard && next < count) {
+        if ((heard || (haveHandheld && silentVisits < 3)) && next < count) {
             xSemaphoreTake(blue::lock, portMAX_DELAY);
-            for (; next < count; ++next) {
-                size_t held = 0; while (held < blue::queued && memcmp(blue::queue[held].address, blue::sending[next].address, 6)) ++held;
-                if (held == blue::queued) blue::put(blue::sending[next]);
-            }
+            if (blue::role) for (; next < count; ++next) blue::put(blue::sending[next], true);
             xSemaphoreGive(blue::lock);
         }
     }

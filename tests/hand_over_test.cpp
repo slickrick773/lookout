@@ -92,6 +92,14 @@ int main() {
             assert(!reader.bad());
         }
         assert(given==100 && named==25 && !wait->count() && feed->counts().devices==100 && !feed->counts().bad);
+        {   // Heard twice before it is given: a service alone the first time, a name alone the second. Both go.
+            D one{};const uint8_t a[6]={0xC2,0,0,0,3,1};std::memcpy(one.address,a,6);one.company=0x0123;one.makerData=0x0102;one.service=0xFEAA;one.signal=-70;
+            assert(wait->put(skateboard::core::BleHeard::from(one,true)));
+            one.company=skateboard::core::noCompany;one.makerData=0xFFFF;one.service=0;one.name="MADE UP";one.signal=-75;
+            assert(wait->put(skateboard::core::BleHeard::from(one,false)) && wait->count()==1);
+            const std::size_t n=wait->write(frame,sizeof frame,0,self,devices);link::BluetoothReader reader;skateboard::core::BleHeard got;
+            assert(n && reader.begin(frame,n) && reader.next(got) && got.company==0x0123 && got.makerData==0x0102 && got.services[0]==0xFEAA && !std::strcmp(got.name,"MADE UP") && got.signal==-70);
+        }
         D d{};d.company=skateboard::core::noCompany;d.signal=-60;
         for(unsigned i=0;i<=handover::Waiting::most;++i){const uint8_t a[6]={0xC2,0,0,1,uint8_t(i>>8),uint8_t(i)};std::memcpy(d.address,a,6);assert(wait->put(skateboard::core::BleHeard::from(d,false))==(i<handover::Waiting::most));}
         assert(wait->noRoom()==1);wait->clear();assert(!wait->write(frame,sizeof frame,0,self,devices));

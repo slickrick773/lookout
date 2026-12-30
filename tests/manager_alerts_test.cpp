@@ -6,6 +6,7 @@
 #include "device_tracker.h"
 #include "lookout_app.h"
 #include "manager_alerts.h"
+#include "manager_solo.h"
 #include "manager_feed.h"
 #include "network_tracker.h"
 #include "skateboard/backlight_policy.h"
@@ -388,6 +389,18 @@ int main() {
         // The handheld gone quiet: the drone's facts stay, and how far off it is cannot be said.
         b.run(20000);b.network(drone,"MADE UP UAS",recon::networkRemoteId);b.run(22000);
         assert(b.field("FLIGHT")=="IN THE AIR" && b.field("DRONE IS")=="NO GPS FIX HERE" && b.field("PILOT IS")=="NO GPS FIX HERE");
+        // Heard by the board's own radio alone, as with no node or on the meeting channel: the row it makes of the frame tells
+        // of the drone (manager_solo.h), once, however often it is heard, and the page has what the drone says.
+        {
+            Store mine;Board own(mine);own.run(1000);own.position(north,east);
+            auto rows=std::make_unique<skateboard::core::BeaconNetwork[]>(lookout::manager::SoloList::most);auto slots=std::make_unique<uint16_t[]>(lookout::manager::SoloList::slots);
+            lookout::manager::SoloList list;list.attach(rows.get(),slots.get());const uint8_t self[3]={0xAB,0,1};
+            for(uint32_t t=2000;t<=8000;t+=2000) {
+                skateboard::core::BeaconNetwork one;assert(lookout::manager::ownRow(says.data(),says.size(),1,-60,false,alerts::droneFrame(says.data(),says.size()),one));list.heard(one);
+                assert(list.give(0,self,[&](const uint8_t* f,std::size_t n){assert(own.feed->take(f,n,0));})==1);own.run(t);
+            }
+            assert(own.told()==1 && own.app->alerts().count()==1);own.openFirst();assert(own.field("MATCHED")=="ITS BROADCAST" && own.field("FLIGHT")=="IN THE AIR");
+        }
         // The board as it was: the same frames, and the page has none of it.
         Store other;Board was(other,true,false);
         was.run(1000);was.position(north,east);was.network(drone,"MADE UP UAS",recon::networkRemoteId);was.run(2000);

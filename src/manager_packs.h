@@ -19,12 +19,16 @@
 // of squares kept there. Squares there with no manifest, as cards had before packs, are "loose": any place,
 // asked last, as they always were.
 //
+// Or a pack is one file, `<maps>/<name>.map`, as `tools/map_pack.py pack` makes it: the same manifest with a 2 in
+// its first line, filled out to 1,024 bytes; then for every square its box touches, zoom by zoom from the lowest,
+// rows from the north and in each the columns from the west, 8 bytes that say where it is; then the squares packed.
+//
 // Nothing here touches a card: the firmware reads each manifest and hands its bytes over.
 #include "manager_map.h"
 #include <cstdlib>
 namespace lookout::manager {
 namespace packs {
-constexpr unsigned format=1;
+constexpr unsigned format=1,oneFile=2;                 // A folder's, and a file's.
 constexpr std::size_t manifestMost=1024;               // A manifest's bytes, at most: what is read of one.
 constexpr std::size_t most=16;                         // Packs kept. More on a card are counted and passed by.
 constexpr std::size_t nameMost=24,folderMost=24,creditMost=39,styleMost=16;
@@ -36,10 +40,23 @@ struct Pack {
     uint32_t zooms=0;                                  // Bit z set: it has zoom z.
     uint32_t west=0,north=0,east=0,south=0;            // Columns west to east and rows north to south, at the deepest zoom.
     uint32_t squares=0;uint64_t bytes=0;               // As its manifest says; not counted on the card.
+    bool file=false;                                   // One file, `folder` its name without the .map.
     bool has(uint8_t zoom,uint32_t column,uint32_t row) const {
         if(zoom>deep || !(zooms>>zoom&1))return false;
         const unsigned down=deep-zoom;
         return column>=west>>down && column<=east>>down && row>=north>>down && row<=south>>down;
+    }
+    // Where in a pack's one file the eight bytes for a square are, for a square it has().
+    uint64_t placeAt(uint8_t zoom,uint32_t column,uint32_t row) const {
+        uint64_t before=0;
+        for(unsigned z=0;z<=zoom;++z) {
+            if(!(zooms>>z&1))continue;
+            const unsigned down=deep-z;
+            const uint64_t across=(east>>down)-(west>>down)+1;
+            if(z<zoom)before+=across*((south>>down)-(north>>down)+1);
+            else before+=across*(row-(north>>down))+(column-(west>>down));
+        }
+        return manifestMost+before*8;
     }
     bool holds(squares::Share at) const {              // The place is inside its bounds, at any zoom.
         const uint32_t column=at.x>>(32-deep),row=at.y>>(32-deep);
@@ -55,12 +72,28 @@ inline bool folderNamed(const char* name) {
     return length<=folderMost && !digits;
 }
 
+// Whether a file in the maps folder may be a pack: `<name>.map`, the name as a folder's would be. Its length, or 0.
+inline std::size_t fileNamed(const char* name) {
+    const std::size_t length=name?std::strlen(name):0;
+    if(length<5 || length>folderMost+4 || std::strcmp(name+length-4,".map"))return 0;
+    char base[folderMost+1];std::memcpy(base,name,length-4);base[length-4]=0;
+    return folderNamed(base)?length-4:0;
+}
+// Eight bytes of a pack's list: the block of 512 its square begins on, and its packed length. False if they can be
+// no square's: a list cut short or written over must not send a read anywhere, or past its room.
+struct Place {uint64_t at=0;uint32_t length=0;};
+inline bool place(const uint8_t bytes[8],uint64_t fileBytes,Place& out) {
+    const auto word=[&](int i) {return uint32_t(bytes[i])|uint32_t(bytes[i+1])<<8|uint32_t(bytes[i+2])<<16|uint32_t(bytes[i+3])<<24;};
+    out.at=uint64_t(word(0))*512;out.length=word(4);
+    return out.at>=manifestMost && out.length && out.length<=squares::bytes && out.at+out.length<=fileBytes;
+}
+
 enum class Read : uint8_t {Good,NotAPack,OtherFormat,Lacking,NoBox};
 // One manifest's text. Good, or why not: its first line is not a pack's; a format not known here; no name,
 // bounds or zooms; bounds that are no box on the map. The counts, the date, the style and the credit are
 // taken if they are there. Words are kept in capitals, as the pages draw them.
-inline Read parse(const char* text,std::size_t length,Pack& out) {
-    out=Pack{};
+inline Read parse(const char* text,std::size_t length,Pack& out,unsigned form=format) {
+    out=Pack{};out.file=form==oneFile;
     length=std::min(length,manifestMost);
     double degrees[4]{};bool first=true;unsigned got=0;                 // Bits: name, south, west, north, east, zooms.
     static constexpr const char* bounds[4]={"south","west","north","east"};
@@ -88,7 +121,7 @@ inline Read parse(const char* text,std::size_t length,Pack& out) {
         if(first) {
             first=false;
             if(!key("lookout-map-pack"))return Read::NotAPack;
-            if(std::strtoul(number,nullptr,10)!=format)return Read::OtherFormat;
+            if(std::strtoul(number,nullptr,10)!=form)return Read::OtherFormat;
             continue;
         }
         if(key("name")){if(valueSize && valueSize<=nameMost){take(out.name,sizeof out.name);got|=1;}}
@@ -154,12 +187,14 @@ public:
     using Pack=packs::Pack;
     // One pack's manifest, as read from `<maps>/<folder>/pack.txt`; the folder empty for the maps folder's own.
     // Kept if it is good and there is room; counted either way.
-    packs::Read add(const char* folder,const char* text,std::size_t length) {
+    // A pack in one file is added by its name without the .map, as oneFile, and with what the file takes on the card.
+    packs::Read add(const char* folder,const char* text,std::size_t length,unsigned form=packs::format,uint64_t takes=0) {
         Pack pack;
-        const auto read=packs::parse(text,length,pack);
+        const auto read=packs::parse(text,length,pack,form);
         if(read!=packs::Read::Good){++refused_;return read;}
         if(count_>=packs::most){++over_;return read;}
         std::snprintf(pack.folder,sizeof pack.folder,"%s",folder?folder:"");
+        if(takes)pack.bytes=takes;
         packs_[count_++]=pack;lines_=0;
         return read;
     }

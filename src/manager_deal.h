@@ -166,6 +166,13 @@ public:
     // What a node says its radio has. A node that has not said is taken for one from before the frame.
     void radio(const uint8_t id[3],uint8_t marks) {const std::size_t slot=find(id);if(slot<most)nodes_[slot].radio=marks;}
     std::size_t live(uint32_t now) const {std::size_t n=0;for(const Node& one:nodes_)n+=live(one,now);return n;}
+    // Those of them that sweep Wi-Fi for this board: not one that listens for Bluetooth, nor one whose radio has no
+    // Wi-Fi to sweep with, nor one that is lent. With none, its own radio looks for networks (manager_solo.h).
+    std::size_t sweeping(uint32_t now) const {
+        namespace link=skateboard::core::nodelink;
+        std::size_t n=0;for(const Node& one:nodes_)n+=live(one,now) && !one.bluetooth && !one.lent && (one.radio&(link::Wifi24Ghz|link::Wifi5Ghz|link::Wifi6Ghz));
+        return n;
+    }
     // Hellos, since a start, in which a node said it had finished more sweeps than at its Hello before: from
     // nodes sweeping Wi-Fi, and from nodes listening for Bluetooth (the passes of their scan). Word that a
     // scan is going on, whether or not anything was heard and handed over.

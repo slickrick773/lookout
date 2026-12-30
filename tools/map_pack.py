@@ -3,6 +3,7 @@
 
     map_pack.py make FOLDER --name "NAME" --source-date YYYY-MM-DD [--box SOUTH WEST NORTH EAST]
                             [--style STYLE] [--credit "WHOSE MAP IT IS"] [--zip]
+    map_pack.py pack FOLDER [FILE.map]
     map_pack.py check PATH [PATH ...]
     map_pack.py list PATH
 
@@ -39,19 +40,38 @@ check takes a pack's folder, a pack's zip, or a maps folder (a card's, or a copy
 each pack against its manifest: squares missing, squares of the wrong size, squares it does not
 say it has. It ends 1 if anything is wrong. list says what a maps folder holds, a line a pack.
 
+pack puts a whole pack in one file, which goes on the card as maps/<name>.map: the squares packed by
+zlib, equal ones kept once, so a gigabyte of small files comes to some tens of megabytes and one copy.
+The file, all numbers little-endian:
+
+    1,024 bytes          the manifest above, its first line lookout-map-pack=2, filled out with new lines
+    8 bytes a square     where it is, in blocks of 512 bytes from the file's start, and its packed length.
+                         Every square the manifest's box touches is there, whole: zoom by zoom from the
+                         lowest, in each the rows from the north and in each row the columns from the west
+    the squares          each begins on a block of 512; unpacked it is the 131,072 bytes of a .565
+
+It is written under another name and read back against FOLDER before it takes its own. check and list
+take such a file too. bytes= still says what the squares come to unpacked.
+
 A pack is a rectangle, and one that would cross the line where east meets west is made as two.
 Nothing is fetched and nothing outside the folders named is written. Only the standard library.
 """
+import hashlib
 import math
 import os
+import struct
 import sys
 import zipfile
+import zlib
 
 SIDE = 256
 SQUARE_BYTES = SIDE * SIDE * 2
 DEEPEST = 18
 FURTHEST = 85.05112878
 FORMAT = 1
+ONE_FILE = 2                                                  # The format of a pack in one file.
+BLOCK = 512
+PLACE = struct.Struct("<II")                                  # A square's block and its packed length.
 MANIFEST = "pack.txt"
 MANIFEST_MOST = 1024
 NAME_MOST = 24
@@ -112,8 +132,8 @@ def zooms_of(text):
     return sorted(zooms)
 
 
-def manifest_text(pack):
-    lines = ["lookout-map-pack=%d" % FORMAT, "name=%s" % pack["name"]]
+def manifest_text(pack, form=FORMAT):
+    lines = ["lookout-map-pack=%d" % form, "name=%s" % pack["name"]]
     lines += ["%s=%.7f" % (key, pack[key]) for key in ("south", "west", "north", "east")]
     lines += ["zooms=%s" % zooms_text(pack["zooms"]), "squares=%d" % pack["squares"], "bytes=%d" % pack["bytes"],
               "source-date=%s" % pack["source-date"], "style=%s" % pack["style"], "credit=%s" % pack["credit"]]
@@ -130,7 +150,7 @@ def a_date(text):
             and 1 <= int(parts[1]) <= 12 and 1 <= int(parts[2]) <= 31)
 
 
-def read_manifest(data):
+def read_manifest(data, form=FORMAT):
     """The pack a manifest describes. Raises ValueError with what is wrong: the rules are the board's, and
     then what the board can do without (the counts, the date, the style and the credit) is asked for too."""
     if len(data) > MANIFEST_MOST:
@@ -151,9 +171,9 @@ def read_manifest(data):
             first = (key, value)
         found.setdefault(key, value)
     if not first or first[0] != "lookout-map-pack" or not first[1].isdigit():
-        raise ValueError("the first line is not lookout-map-pack=%d" % FORMAT)
-    if int(first[1]) != FORMAT:
-        raise ValueError("format %s, and this reads format %d" % (first[1], FORMAT))
+        raise ValueError("the first line is not lookout-map-pack=%d" % form)
+    if int(first[1]) != form:
+        raise ValueError("format %s, and this reads format %d" % (first[1], form))
     missing = [key for key in KEYS if key not in found]
     if missing:
         raise ValueError("no %s" % ", ".join(missing))
@@ -247,6 +267,104 @@ def trees_of_zip(path):
     return packs
 
 
+# ---- A pack in one file.
+def in_order(pack):
+    """The squares as the file's list has them: zoom by zoom, rows from the north, columns from the west."""
+    for zoom in pack["zooms"]:
+        c0, r0, c1, r1 = squares_of(box_of(pack), zoom)
+        for row in range(r0, r1 + 1):
+            for column in range(c0, c1 + 1):
+                yield zoom, column, row
+
+
+def blocks(count):
+    return (count + BLOCK - 1) // BLOCK
+
+
+def pack_file(folder, target=None):
+    """Writes the pack in FOLDER as one file and reads it back against FOLDER. Returns (path, pack, its size)."""
+    squares, other = tree_of_folder(folder)
+    pack, wrong = check_pack(None, read_bytes(os.path.join(folder, MANIFEST)), squares, other)
+    if wrong:
+        raise ValueError("; ".join(wrong))
+    target = target or os.path.join(os.path.dirname(os.path.abspath(folder)), folder_for(pack["name"]) + ".map")
+    base, end = os.path.splitext(os.path.basename(target))
+    if end != ".map" or not folder_named(base):
+        raise ValueError("the file's name is letters, digits, - and _, up to %d, not a number, and .map" % FOLDER_MOST)
+    text = manifest_text(pack, ONE_FILE).encode("ascii")
+    order = list(in_order(pack))
+    at = blocks(MANIFEST_MOST + PLACE.size * len(order))
+    places, kept, beside = [], {}, target + ".part"
+    try:
+        with open(beside, "wb") as out:
+            for zoom, column, row in order:
+                with open(os.path.join(folder, str(zoom), str(column), "%d.565" % row), "rb") as f:
+                    packed = zlib.compress(f.read(), 9)
+                if packed not in kept:
+                    kept[packed] = at
+                    out.seek(at * BLOCK)
+                    out.write(packed + bytes(-len(packed) % BLOCK))
+                    at += blocks(len(packed))
+                places.append(PLACE.pack(kept[packed], len(packed)))
+            out.seek(0)
+            out.write(text + b"\n" * (MANIFEST_MOST - len(text)) + b"".join(places))
+        _, _, wrong = check_file(beside, folder)
+        if wrong:
+            raise ValueError("read back wrong: %s" % "; ".join(wrong))
+        os.replace(beside, target)
+    finally:
+        if os.path.exists(beside):
+            os.remove(beside)
+    return target, pack, os.path.getsize(target)
+
+
+def check_file(path, folder=None):
+    """(pack or None, {square: its unpacked size}, [what is wrong]) for a pack in one file: every square is
+    unpacked, and held against FOLDER's own if it is given."""
+    size, wrong, squares = os.path.getsize(path), [], {}
+    with open(path, "rb") as f:
+        try:
+            pack = read_manifest(f.read(MANIFEST_MOST), ONE_FILE)
+        except ValueError as error:
+            return None, {}, [str(error)]
+        order = list(in_order(pack))
+        index = f.read(PLACE.size * len(order))
+        if len(index) != PLACE.size * len(order):
+            return pack, {}, ["the file ends inside its list of squares"]
+        first, seen, broken, differ = blocks(MANIFEST_MOST + len(index)), {}, [], []
+        for key, place in zip(order, PLACE.iter_unpack(index)):
+            if place not in seen:
+                data, (block, length) = None, place
+                if block >= first and 0 < length <= SQUARE_BYTES and block * BLOCK + length <= size:
+                    f.seek(block * BLOCK)
+                    try:
+                        data = zlib.decompress(f.read(length))
+                    except zlib.error:
+                        pass
+                # Its digest is kept, not its bytes: a wide map unpacked is over a gigabyte.
+                seen[place] = hashlib.sha256(data).digest() if data is not None and len(data) == SQUARE_BYTES else None
+            if seen[place] is None:
+                broken.append(key)
+                continue
+            squares[key] = SQUARE_BYTES
+            if folder and hashlib.sha256(read_square(folder, key)).digest() != seen[place]:
+                differ.append(key)
+    if broken:
+        wrong.append("%d squares that do not unpack whole: %s" % (len(broken), some(broken)))
+    if differ:
+        wrong.append("%d squares not as in the folder: %s" % (len(differ), some(differ)))
+    if pack["squares"] != len(order):
+        wrong.append("the manifest says %d squares, and its bounds and zooms come to %d" % (pack["squares"], len(order)))
+    if pack["bytes"] != pack["squares"] * SQUARE_BYTES:
+        wrong.append("the manifest says %d bytes, and its squares come to %d" % (pack["bytes"], pack["squares"] * SQUARE_BYTES))
+    return pack, squares, wrong
+
+
+def read_square(folder, key):
+    with open(os.path.join(folder, str(key[0]), str(key[1]), "%d.565" % key[2]), "rb") as f:
+        return f.read()
+
+
 # ---- Checking.
 def some(items, most=8):
     items = sorted(items)
@@ -304,6 +422,11 @@ def look(path):
 
     A pack's folder gives one; a zip, each pack in it; a maps folder (or a folder that has one), each pack
     in it, and its own squares if it has any: under a pack.txt of its own, or with none as cards had before."""
+    if os.path.isfile(path) and path.endswith(".map"):
+        pack, squares, wrong = check_file(path)
+        if not folder_named(os.path.basename(path)[:-4]):
+            wrong.append("the file's name is not one the board takes (letters, digits, - and _, up to %d, not a number)" % FOLDER_MOST)
+        return [(os.path.basename(path), pack, squares, wrong, "")]
     if os.path.isfile(path):
         if not zipfile.is_zipfile(path):
             return [(path, None, {}, ["neither a folder nor a zip"], "")]
@@ -329,11 +452,15 @@ def look(path):
         inner, inner_other = tree_of_folder(os.path.join(path, name))
         pack, wrong = check_pack(name, read_bytes(os.path.join(path, name, MANIFEST)), inner, inner_other)
         out.append((name, pack, inner, wrong, ""))
+    files = sorted(e.name for e in os.scandir(path) if e.is_file() and e.name.endswith(".map") and not e.name.startswith("."))
+    for name in files:
+        out += look(os.path.join(path, name))
     for entry in sorted(os.scandir(path), key=lambda e: e.name):
         if entry.is_dir() and not entry.name.isdigit() and not entry.name.startswith(".") and entry.name not in packs:
             out.append((entry.name, None, {}, [], "a folder with no pack.txt: the board passes it by"))
-    if len(packs) + (manifest is not None) > PACKS_MOST:
-        out.append(("(too many)", None, {}, ["%d packs, and the board reads %d" % (len(packs) + (manifest is not None), PACKS_MOST)], ""))
+    count = len(packs) + len(files) + (manifest is not None)
+    if count > PACKS_MOST:
+        out.append(("(too many)", None, {}, ["%d packs, and the board reads %d" % (count, PACKS_MOST)], ""))
     return out or [(path, None, {}, ["no pack and no squares"], "")]
 
 
@@ -423,6 +550,14 @@ def main(argv):
             print("the folder's name is not one the board takes: put it on the card as maps/%s" % folder_for(pack["name"]))
         if "--zip" in rest:
             print("zip: %s" % zip_pack(folder, pack))
+        return 0
+    if what == "pack" and 1 <= len(rest) <= 2 and os.path.isdir(rest[0]):
+        try:
+            target, pack, size = pack_file(*rest)
+        except ValueError as error:
+            print("not packed: %s" % error)
+            return 1
+        print("%s: %s, %d squares in one file of %s, read back whole" % (target, pack["name"], pack["squares"], size_text(size)))
         return 0
     if what in ("check", "list") and rest:
         bad = 0

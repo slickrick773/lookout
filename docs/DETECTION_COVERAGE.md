@@ -9,6 +9,7 @@ self-reported and can be copied.
 - **HIGH, MED**: told at once.
 - **Marks the row**: shown in the list and logged, and nobody is told.
 - **Trackers** mark the row, and are told once their address has been listed ten minutes and is still heard.
+- **Samsara** is HIGH, and told a pack at a time: the first alerts, those in the ten minutes after it are counted on its line ([below](#samsara-told-a-pack-at-a-time)).
 
 ## Makers' address blocks
 
@@ -28,6 +29,26 @@ From the IEEE registry. The first bytes of an address name its maker, for Wi-Fi 
 | Tools | Flipper | |
 
 Vehicle routers only mark the row because they are common on any road; Inseego also makes the pocket hotspots carriers sell.
+
+### Samsara, told a pack at a time
+
+Many work trucks carry Samsara's gear, and on a highway they would sound the alert all day. So the first one is told as any HIGH is, and those
+that come in the ten minutes after it raise no notice and no sound: ALERTS and HOME have one line for them, SAMSARA x14, which counts addresses, not
+trucks (one truck can have several). The next one after those ten minutes alerts again and begins a line of its own. The six latest have a line each,
+and those before them share one.
+
+- A line opens its strongest one heard in the last minute, or else its last one heard. ACK on it holds while more join it, and is for that line alone.
+- A truck in earshot all the while is not a next one. Gone for two minutes and back, it is.
+- One still heard ten minutes after it was first heard is told again, NEAR AGAIN, once, on a line of its own. As with a tracker, that is not proof
+  that it follows you: a truck parked beside you does the same. If the list lets go of an address between two hearings, its ten minutes begin anew.
+  Unheard for an hour and then back, it is told again.
+- Several that stay together are told one after another, each when the notice bar is free, and any other alert takes the bar from them at once.
+- Every one is still marked in the lists and written to the card's match log.
+- Beside a 4.3" board, a handheld counts what that board tells it on the same line. A stay that board finds is told on the handheld too; where the
+  handheld does not hear the truck itself, its log has one more line for the stay.
+
+Nothing else is grouped: police gear and every other camera are told one by one. The rule is in `src/truck_group.h`, tested at the desk with
+made-up addresses; it has been on no ride.
 
 ## Bluetooth signs
 
@@ -102,9 +123,10 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
 
 `src/air_alerts.h` reads three things from the frames themselves, and two more where a node has Bluetooth Classic. None proves an attack.
 
-- **PWNAGOTCHI**, MED: its beacon, known by its fixed sender. The sender can be copied.
+- **PWNAGOTCHI**, MED: its beacon, known by its fixed sender. The sender can be copied. A radio node tells of one it hears, from build 30 on.
 - **DEAUTH FLOOD**, HIGH: thirty disconnect frames aimed at one network inside five seconds. A frame its sender only repeated counts once. It is one network's run, not a sum
   across unrelated ones, and the address shown is that network's, not the sender's.
+  A radio node on its round tells of one too, from build 30 on: the five seconds are then those it listened on that channel. A slow run can pass it by.
 - **EVIL TWIN**, MED: an open network wearing a locked one's name. It is held thirty seconds, and dropped if a second open network with that name is
   heard: that is a provider's hotspots or a chain's guest network. Such a name is then left alone for ten minutes. A single guest network that
   shares a locked one's name is still told.

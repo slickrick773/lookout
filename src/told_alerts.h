@@ -14,6 +14,8 @@
 // air itself on another channel than the meeting one would stop at the handheld. So it says those two (handedOn) to
 // the manager and no other, which acknowledges, and the manager lists and tells them as its own.
 //
+// And a radio node to its own board, of a run of frames that throw clients off, or a Pwnagotchi's beacon (fromRun).
+//
 // Pure: frames in and out. No radio, no clock, no allocation. One caller at a time for each class: the board
 // keeps its tasks apart.
 #include "air_alerts.h"
@@ -81,6 +83,33 @@ inline link::Alert fromAir(const airalert::Findings::Event& e) {
     std::memcpy(a.address,e.address,6);a.signal=e.signal;a.channel=e.channel;
     std::snprintf(a.name,sizeof a.name,"%s",e.name);
     return a;
+}
+
+// A run a node on its round heard (airalert::Passing), for its board; and the board's side: each one in a frame of its own
+// node's to `to(alert)`, or into the board's findings (nodeRunsTo). False: not such a frame, or one that lies about itself. A node tells of nothing else, and
+// what else is in its frame is left.
+// Its level is one of its own: a handheld from before this, which takes every such frame for a manager's, lets an alert
+// alone whose level it does not know, and would else tell of the one flood once for each node.
+inline constexpr uint8_t RunLevel=3;
+inline link::Alert fromRun(const airalert::Passing::Run& r,uint32_t nowMs,AirRule rule=DeauthFlood) {
+    link::Alert a;
+    a.number=r.number;a.level=RunLevel;a.radio=link::AlertWifi;a.marks=link::AlertOffList;a.entry=rule;
+    std::memcpy(a.address,r.address,6);a.signal=r.signal;a.channel=r.channel;
+    const uint32_t seconds=(nowMs-r.heardAtMs)/1000;a.ageSeconds=static_cast<uint8_t>(seconds>255?255:seconds);
+    return a;
+}
+template<class To> bool nodeRuns(const uint8_t* frame,std::size_t length,To to) {
+    link::AlertsReader reader;
+    if(!reader.begin(frame,length))return false;
+    link::Alert a;while(reader.next(a))if(a.level==RunLevel && handedOn(a))to(a);
+    return true;
+}
+// On the task Findings::frame() is called on.
+inline bool nodeRunsTo(airalert::Findings& air,const uint8_t* frame,std::size_t length,uint32_t nowMs) {
+    return nodeRuns(frame,length,[&air,nowMs](const link::Alert& a) {
+        const uint32_t heardAt=nowMs-a.ageSeconds*1000u;
+        if(a.entry==Pwnagotchi)air.handedBeacon(a.signal,a.channel,heardAt,nowMs);else air.handed(a.address,a.signal,a.channel,heardAt,nowMs);
+    });
 }
 
 // The manager's side: what is being said, and the next frame when one is due.

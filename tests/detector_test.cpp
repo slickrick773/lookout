@@ -424,6 +424,7 @@ int main() {
         for(int i=0;i<30;++i)air.frame(de,sizeof de,-44,36,2000+i*20);app->tick(3000);
         const auto* fl=app->alerts().findMatch(0xA1000003u);                    // DEAUTH FLOOD: a high, at the flooded network.
         assert(fl && fl->evidence==2 && !std::strcmp(fl->name,"DEAUTH FLOOD") && !std::memcmp(fl->address,net,6) && fl->channel==36);
+        assert(!*app->alerts().airNameOf(*fl));                                  // On no list of networks yet: its address is all there is.
         const uint8_t open[6]={2,0,0,0,0,1},lock[6]={2,0,0,0,0,3};
         const lookout::airalert::Net pair[]={{"HOME",open,false},{"HOME",lock,true}};const int8_t sg[]={-40,-55};const uint8_t ch[]={1,6};
         air.networks(pair,2,sg,ch,3100);app->tick(3100);
@@ -434,6 +435,22 @@ int main() {
         const auto* tw=app->alerts().findMatch(0xA1000002u);                    // EVIL TWIN: a medium, under the open twin's address.
         assert(tw && tw->evidence==1 && !std::strcmp(tw->name,"EVIL TWIN") && !std::memcmp(tw->address,lock,6));
         assert(app->alerts().findMatch(0xA1000001u) && app->alerts().findMatch(0xA1000003u));  // The other two are still listed.
+    }
+    {   // Which network a flood is aimed at: its name, and its own channel where the frames were heard beside it, from the
+        // list of networks. Said on to the handhelds beside a board that manages with that name and channel too.
+        using K=lookout::LookoutApp;
+        static lookout::airalert::Findings air;static lookout::NetworkTracker tracker;skateboard::Input input;
+        static const lookout::recon::Watchlist wl{nullptr,0,nullptr,0,lookout::nameWatchShippedEntries,lookout::nameWatchShipped};
+        lookout::LookoutFeeds feeds{};feeds.watchlist=&wl;feeds.air=&air;feeds.networks=&tracker.store();
+        static K* app=new K(input,{480,320},feeds);
+        static std::vector<skateboard::core::nodelink::Alert> on;app->onTold([](void*,const skateboard::core::nodelink::Alert& a){on.push_back(a);},nullptr);
+        lookout::NetworkTracker::Sighting n{};const uint8_t net[6]={0x0A,0,0,0,0,2};std::memcpy(n.bssid,net,6);n.name="MADE UP NETWORK";n.channel=6;n.signal=-50;n.security=1;
+        tracker.pass(&n,1,900);app->tick(1000);
+        air.handed(net,-61,7,1500,1500);app->tick(1600);
+        const auto* fl=app->alerts().findMatch(0xA1000003u);
+        assert(fl && fl->channel==6 && !std::strcmp(app->alerts().airNameOf(*fl),"MADE UP NETWORK") && app->alertsTold()==1);
+        assert(on.size()==1 && on[0].entry==lookout::told::DeauthFlood && on[0].channel==6 && !std::strcmp(on[0].name,"MADE UP NETWORK"));
+        air.handed(net,-58,6,2500,2500);app->tick(2600);assert(app->alertsTold()==1 && on.size()==1);   // Another node, the same flood: told once.
     }
     {   // The BLE list: unnamed Apple rows under random addresses make one row per kind; a tap opens its addresses, Back closes them.
         using D=lookout::DeviceTracker::Sighting;using K=lookout::LookoutApp;using R=lookout::ReconApp;namespace h=lookout::handheld;
@@ -860,7 +877,9 @@ int main() {
             assert(home("CLEAR","WIFI","2.4 ONLY") && app->overviewModel().tiles[0].role==R::Success && app->overviewModel().tiles[0].action==K::OpenNodes);
             p.nodes=1;++p.wifiPasses;++p.blePasses;app->power(p,951000);app->tick(951000);assert(home("CLEAR","WIFI","2.4 ONLY"));
             p.nodesOn=false;app->power(p,952000);app->tick(952000);assert(home("CLEAR","WIFI","2.4 ONLY"));
-            p.nodesOn=true;p.nodesMissing=true;app->power(p,953000);app->tick(953000);assert(home("CHECK SCAN","NODES","LOST"));
+            // A node that listens for Bluetooth alone is held beside the board's own scan: that it has stopped is said.
+            p.nodesOn=true;p.nodeScan=lookout::NodeScanState::Stalled;app->power(p,952500);app->tick(952500);assert(home("CHECK SCAN","NODES","STALLED"));
+            p.nodeScan=lookout::NodeScanState::Healthy;p.nodesMissing=true;app->power(p,953000);app->tick(953000);assert(home("CHECK SCAN","NODES","LOST"));
             p.nodesMissing=false;app->power(p,954000);app->tick(954000);assert(home("CLEAR","WIFI","2.4 ONLY"));
             p.wifiOwn=false;p.nodes=2;p.nodeScan=lookout::NodeScanState::Healthy;app->power(p,955000);app->tick(955000);assert(home("CLEAR","NODES","2"));
             delete app;

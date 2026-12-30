@@ -69,6 +69,9 @@ public:
     // whether what it says is a cell is the caller's to judge (power::Bq27220::plausible).
     bool gauged() const {return gauge_.device!=nullptr;}
     bool gaugeRead(power::Bq27220::Reading& out) {return gauge_.device && power::Bq27220::read(gauge_,out);}
+    // The cell size it reckons with, and the setting of it, a step at a call (power::Bq27220Size).
+    bool gaugeDesign(uint16_t& mah) {return gauge_.device && power::Bq27220::design(gauge_,mah);}
+    void gaugeSet(power::Bq27220Size& size,uint32_t now) {if(gauge_.device)size.step(gauge_,now);}
 
     void show() {light(level_);}
     // Backlight level, 0 to 100 percent. Kept for show() if the light is still dark.
@@ -152,7 +155,8 @@ private:
         }
         if(i2c_master_probe(bus_,gaugeAddress,20)==ESP_OK) {
             i2c_device_config_t device{};
-            device.dev_addr_length=I2C_ADDR_BIT_LEN_7;device.device_address=gaugeAddress;device.scl_speed_hz=400000;
+            device.dev_addr_length=I2C_ADDR_BIT_LEN_7;device.device_address=gaugeAddress;
+            device.scl_speed_hz=100000;                         // Faster than this it wants a byte at a time.
             if(i2c_master_bus_add_device(bus_,&device,&gauge_.device)!=ESP_OK)gauge_.device=nullptr;
         }
         for(const uint16_t address:{uint16_t(0x5D),uint16_t(0x14)}) {

@@ -152,7 +152,49 @@ def main():
             with open(os.path.join(many, "pack-%d" % i, "pack.txt"), "w") as f:
                 f.write(TOWN_TEXT)
         assert any("the board reads %d" % tool.PACKS_MOST in line for _, _, _, wrong, _ in tool.look(many) for line in wrong)
+        one_file(work)
     print("map pack: a pack made from squares with and without their box, zipped, checked whole and checked damaged; a card's maps folder listed")
+
+
+def one_file(work):
+    """A pack in one file: every square in it, equal ones once, and damage said."""
+    town, box = os.path.join(work, "one", "town"), (0.49, 0.49, 0.51, 0.51)
+    os.makedirs(town)
+    squares(town, box, (12, 13, 14), "(C) A MADE-UP MAP, NOT A PLACE")
+    run("make", town, "--name", "MADE-UP TOWN", "--source-date", "2026-12-20", "--box", *map(str, box), "--style", "LOOKOUT DARK 1")
+    code, said = run("pack", town)
+    path = os.path.join(work, "one", "made-up-town.map")
+    assert code == 0 and "read back whole" in said and os.path.exists(path) and not os.path.exists(path + ".part"), said
+    with open(path, "rb") as f:
+        data = f.read()
+    assert data[:1024] == TOWN_TEXT.replace("pack=1", "pack=2", 1).encode().ljust(1024, b"\n") and len(data) % 512 == 0
+    # By hand, as the board finds them: the third zoom's own rows and columns, from the list alone.
+    pack = tool.read_manifest(data[:1024], tool.ONE_FILE)
+    keys, blocks = list(tool.in_order(pack)), set()
+    assert len(keys) == 6 and [k[0] for k in keys] == sorted(k[0] for k in keys)
+    for i, (zoom, column, row) in enumerate(keys):
+        block, length = tool.PLACE.unpack_from(data, 1024 + 8 * i)
+        blocks.add(block)
+        assert tool.zlib.decompress(data[block * 512:block * 512 + length]) == bytes(((zoom + column + row) & 0xFF,)) * tool.SQUARE_BYTES
+    assert len(blocks) == len({sum(k) & 0xFF for k in keys})              # Equal squares are in it once.
+    code, said = run("check", path)
+    assert code == 0 and "whole:" in said, said
+    assert "MADE-UP TOWN" in run("list", os.path.join(work, "one"))[1]    # Beside folders, in a maps folder.
+    # One byte changed in a square, one place past the end, and a file cut short.
+    block, _ = tool.PLACE.unpack_from(data, 1024)
+    bad = bytearray(data)
+    bad[block * 512 + 20] ^= 1
+    past = bytearray(data)
+    tool.PLACE.pack_into(past, 1024 + 8 * 5, 1 << 30, 100)
+    for damaged, want in ((bad, "do not unpack whole"), (past, "1 squares that do not unpack whole"), (data[:1040], "ends inside its list"), (data[:600] + b"\n" * 9, "ends inside its list")):
+        with open(path, "wb") as f:
+            f.write(damaged)
+        code, said = run("check", path)
+        assert code == 1 and want in said, said
+    # A pack that is not whole is not packed, and what was there stays.
+    os.remove(os.path.join(town, "14", str(keys[-1][1]), "%d.565" % keys[-1][2]))
+    code, said = run("pack", town)
+    assert code == 1 and "squares missing" in said and os.path.getsize(path) == 609 and not os.path.exists(path + ".part"), said
 
 
 if __name__ == "__main__":

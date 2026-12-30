@@ -9,7 +9,7 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra $(if $(filter 1,$(STRICT)),-Werror)
 SKATEBOARD ?= kit
 KIT = $(addprefix $(SKATEBOARD)/src/,core.cpp presentation.cpp views.cpp catalog_views.cpp canvas.cpp font5x7.cpp skateboard.cpp)
 INCLUDES = -I$(SKATEBOARD)/include -Isrc
-TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup air_kept pairing pairing_app node_comings
+TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup air_kept pairing pairing_app node_comings truck_group
 # The crew pad's test holds the codes as they are typed, and is not in the public copy.
 ifeq ($(wildcard tests/crew_test.cpp),)
 TESTS := $(filter-out crew,$(TESTS))
@@ -461,6 +461,7 @@ manager-packs-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_packs_test.cpp -o build/manager-packs-test
 	./build/manager-packs-test
 	python3 tests/map_pack_test.py
+	python3 tests/make_map_test.py
 # SPECTRUM on the 4.3" board from sixteen energy readings (src/manager_spectrum.h): its arithmetic and its page.
 .PHONY: manager-spectrum-test
 test: manager-spectrum-test

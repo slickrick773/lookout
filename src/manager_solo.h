@@ -1,5 +1,5 @@
 #pragma once
-// A managing board's own Wi-Fi scan, for as long as it holds no node. Its list of networks is otherwise the
+// A managing board's own Wi-Fi scan, for as long as it holds no node that sweeps Wi-Fi. Its list of networks is otherwise the
 // nodes' alone, so a board carried by itself showed none and recorded none. Its one radio is where nodes and
 // handhelds are met, so the scan is made of short stays: one channel, long enough for a beacon, then back on
 // the meeting channel for twice as long (own_radio.h, Use::Listen), where a node's Hello is answered and a
@@ -41,7 +41,7 @@ public:
         if(worded_ && steps && steps<=30 && took>=steps*(wordEveryMs-20) && took<=steps*wordSlowMs)everySixteenths_+=(static_cast<int32_t>(took*16/steps)-static_cast<int32_t>(everySixteenths_))/(steps>=4?2:8);   // A longer stretch says it better.
         word_=at;sequence_=sequence;worded_=true;
     }
-    // Every pass. `nodes`: nodes held now. `may`: nothing else wants the radio or needs it home. What to ask the
+    // Every pass. `nodes`: nodes held now that sweep Wi-Fi (Deal::sweeping): one that listens for Bluetooth finds no network. `may`: nothing else wants the radio or needs it home. What to ask the
     // arbiter to listen on, or 0. `out`: it is on a channel of this scan's now, whose stay is let run.
     uint8_t step(unsigned nodes,bool may,uint32_t now,bool out=false) {
         if(nodes || !timed_){timed_=true;since_=now;on_=false;}
@@ -85,6 +85,19 @@ private:
     static constexpr uint32_t restMs=220;                 // The arbiter's rest after such a stay.
     uint32_t since_=0,word_=0,home_=0,uneven_=0,chance_=1;uint32_t everySixteenths_=wordEveryMs*16;uint16_t sequence_=0;bool worded_=false,timed_=false,on_=false;uint8_t channel_=first;uint16_t left_=0;Counts counts_;
 };
+// What the board keeps of one management frame it heard itself. While it scans, every network's beacon. A drone's
+// broadcast always, wherever the radio is: `drone` is what remoteid::advertised says of the frame, and the row is
+// marked with it, so that the list tells of the drone as it does of one a node handed over. One that broadcasts
+// without a network (Wi-Fi Aware) is a row with its address, its channel and nothing else, as a node makes it.
+inline bool ownRow(const uint8_t* frame,std::size_t length,uint8_t channel,int8_t signal,bool scanning,bool drone,skateboard::core::BeaconNetwork& out) {
+    if(!scanning && !drone)return false;
+    const bool beacon=skateboard::core::beaconNetwork(frame,length,channel,signal,out);
+    if(!drone)return beacon;
+    if(!beacon){out=skateboard::core::BeaconNetwork{};out.channel=channel;out.signal=signal;}
+    std::memcpy(out.bssid,frame+10,6);                       // Who sent it: the address what it says of itself is kept under.
+    out.flags|=skateboard::core::networkRemoteId;
+    return true;
+}
 class SoloList {
 public:
     static constexpr std::size_t most=256,slots=512;

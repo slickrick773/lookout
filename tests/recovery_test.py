@@ -57,25 +57,25 @@ blue::up=false;B::h=B::Health::NotStarted;blue::watch();assert(B::started);
 """) + "}")
     def test_role_under_lock(self):
         # The role is laid down while a pass waits for the lock: nothing of that pass may be queued.
+        # With the node's own queue and relay, and a second run where the role stays: that one is queued.
         run("role-lock", """
 #include <cassert>
-#include <cstddef>
-#include <cstdint>
+#include <cstring>
+#include "ble_relay.h"
+#include "skateboard/core/ble_heard.h"
 unsigned millis(){return 1;}
-int lock,portMAX_DELAY;
-namespace core{struct BleHeard{uint8_t address[6];};
-struct DeviceTracker{struct Sighting{uint8_t address[6];int signal;const char* name;};};}
-namespace blue{bool role=true;size_t queued=0;unsigned dueTotal=0;
-struct {bool due(const uint8_t*,int,bool,unsigned){return true;}} relay;
-void put(const core::DeviceTracker::Sighting&){++queued;}
-}
-void xSemaphoreTake(int,int){blue::role=false;blue::queued=0;}   // set(false) wins the lock first.
+int lock,portMAX_DELAY;bool laidDown=true;
+namespace c5{struct BleScan{static bool ownServiceFromData(size_t){return false;}};}
+namespace blue{namespace core=skateboard::core;constexpr size_t queueMost=256;
+bool role=true;size_t queued=0;unsigned dueTotal=0,over=0;core::BleHeard queue[queueMost];lookout::BleRelay relay;}
+void xSemaphoreTake(int,int){if(laidDown){blue::role=false;blue::queued=0;}}   // set(false) wins the lock first.
 void xSemaphoreGive(int){}
 namespace blue{
-""" + body("static void before(void*,core::DeviceTracker::Sighting* heard,size_t kept,uint32_t) {")
-          .replace("put(core::BleHeard::from(heard[i],c5::BleScan::ownServiceFromData(i)))","put(heard[i])") + """
+""" + body("static size_t placeOf(").split("\n")[0] + "\n" + body("static void put(const core::BleHeard& d") + body("static void before(void*,core::DeviceTracker::Sighting* heard,size_t kept,uint32_t) {") + """
 }
-int main(){core::DeviceTracker::Sighting heard[3]{};blue::before(nullptr,heard,3,0);assert(!blue::queued);}""")
+int main(){static skateboard::core::DeviceTracker::Sighting heard[3]{};for(int i=0;i<3;++i){heard[i].address[5]=uint8_t(i+1);heard[i].name="";}
+blue::before(nullptr,heard,3,0);assert(!blue::queued);
+laidDown=false;blue::role=true;blue::before(nullptr,heard,3,0);assert(blue::queued==3);}""")
     def test_expiry(self):self.node("quiet")
     def test_task(self):self.node("task")
     def test_hand_retry(self):

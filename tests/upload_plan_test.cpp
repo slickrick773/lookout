@@ -1,5 +1,6 @@
 // Sending recordings to the services, at the desk: made-up keys, names and addresses only.
 #include "upload_plan.h"
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -56,12 +57,16 @@ int main() {
     assert(due(Service::Wigle,Keys{},file,none)==Due::Off);
     assert(due(Service::Wigle,keys,Recording{size,true,120},none)==Due::Open);
     assert(due(Service::Wigle,keys,Recording{120,false,120},none)==Due::Empty);
-    assert(due(Service::Wigle,keys,Recording{wigleMost+1,false,120},none)==Due::TooLarge);
-    assert(due(Service::Wardrift,keys,Recording{wigleMost+1,false,120},none)==Due::Yes);
-    // WDG Wars: due with its key; 30 MB goes and a byte more does not, to it alone.
+    // WDG Wars: due with its key alone.
     assert(due(Service::WdgWars,wdg,file,none)==Due::Yes && due(Service::Wigle,wdg,file,none)==Due::Off);
-    assert(wdgwarsMost==30000000 && due(Service::WdgWars,wdg,Recording{30000000,false,120},none)==Due::Yes);
-    assert(due(Service::WdgWars,wdg,Recording{30000001,false,120},none)==Due::TooLarge);
+    // A long recording goes in pieces, so what a service takes in one file no longer keeps one back. What does is
+    // more pieces than there are marks for, and that for all three alike.
+    assert(wardriftMost==10u*1024*1024 && wardriftMostRows==200000 && wigleMost==180u*1024*1024 && wdgwarsMost==30000000);
+    for(const uint32_t bytes:{30000001u,50000000u,wigleMost+1,recordingMost})
+        assert(due(Service::WdgWars,wdg,Recording{bytes,false,120},none)==Due::Yes && due(Service::Wigle,keys,Recording{bytes,false,120},none)==Due::Yes &&
+               due(Service::Wardrift,keys,Recording{bytes,false,120},none)==Due::Yes);
+    assert(due(Service::WdgWars,wdg,Recording{recordingMost+1,false,120},none)==Due::TooLarge && due(Service::Wigle,keys,Recording{recordingMost+1,false,120},none)==Due::TooLarge &&
+           due(Service::Wardrift,keys,Recording{recordingMost+1,false,120},none)==Due::TooLarge);
     assert(due(Service::WdgWars,wdg,Recording{size,true,120},none)==Due::Open && due(Service::WdgWars,wdg,Recording{120,false,120},none)==Due::Empty);
     assert(due(Service::Wigle,keys,Recording{30000001,false,120},none)==Due::Yes && due(Service::Wardrift,keys,Recording{30000001,false,120},none)==Due::Yes);
     // SEND ALL and SEND on one recording both have all three.
@@ -102,6 +107,31 @@ int main() {
     // Cut another way since (the limits changed): the old lines no longer count.
     m=marksFrom(line(Service::Wardrift,size,1,2,Outcome::Sent)+line(Service::Wardrift,size,2,2,Outcome::Sent)+line(Service::Wardrift,size,1,3,Outcome::Sent),size);
     assert(due(Service::Wardrift,keys,file,m)==Due::Yes && m.partSent(Service::Wardrift,size,1,3) && !m.partSent(Service::Wardrift,size,2,3));
+
+    // Marks from before every service got a long recording in pieces: sent whole is sent, refused is refused, and
+    // neither is asked for again. A recording that was too long for WDG Wars has no mark, and is due.
+    {
+        const uint32_t longOne=25000000;const Recording big{longOne,false,120};
+        Keys all=keysFrom("wardrift_key=wdk_made_up_0001\nwigle_name=AIDmadeup\nwigle_token=tokenmadeup\nwdgwars_key=made_up_wdg_0001\n");
+        const std::string old=line(Service::Wardrift,longOne,1,3,Outcome::Sent)+line(Service::Wigle,longOne,1,1,Outcome::Sent)+line(Service::Wardrift,longOne,2,3,Outcome::Sent)+
+                              line(Service::WdgWars,longOne,1,1,Outcome::Sent);
+        m=marksFrom(old,longOne);
+        assert(due(Service::Wigle,all,big,m)==Due::Sent && due(Service::WdgWars,all,big,m)==Due::Sent && due(Service::Wardrift,all,big,m)==Due::Yes);
+        assert(m.partSent(Service::Wardrift,longOne,1,3) && m.partSent(Service::Wardrift,longOne,2,3) && !m.partSent(Service::Wardrift,longOne,3,3));
+        m=marksFrom(line(Service::WdgWars,longOne,1,1,Outcome::Refused,413),longOne);
+        assert(due(Service::WdgWars,all,big,m)==Due::Refused && due(Service::Wigle,all,big,m)==Due::Yes);
+        assert(due(Service::WdgWars,all,Recording{40000000,false,120},marksFrom(line(Service::Wardrift,40000000,1,4,Outcome::Sent),40000000))==Due::Yes);
+        // In pieces, cut off after one, then sent whole by a board that does not know of pieces: it is had.
+        m=marksFrom(line(Service::Wigle,longOne,1,3,Outcome::Sent)+line(Service::Wigle,longOne,1,1,Outcome::Sent),longOne);
+        assert(due(Service::Wigle,all,big,m)==Due::Sent);
+        // The longest recording there can be, had by all three but for the last piece: every line is in the room for marks.
+        std::string full;
+        for(unsigned part=1;part<=maxParts;++part)for(Service s:{Service::Wardrift,Service::Wigle,Service::WdgWars})
+            full+=part<maxParts?line(s,recordingMost,part,maxParts,Outcome::Sent):line(s,recordingMost,part,maxParts,Outcome::Refused,413);
+        assert(full.size()<=marksRoom && full.size()>2048);
+        m=marksFrom(full,recordingMost);
+        for(Service s:{Service::Wardrift,Service::Wigle,Service::WdgWars})for(unsigned part=1;part<=maxParts;++part)assert(m.partSent(s,recordingMost,part,maxParts)==(part<maxParts));
+    }
 
     // ---- Cutting ----
     const std::string head="WigleWifi-1.6,appRelease=lookout,model=ws-c5-35\nMAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type\n";
@@ -176,6 +206,86 @@ int main() {
         assert(lastRowEnd(h,head.size(),0)==headerEnd(h,head.size()));
     }
 
+    // The cuts of one recording, found once and kept for the next service.
+    {
+        struct File {
+            const std::string& text;uint32_t mount=1;unsigned reads=0,tenths=0;std::size_t most=0,bytes=0;int stopAfter=-1,failAfter=-1;
+            explicit File(const std::string& of):text(of) {}
+            int read(uint32_t at,uint8_t* out,std::size_t room) {
+                if(failAfter>=0 && int(reads)>=failAfter){++reads;return -1;}
+                ++reads;const std::size_t n=std::min(room,text.size()-at);std::memcpy(out,text.data()+at,n);most=std::max(most,n);bytes+=n;return int(n);
+            }
+            bool stopped() {return stopAfter>=0 && int(reads)>=stopAfter;}
+            uint32_t card() {return mount;}
+            void alive() {++tenths;}
+        };
+        uint8_t room[1024];const auto length=static_cast<uint32_t>(csv.size());
+        Cuts c;File f(csv);const uint32_t most=20000;
+        assert(!c.of(1007,length,1) && findCuts(c,f,1007,length,room,sizeof room,most,1000)==Cuts::Ready);
+        const auto same=cut(csv,most,1000);
+        assert(c.count==same.size() && c.count>3 && c.headerBytes==head.size() && c.rows().begin==head.size() && c.rows().end==csv.size());
+        uint32_t rowBytes=0;
+        for(unsigned i=0;i<c.count;++i){assert(c.part[i].begin==same[i].begin && c.part[i].end==same[i].end && c.bodyBytes(i+1)<=most);rowBytes+=c.bodyBytes(i+1)-c.headerBytes;}
+        assert(rowBytes==csv.size()-head.size() && f.bytes==csv.size() && f.tenths>=9 && f.tenths<=10);
+        // Asked again for the next service it is not read; for another recording, size or mount of the card it is.
+        const unsigned once=f.reads;
+        assert(findCuts(c,f,1007,length,room,sizeof room,most,1000)==Cuts::Ready && f.reads==once);
+        assert(findCuts(c,f,1008,length,room,sizeof room,most,1000)==Cuts::Ready && f.reads==2*once && !c.of(1007,length,1));
+        const std::string shorter=csv.substr(0,csv.size()-row(999).size());File g(shorter);
+        assert(findCuts(c,g,1008,static_cast<uint32_t>(shorter.size()),room,sizeof room,most,1000)==Cuts::Ready && g.reads && c.rows().end==shorter.size());
+        const unsigned before=g.reads;g.mount=2;
+        assert(findCuts(c,g,1008,static_cast<uint32_t>(shorter.size()),room,sizeof room,most,1000)==Cuts::Ready && g.reads==2*before);
+        c.forget();assert(!c.of(1008,static_cast<uint32_t>(shorter.size()),2));
+        // One body: its two ends, and no more of it.
+        File whole(csv);assert(findCuts(c,whole,1,length,room,sizeof room)==Cuts::Ready && c.count==1 && whole.reads==2 && whole.bytes==2*edgeBytes && c.bodyBytes(1)==csv.size());
+        // Not read through: said to every service without reading again. The run over: not kept.
+        c.forget();File bad(csv);bad.failAfter=5;
+        assert(findCuts(c,bad,1,length,room,sizeof room,most,1000)==Cuts::Unread && bad.reads==6 && findCuts(c,bad,1,length,room,sizeof room,most,1000)==Cuts::Unread && bad.reads==6);
+        c.forget();File ended(csv);ended.stopAfter=3;
+        assert(findCuts(c,ended,1,length,room,sizeof room,most,1000)==Cuts::Unread && ended.reads==3 && !c.of(1,length,1));
+        // No row, and more pieces than there are marks for.
+        File bare(head);assert(findCuts(c,bare,2,static_cast<uint32_t>(head.size()),room,sizeof room)==Cuts::NoRows);
+        c.forget();File many(csv);assert(findCuts(c,many,1,length,room,sizeof room,1000,1000)==Cuts::CannotCut && many.bytes==csv.size());
+        const unsigned read=many.reads;assert(findCuts(c,many,1,length,room,sizeof room,1000,1000)==Cuts::CannotCut && many.reads==read);
+        // A stretch with no line end longer than a body, in the middle: no part holds it, so it is all the rows or nothing,
+        // read through once for the three services; a last row cut short is left out as ever.
+        const std::string damaged=csv+std::string(30000,'x')+"\n"+csv.substr(head.size()),cutShort=damaged+"02:00:00:00:ff:ff,half";
+        const auto odd=static_cast<uint32_t>(cutShort.size());c.forget();File hurt(cutShort);
+        assert(findCuts(c,hurt,3,odd,room,sizeof room,most,1000)==Cuts::OnlyWhole && c.count==1 && c.part[0].begin==head.size() && c.part[0].end==damaged.size());
+        const unsigned through=hurt.reads;assert(findCuts(c,hurt,3,odd,room,sizeof room,most,1000)==Cuts::OnlyWhole && hurt.reads==through);
+        // To those that take a file that long, by their own limits and with room for the form; pieces go to all, and nothing else to any.
+        const auto goes=[&](uint32_t bytes,Cuts::State state) {
+            Cuts d;d.state=state;d.count=1;d.headerBytes=100;d.part[0]={100,bytes};
+            return std::string(d.goesTo(Service::Wardrift)?"d":"")+(d.goesTo(Service::Wigle)?"w":"")+(d.goesTo(Service::WdgWars)?"g":"");
+        };
+        assert(goes(wardriftMost+1,Cuts::OnlyWhole)=="wg" && goes(wdgwarsMost-2*edgeBytes,Cuts::OnlyWhole)=="wg" && goes(wdgwarsMost,Cuts::OnlyWhole)=="w" && goes(wigleMost,Cuts::OnlyWhole).empty());
+        assert(goes(5000,Cuts::Ready)=="dwg");for(const auto no:{Cuts::None,Cuts::Unread,Cuts::NoRows,Cuts::CannotCut})assert(goes(5000,no).empty());
+        char piece[48];
+        assert(bodyName(piece,sizeof piece,7,1,1) && std::string(piece)=="lookout_wardrive_007.csv" && bodyName(piece,sizeof piece,7,2,3) && std::string(piece)=="lookout_wardrive_007_part2.csv");
+        assert(!bodyName(piece,20,7,2,3));
+    }
+    // How far a service is: across the recording, never backwards, and a sign of life for each tenth of a step.
+    {
+        const Cutter::Part all{100,40100},one{100,20100},two{20100,40100};
+        Way w(all);w.step(one,Way::Sending,20000);assert(w.percent()==0);
+        unsigned signs=0;for(int i=0;i<20;++i)signs+=w.moved(1000);
+        assert(signs==10 && w.percent()==50);
+        w.step(two,Way::Sending,20000);assert(w.percent()==50 && w.moved(4000) && w.percent()==60);
+        w.step(two,Way::Sending,20000);assert(w.percent()==60 && !w.moved(1000) && w.percent()==60);      // A second try: it waits where it was.
+        w.moved(19000);assert(w.percent()==100 && !w.moved(5));
+        // Packed first: half the piece is the packing, whatever it packs to. A piece that would not pack goes on from there.
+        Way z(all);z.step(one,Way::Packing,20000);z.moved(20000);assert(z.percent()==20);      // 25, by tens.
+        z.step(one,Way::SendingPacked,3000);z.moved(3000);assert(z.percent()==50);
+        z.step(two,Way::Packing,20000);z.moved(20000);assert(z.percent()==70);
+        z.step(two,Way::Sending,20000);z.moved(5000);assert(z.percent()==70);z.moved(15000);assert(z.percent()==100);
+        // Only the second piece is owed: it begins half way.
+        Way late(all);late.step(two,Way::Sending,20000);assert(late.percent()==50);
+        // The longest recording: no figure runs over, and a tenth of the way is many signs of life.
+        Way longest(Cutter::Part{260,recordingMost});signs=0;
+        for(uint32_t at=260;at<recordingMost;){const uint32_t end=std::min(recordingMost,at+bodyMostBytes-1024);longest.step({at,end},Way::Sending,end-at);for(uint32_t left=end-at;left;){const uint32_t n=std::min(16384u,left);signs+=longest.moved(n);left-=n;}at=end;}
+        assert(longest.percent()==100 && signs>=310);
+    }
+
     // ---- Requests ----
     char b64[16];
     assert(base64(b64,sizeof b64,reinterpret_cast<const uint8_t*>("a"),1)==4 && std::string(b64)=="YQ==");
@@ -223,6 +333,11 @@ int main() {
     Keys longest;std::memset(longest.wigleName,'n',Keys::room-1);std::memset(longest.wigleToken,'t',Keys::room-1);std::memset(longest.wardriftKey,'k',Keys::room-1);std::memset(longest.wdgwarsKey,'w',Keys::room-1);
     assert(wigleRequest(longest,"lookout_wardrive_99999.csv",wigleMost).ok() && wardriftRequest(longest,"lookout_wardrive_99999.csv",10u*1024*1024).ok());
     assert(wdgwarsRequest(longest,"lookout_wardrive_99999.csv",wdgwarsMost).ok());
+
+    {   // And with the longest name a piece can have, plain and as a zip.
+        const lookout::zip::Contents c{1,bodyMostBytes,3u<<20};char piece[48];assert(bodyName(piece,sizeof piece,999,maxParts,maxParts));
+        assert(wigleRequest(longest,piece,3u<<20,&c).ok() && wigleRequest(longest,piece,bodyMostBytes).ok() && wdgwarsRequest(longest,piece,bodyMostBytes).ok() && wardriftRequest(longest,piece,bodyMostBytes).ok());
+    }
 
     // ---- Answers ----
     assert(jsonFlag("{\"success\":true}","success")==1 && jsonFlag("{ \"success\" :\n false }","success")==0);

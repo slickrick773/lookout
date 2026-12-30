@@ -12,8 +12,9 @@
 //                   card's top, by the handheld's numbers (a drive's is its own and a thousand)
 //   the marks       `Sightings.upl` beside each: a line added for each body a service took or refused for good
 //   a run           the keys, what is due, the network joined, each drive to each service it is owed to in the
-//                   handheld's order, the network left. CANCEL, a recording begun or the network lost ends it
-//                   after the body in hand; the network is left whichever way it ends
+//                   handheld's order, the network left. A long one goes in pieces, a body each (upload_plan.h's
+//                   Cuts). CANCEL, a recording begun or the network lost ends it after the body in hand; the
+//                   network is left whichever way it ends
 //
 // WHERE IT DIFFERS FROM THE HANDHELD. A handheld restarts to send and restarts back, so what was asked and
 // what came of it cross a restart there; this board stays up, and the run is told what was asked (Asked) and
@@ -45,8 +46,11 @@ using View=FilesApp::Uploads;
 using KeysCard=UploadSettingsApp::Card;
 
 inline constexpr std::size_t pathRoom=192,mostFound=512,ioBytes=16384,answerBytes=2048,bodyBytes=1024;
-inline constexpr std::size_t workBytes=ioBytes+answerBytes+bodyBytes;      // One block: the card's buffer, an answer, the answer's body.
+static_assert(ioBytes>=up::marksRoom);
+// One block: the card's buffer, the packed file's, an answer, the answer's body.
+inline constexpr std::size_t workBytes=2*ioBytes+answerBytes+bodyBytes;
 inline constexpr char keysPath[]="/lookout_upload.cfg",keysTempPath[]="/lookout_upload.tmp",keysOldPath[]="/lookout_upload.old";
+inline constexpr char packedPath[]="/lookout_send.tmp";     // A body packed for WiGLE, while it is on its way.
 // The services in the order a run asks them.
 inline constexpr up::Service order[]={up::Service::Wardrift,up::Service::Wigle,up::Service::WdgWars};
 
@@ -224,26 +228,36 @@ inline int listRecordings(const char* root,int openDrive,Found* found,std::size_
     std::sort(found,found+count,[](const Found& a,const Found& b){return a.number<b.number;});
     return static_cast<int>(count);
 }
-// What the marks beside a recording say of it as it is now. No marks file: nothing sent.
-inline up::Marks marksOf(const char* root,unsigned number,uint32_t size) {
-    char path[pathRoom],text[2048];struct stat facts{};
-    if(!recordingPath(path,sizeof path,root,number,true) || stat(path,&facts)!=0)return {};
+// What the marks beside a recording say of it as it is now. No marks file: nothing sent. False when there is one
+// and it would not be read whole, or the card will not say: taken for nothing sent, all of it would go twice.
+// `text` is the caller's room for them, upload_plan.h's marksRoom at least.
+inline bool marksOf(const char* root,unsigned number,uint32_t size,char* text,std::size_t room,up::Marks& marks) {
+    char path[pathRoom];struct stat facts{};
+    marks=up::Marks{};
+    if(!recordingPath(path,sizeof path,root,number,true))return false;
+    if(stat(path,&facts)!=0)return errno==ENOENT;
     const int file=::open(path,O_RDONLY);
-    if(file<0)return {};
-    if(static_cast<std::size_t>(facts.st_size)>sizeof text)::lseek(file,facts.st_size-static_cast<off_t>(sizeof text),SEEK_SET);   // The newest lines; a line cut in two does not parse.
-    std::size_t have=0;
-    while(have<sizeof text){const ssize_t n=::read(file,text+have,sizeof text-have);if(n<=0)break;have+=static_cast<std::size_t>(n);}
+    if(file<0)return false;
+    const std::size_t all=static_cast<std::size_t>(facts.st_size),want=std::min(all,room);std::size_t have=0;
+    const bool there=::lseek(file,static_cast<off_t>(all-want),SEEK_SET)>=0;      // The newest lines; a line cut in two does not parse.
+    while(there && have<want){const ssize_t n=::read(file,text+have,want-have);if(n<=0)break;have+=static_cast<std::size_t>(n);}
     ::close(file);
-    return have?up::parseMarks(text,have,size):up::Marks{};
+    if(!there || have<want)return false;
+    marks=up::parseMarks(text,have,size);
+    return true;
 }
-// One line added to a recording's marks, and on the card before this returns.
+// One line added to a recording's marks, and on the card before this returns. After a line that power-off cut
+// short (or an end that will not be read) it begins on a new one: joined to that, it would not parse either.
 inline bool addMark(const char* root,unsigned number,const char* line,std::size_t bytes) {
     char path[pathRoom];
     if(!recordingPath(path,sizeof path,root,number,true))return false;
-    const int file=::open(path,O_WRONLY|O_CREAT|O_APPEND,0666);
+    const int file=::open(path,O_RDWR|O_CREAT|O_APPEND,0666);
     if(file<0)return false;
+    const off_t end=::lseek(file,0,SEEK_END);char last='\n';
+    if(end!=0 && (end<0 || ::lseek(file,end-1,SEEK_SET)<0 || ::read(file,&last,1)!=1))last=0;
     ::lseek(file,0,SEEK_END);
-    bool ok=::write(file,line,bytes)==static_cast<ssize_t>(bytes);
+    bool ok=last=='\n' || ::write(file,"\n",1)==1;
+    ok=ok && ::write(file,line,bytes)==static_cast<ssize_t>(bytes);
     ok=::fsync(file)==0 && ok;
     return ::close(file)==0 && ok;
 }
@@ -255,12 +269,17 @@ inline bool addMark(const char* root,unsigned number,const char* line,std::size_
 // could not be sent at all (2026-12-27). Nodes switched to a handheld and back were all here again in five seconds the
 // same day, so by the owner's ruling the board stays on the network until the drive is sent. `mostMs` is what ends a run that never
 // would: the radio is then back on the meeting channel for `restMs`, and a body not through is given up for
-// this run and counted. A body is begun only with `beginLeastMs` of the spell left. `answerMostMs` is a
-// handheld's: a service may take a while over a long file. `earlyMostMs`: for one that answers before it has it all.
+// this run and counted. A recording of many bodies outlasts a spell, and is not to be cut for that: a body is
+// begun only with `beginLeastMs` of the spell left and the time a slow one of its length takes, and otherwise
+// waits for the next spell. `answerMostMs` is a handheld's: a service may take a while over a long file.
+// `earlyMostMs`: for one that answers before it has it all.
 struct Aside {
     uint32_t mostMs=600000,joinMostMs=12000,restMs=10000,beginLeastMs=8000,answerMostMs=180000,earlyMostMs=5000;
     uint32_t left(uint32_t now,uint32_t since) const {const uint32_t gone=now-since;return gone>=mostMs?0:mostMs-gone;}
-    bool mayBegin(uint32_t now,uint32_t since) const {return left(now,since)>=beginLeastMs;}
+    // The slowest sending measured is 56 KB/s, and a service has gone through what it was sent as slowly before it
+    // answered (0.9 MB in 15 s): so twice the bytes at that pace.
+    uint32_t needMs(uint32_t bytes) const {return beginLeastMs+bytes/56*2;}
+    bool mayBegin(uint32_t now,uint32_t since,uint32_t bytes=0) const {return left(now,since)>=needMs(bytes);}
 };
 // SEND as it is tapped: begun, or refused at once with a word. It never waits to begin by itself later.
 enum class Begin : uint8_t {Start,Recording,RadioBusy};
@@ -293,6 +312,16 @@ private:
 // The network, the clock and the compressor. On the board: its radio, a checked connection (TLS, the server's
 // certificate against the built-in bundle) and the compressor in the chip's ROM. At the desk: a made-up one
 // that keeps what it was given.
+// Where a compressor's work is kept: not in memory, for a board with everything running had 192 KB of external
+// memory in one piece where a body of 10 MB packs to more than a megabyte, and it went unpacked.
+struct PackedStore {
+    virtual ~PackedStore()=default;
+    virtual bool keep(const void* bytes,std::size_t count)=0;   // Put after what is there. False: no room, no card, or it no longer pays.
+    virtual bool kept()=0;                                      // All of it is on the card, to be read again.
+    virtual uint32_t bytes() const=0;
+    // From `at` on: how many bytes there are at `out`, which hold until the next call. Less than one: it cannot be read.
+    virtual int read(uint32_t at,const uint8_t*& out)=0;
+};
 struct Wire {
     virtual ~Wire()=default;
     virtual void lock() {}                  // Around the view, which the run changes and the pages' loop reads.
@@ -316,12 +345,13 @@ struct Wire {
     // What the far end says, until it closes the connection, `room` is full, `stop` is set or `mostMs` are gone. How many bytes.
     virtual std::size_t answer(char* out,std::size_t room,const std::atomic<bool>& stop,uint32_t mostMs)=0;
     virtual void close()=0;
-    // A body packed for the way (zip_one.h says what goes round it). Begin, feed every byte, end: the packed
-    // bytes, which stay the wire's until packFree(). A wire with no compressor says false to begin and the
-    // body goes as it is. `rawBytes` and `crc` are the body's own, for a wire that checks its work.
-    virtual bool packBegin(uint32_t rawBytes) {(void)rawBytes;return false;}
+    // A body packed for the way (zip_one.h says what goes round it). Begin, feed every byte, end: what is made
+    // is put in `store`, which outlasts packFree(). A wire with no compressor says false to begin and the
+    // body goes as it is. `rawBytes` and `crc` are the body's own, for a wire that checks its work: it ends the
+    // store with kept() and reads it again. packFree() is called once for each begin that was true.
+    virtual bool packBegin(uint32_t rawBytes,PackedStore& store) {(void)rawBytes;(void)store;return false;}
     virtual bool packFeed(const uint8_t* bytes,std::size_t count) {(void)bytes;(void)count;return false;}
-    virtual bool packEnd(uint32_t rawBytes,uint32_t crc,const uint8_t*& data,uint32_t& bytes) {(void)rawBytes;(void)crc;(void)data;(void)bytes;return false;}
+    virtual bool packEnd(uint32_t rawBytes,uint32_t crc) {(void)rawBytes;(void)crc;return false;}
     virtual void packFree() {}
 };
 
@@ -372,11 +402,88 @@ struct Tally {
     View::Ended ended=View::Never;
 };
 
+// One turn at the card.
+struct AtCard {Wire& wire;bool in;explicit AtCard(Wire& w):wire(w),in(w.cardEnter()) {} ~AtCard() {if(in)wire.cardLeave();}};
+
+// The packed body in a file of its own at the card's top, written and read a page of ioBytes at a time. Held open
+// from begin() to drop(), which takes it off the card. On another mount than it was begun on it is nothing: the
+// file is neither read, closed nor removed. One left by a power cut is written over by the next.
+class PackedFile final : public PackedStore {
+public:
+    PackedFile(const char* root,Wire& wire,uint8_t* page):root_(root),wire_(wire),page_(page) {}
+    // `under`: a body packed to this many bytes or more does not pay.
+    bool begin(uint32_t under) {
+        drop();
+        AtCard card(wire_);char path[pathRoom];
+        if(!card.in || !onCard(path,sizeof path,root_,packedPath))return false;
+        file_=::open(path,O_RDWR|O_CREAT|O_TRUNC,0644);
+        card_=wire_.cardGeneration();under_=under;
+        return file_>=0;
+    }
+    bool keep(const void* bytes,std::size_t count) override {
+        if(file_<0 || bad_)return false;
+        if(count>=under_-std::min(under_,bytes_)){bad_=true;return false;}
+        const auto* from=static_cast<const uint8_t*>(bytes);
+        while(count) {
+            const std::size_t n=std::min(count,ioBytes-held_);
+            std::memcpy(page_+held_,from,n);held_+=n;bytes_+=static_cast<uint32_t>(n);from+=n;count-=n;
+            if(held_==ioBytes && !flush())return false;
+        }
+        return true;
+    }
+    bool kept() override {
+        if(file_<0 || bad_ || !flush())return false;
+        AtCard card(wire_);
+        if(!mine(card.in) || ::fsync(file_)!=0)bad_=true;
+        at_=none;done_=!bad_;
+        return done_;
+    }
+    uint32_t bytes() const override {return bytes_;}
+    int read(uint32_t at,const uint8_t*& out) override {
+        if(file_<0 || !done_ || at>=bytes_)return -1;
+        const uint32_t start=at-at%static_cast<uint32_t>(ioBytes),size=std::min<uint32_t>(ioBytes,bytes_-start);
+        if(start!=at_) {
+            AtCard card(wire_);at_=none;
+            if(!mine(card.in) || ::lseek(file_,static_cast<off_t>(start),SEEK_SET)<0)return -1;
+            for(uint32_t got=0;got<size;) {
+                const ssize_t n=::read(file_,page_+got,size-got);
+                if(n<=0)return -1;
+                got+=static_cast<uint32_t>(n);
+            }
+            at_=start;
+        }
+        out=page_+(at-start);
+        return static_cast<int>(size-(at-start));
+    }
+    void drop() {
+        if(file_>=0) {
+            AtCard card(wire_);char path[pathRoom];
+            if(mine(card.in)){::close(file_);if(onCard(path,sizeof path,root_,packedPath))::unlink(path);}
+        }
+        file_=-1;held_=0;bytes_=0;at_=none;bad_=done_=false;
+    }
+private:
+    static constexpr uint32_t none=0xFFFFFFFFu;
+    bool mine(bool in) const {return in && card_==wire_.cardGeneration();}
+    bool flush() {
+        AtCard card(wire_);
+        if(!mine(card.in)){bad_=true;return false;}
+        for(std::size_t put=0;put<held_;) {
+            const ssize_t n=::write(file_,page_+put,held_-put);
+            if(n<=0){bad_=true;return false;}
+            put+=static_cast<std::size_t>(n);
+        }
+        held_=0;return true;
+    }
+    const char* root_;Wire& wire_;uint8_t* page_;
+    int file_=-1;uint32_t card_=0,under_=0,bytes_=0,at_=none;std::size_t held_=0;bool bad_=false,done_=false;
+};
+
 class Run {
 public:
-    // `found`: room for mostFound recordings. `work`: workBytes, the card's buffer and an answer's.
+    // `found`: room for mostFound recordings. `work`: workBytes, the card's buffer, the packed file's and an answer's.
     Run(const char* root,Wire& wire,Found* found,uint8_t* work)
-        :root_(root),wire_(wire),found_(found),io_(work),answer_(reinterpret_cast<char*>(work)+ioBytes),body_(answer_+answerBytes) {
+        :root_(root),wire_(wire),found_(found),io_(work),answer_(reinterpret_cast<char*>(work)+2*ioBytes),body_(answer_+answerBytes),store_(root,wire,work+ioBytes) {
         body_[0]=0;view_.stays=true;
         for(std::size_t s=0;s<up::serviceCount;++s)view_.service[s].described=up::described[s];
     }
@@ -390,7 +497,7 @@ public:
     View view() {wire_.lock();const View copy=view_;wire_.unlock();return copy;}
     uint32_t revision() const {return revision_.load();}
     const Tally& tally() const {return tally_;}                 // Read once the run is over.
-    // A long recording cut for Wardrift at these limits; upload_plan.h's unless a test says otherwise.
+    // A long recording cut at these limits; upload_plan.h's unless a test says otherwise.
     void limits(uint32_t mostBytes,uint32_t mostRows) {mostBytes_=mostBytes;mostRows_=mostRows;}
     void aside(const Aside& rule) {aside_=rule;}
 
@@ -399,7 +506,7 @@ public:
         up::Keys keys;View::Ended ended=View::Never;
         unsigned sentFiles=0,left=0;
         if(send) {
-            tally_=Tally{};
+            tally_=Tally{};cuts_.forget();                      // A recording may be another by now.
             // No restart stands between two runs here: what the last one came to goes when the next begins.
             show([](View& v){v.state=View::Starting;v.ended=View::Never;v.sentNow=v.askedNow=0;v.job=v.jobs=0;v.to=View::services;v.percent=0;for(auto& s:v.service)s.stopped=false;});
         }
@@ -421,14 +528,15 @@ public:
                     unsigned job=0;bool stopped[up::serviceCount]{};
                     // A drive at a time, to every service it is owed to, so one counted as sent is done with.
                     // Over when cancelled, off the network, or a recording has begun: the radio is wanted.
-                    const auto over=[&] {return lost_ || cancelled_.load() || !wire_.joined() || wire_.recording();};
                     for(std::size_t i=0;i<foundCount_ && !over();++i) {
                         if(!asked_.chosen(found_[i]))continue;
                         bool begun=false,whole=true;
                         for(const up::Service service:order) {
                             const std::size_t s=static_cast<std::size_t>(service);
                             if(!up::takesPart(service,asked_.named()))continue;
-                            if(up::due(service,keys,recordingOf(found_[i]),marked(found_[i].number,found_[i].size))!=up::Due::Yes)continue;
+                            bool known=false;const up::Marks marks=marked(found_[i].number,found_[i].size,&known);
+                            if(up::due(service,keys,recordingOf(found_[i]),marks)!=up::Due::Yes)continue;
+                            if(!known){whole=false;++tally_.later;continue;}      // It may have had it.
                             if(!begun){begun=true;++job;show([&](View& v){v.job=static_cast<uint16_t>(job);v.percent=0;});}
                             if(stopped[s] || over()){whole=false;continue;}
                             // Not enough of this spell left for a body: back to the nodes first, then the network again.
@@ -486,11 +594,14 @@ private:
         show([](View& v){v.state=View::Sending;});
         return true;
     }
+    bool over() {return lost_ || cancelled_.load() || !wire_.joined() || wire_.recording();}
     bool spent() {return aside_.left(wire_.ms(),asideSince_)==0;}
-    // One turn at the card.
-    struct AtCard {Wire& wire;bool in;explicit AtCard(Wire& w):wire(w),in(w.cardEnter()) {} ~AtCard() {if(in)wire.cardLeave();}};
-    // With no card to read the marks are not known: nothing is sent on that, since the body could not be read either.
-    up::Marks marked(unsigned number,uint32_t size) {AtCard card(wire_);return card.in?marksOf(root_,number,size):up::Marks{};}
+    // With no card, or marks that will not be read, they are not `known`: counted as due, and nothing is sent on that.
+    up::Marks marked(unsigned number,uint32_t size,bool* known=nullptr) {
+        AtCard card(wire_);up::Marks marks;const bool read=card.in && marksOf(root_,number,size,reinterpret_cast<char*>(io_),ioBytes,marks);
+        if(known)*known=read;
+        return marks;
+    }
     // What is on the card for each service, by the marks. Returns how many recordings are due: those SEND ALL
     // would send to any service, and one asked for by name if any service at all is owed it.
     unsigned count(const up::Keys& keys,bool listAgain) {
@@ -523,7 +634,9 @@ private:
     }
 
     // The recording being sent, kept open from one read to the next and let go before its marks are written.
-    // After another mount its number may be another file's: then it is forgotten, not closed.
+    // After another mount its number may be another file's: then it is forgotten, not closed. Opened again, it is read
+    // on only if it is as long as the one the cuts are of: another card may hold another recording of the same number,
+    // and one body would be made of both.
     void closeFile() {
         if(file_>=0){AtCard card(wire_);if(card.in && fileCard_==wire_.cardGeneration())::close(file_);}
         file_=-1;
@@ -539,6 +652,8 @@ private:
             if(!recordingPath(path,sizeof path,root_,number,false))return -1;
             file_=::open(path,O_RDONLY);
             if(file_<0)return -1;
+            struct stat facts{};
+            if(::fstat(file_,&facts)!=0 || static_cast<uint32_t>(facts.st_size)!=cuts_.size){::close(file_);file_=-1;return -1;}
             fileNumber_=number;fileAt_=0;fileCard_=wire_.cardGeneration();
         }
         if(fileAt_!=offset){if(::lseek(file_,static_cast<off_t>(offset),SEEK_SET)<0)return -1;fileAt_=offset;}
@@ -552,63 +667,63 @@ private:
         if(!wire_.write(bytes,count,aside_.left(wire_.ms(),asideSince_))){if(spent())cut_=true;else broke_=true;return false;}
         tally_.bytes+=static_cast<uint32_t>(count);each_->bytes+=static_cast<uint32_t>(count);return true;
     }
-    struct Progress {uint32_t done=0,total=1;uint8_t shown=0;};
-    // The page is drawn again for each change: every tenth of the way is enough.
-    void moved(Progress& progress,uint32_t by) {
-        progress.done+=by;
-        const uint8_t percent=static_cast<uint8_t>(100ull*progress.done/progress.total/10*10);
-        if(percent!=progress.shown){progress.shown=percent;show([&](View& v){v.percent=percent;});}
+    void moved(up::Way& way,uint32_t by) {
+        const uint8_t was=way.percent();way.moved(by);
+        if(way.percent()!=was)show([&](View& v){v.percent=way.percent();});
     }
-    bool writeFile(unsigned number,uint32_t begin,uint32_t end,Progress& progress) {
+    // What is done with a body now, for the page: the percent goes on from where it was.
+    void phase(View::Phase what,const up::Way& way) {show([&](View& v){v.phase=what;v.percent=way.percent();});}
+    bool writeFile(unsigned number,uint32_t begin,uint32_t end,up::Way& way) {
         for(uint32_t at=begin;at<end;) {
             const int n=readAt(number,at,io_,std::min<uint32_t>(ioBytes,end-at));
             if(n<=0 || cancelled_.load() || !put(io_,static_cast<std::size_t>(n)))return false;
-            at+=static_cast<uint32_t>(n);moved(progress,static_cast<uint32_t>(n));
+            at+=static_cast<uint32_t>(n);moved(way,static_cast<uint32_t>(n));
         }
         return true;
     }
-    struct Packed {const uint8_t* data=nullptr;zip::Contents is;};
+    struct Packed {zip::Contents is;};
     // False when the wire has no compressor or no room, or it would not pay: the recording then goes as it is.
-    bool pack(unsigned number,uint32_t headEnd,uint32_t begin,uint32_t end,Packed& packed) {
+    bool pack(unsigned number,uint32_t headEnd,uint32_t begin,uint32_t end,Packed& packed,up::Way& way) {
         const uint32_t total=headEnd+(end-begin);
-        if(!wire_.packBegin(total))return false;
-        show([](View& v){v.phase=View::Packing;v.percent=0;});
-        Progress progress{0,total?total:1};bool ok=true;
+        if(!store_.begin(total))return false;
+        if(!wire_.packBegin(total,store_)){store_.drop();return false;}
+        way.step({begin,end},up::Way::Packing,total);phase(View::Packing,way);
+        bool ok=true;
         const struct {uint32_t from,to;} pieces[]={{0,headEnd},{begin,end}};
         for(const auto& piece:pieces)for(uint32_t at=piece.from;ok && at<piece.to;) {
             const int n=readAt(number,at,io_,std::min<uint32_t>(ioBytes,piece.to-at));
             ok=n>0 && !cancelled_.load() && wire_.packFeed(io_,static_cast<std::size_t>(n));
             if(!ok)break;
             packed.is.crc=zip::crc32(packed.is.crc,io_,static_cast<std::size_t>(n));
-            packed.is.rawBytes+=static_cast<uint32_t>(n);at+=static_cast<uint32_t>(n);moved(progress,static_cast<uint32_t>(n));
+            packed.is.rawBytes+=static_cast<uint32_t>(n);at+=static_cast<uint32_t>(n);moved(way,static_cast<uint32_t>(n));
         }
-        ok=ok && packed.is.rawBytes==total && wire_.packEnd(packed.is.rawBytes,packed.is.crc,packed.data,packed.is.packedBytes) &&
-           packed.data && packed.is.packedBytes<packed.is.rawBytes;
-        if(!ok){wire_.packFree();packed=Packed{};}
+        ok=ok && packed.is.rawBytes==total && !cancelled_.load() && wire_.packEnd(packed.is.rawBytes,packed.is.crc);
+        wire_.packFree();                                       // The compressor's memory is wanted for the connection.
+        packed.is.packedBytes=store_.bytes();
+        ok=ok && packed.is.packedBytes && packed.is.packedBytes<packed.is.rawBytes;
+        if(!ok){store_.drop();packed=Packed{};}
         return ok;
     }
-    bool writePacked(const Packed& packed,Progress& progress) {
+    bool writePacked(const Packed& packed,up::Way& way) {
         for(uint32_t at=0;at<packed.is.packedBytes;) {
-            const uint32_t n=std::min<uint32_t>(ioBytes,packed.is.packedBytes-at);
-            if(cancelled_.load() || !put(packed.data+at,n))return false;
-            at+=n;moved(progress,n);
+            const uint8_t* bytes=nullptr;const int n=store_.read(at,bytes);
+            if(n<=0 || cancelled_.load() || !put(bytes,static_cast<std::size_t>(n)))return false;
+            at+=static_cast<uint32_t>(n);moved(way,static_cast<uint32_t>(n));
         }
         return true;
     }
     // One request and its answer. The body is the request's `before`, the file from 0 to `headEnd`, the file
     // from `begin` to `end` (or, with `packed`, those bytes instead of both), and the request's `after`.
     // Returns the HTTP status, or 0 if the connection failed; what was read of the answer's body is in body_.
-    int exchange(up::Request& request,unsigned number,uint32_t headEnd,uint32_t begin,uint32_t end,const Packed* packed) {
+    int exchange(up::Request& request,unsigned number,uint32_t headEnd,uint32_t begin,uint32_t end,const Packed* packed,up::Way& way) {
         body_[0]=0;++tally_.tries;++each_->tries;cut_=broke_=false;
         if(!wire_.open(request.host,aside_.left(wire_.ms(),asideSince_))){if(spent())cut_=true;request.wipe();wire_.close();return 0;}
         ++each_->opened;
         int status=0;
-        Progress progress{0,packed?packed->is.packedBytes:headEnd+(end-begin)};
-        if(!progress.total)progress.total=1;
         bool sent=put(request.head,request.headBytes);
         request.wipe();                                         // The head carries the key: gone as soon as it is sent.
         sent=sent && put(request.before,request.beforeBytes) &&
-             (packed?writePacked(*packed,progress):writeFile(number,0,headEnd,progress) && writeFile(number,begin,end,progress)) &&
+             (packed?writePacked(*packed,way):writeFile(number,0,headEnd,way) && writeFile(number,begin,end,way)) &&
              put(request.after,request.afterBytes);
         // A service that will not have the file may say so and close while it is still being written: the writing
         // breaks, and what it said is there to be read. Not read, a refusal looked like a bad line and was tried
@@ -631,61 +746,51 @@ private:
         if(status)tally_.lastStatus=each_->status=status;
         return status;
     }
+    // The recording as findCuts() reads it.
+    struct CardFile {
+        Run& run;unsigned number;
+        int read(uint32_t at,uint8_t* out,std::size_t room) {return run.readAt(number,at,out,room);}
+        bool stopped() {return run.over();}
+        uint32_t card() {return run.wire_.cardGeneration();}
+        void alive() {}                                         // The spell is this board's patience, and is looked at before each body.
+    };
     up::Verdict later() {++tally_.later;return up::Verdict::Later;}
     // One recording to one service. Returns the worst verdict of its parts.
     up::Verdict sendOne(up::Service service,const up::Keys& keys,const Found& file) {
-        // Where the opening lines end, and for Wardrift where each body's rows begin and end.
-        up::Cutter::Part parts[up::maxParts];unsigned count=0;uint32_t headerBytes=0;
-        // WiGLE and WDG Wars take any size here in one piece; Wardrift one body's worth. Such a file is not
-        // read through to find its rows: its two ends say where they begin and end.
-        if(service!=up::Service::Wardrift || up::onePart(file.size,mostBytes_,mostRows_)) {
-            const uint32_t edge=std::min<uint32_t>(up::edgeBytes,file.size);
-            int n=readAt(file.number,0,io_,edge);
-            if(n<=0)return later();
-            headerBytes=up::headerEnd(io_,static_cast<std::size_t>(n));
-            n=readAt(file.number,file.size-edge,io_,edge);
-            if(n<=0)return later();
-            const uint32_t end=up::lastRowEnd(io_,static_cast<std::size_t>(n),file.size-edge);
-            if(!headerBytes || end<=headerBytes)return later();   // No whole row: nothing to send.
-            parts[count].begin=headerBytes;parts[count].end=end;++count;
-        } else {
-            bool fits=true;up::Cutter cutter(mostBytes_,mostRows_);
-            for(uint32_t at=0;at<file.size;) {
-                const int n=readAt(file.number,at,io_,ioBytes);
-                if(n<=0 || cancelled_.load())return later();
-                for(int i=0;i<n;++i)if(cutter.feed(io_[i])){if(count<up::maxParts)parts[count++]=cutter.part();else fits=false;}
-                at+=static_cast<uint32_t>(n);
-            }
-            if(cutter.finish()){if(count<up::maxParts)parts[count++]=cutter.part();else fits=false;}
-            headerBytes=cutter.headerBytes();
-            if(!count || !fits || cutter.tooLong())return later();   // No whole row, or it cannot be cut to fit.
-        }
-        // Whole rows only, for every service: a last row cut short by power-off is left out.
-        const up::Marks marks=marked(file.number,file.size);
-        up::Verdict worst=up::Verdict::Sent;
+        // Whole rows only: a last row cut short by power-off is left out.
+        CardFile from{*this,file.number};
+        up::findCuts(cuts_,from,file.number,file.size,io_,ioBytes,mostBytes_,mostRows_);
+        if(!cuts_.goesTo(service))return later();
+        const unsigned count=cuts_.count;const uint32_t headerBytes=cuts_.headerBytes;
+        bool known=false;const up::Marks marks=marked(file.number,file.size,&known);
+        if(!known)return later();
+        up::Way way(cuts_.rows());up::Verdict worst=up::Verdict::Sent;
         for(unsigned part=1;part<=count;++part) {
             if(marks.partSent(service,file.size,part,count))continue;
-            if(cancelled_.load())return later();
-            const up::Cutter::Part rows=parts[part-1];
-            const uint32_t sendBytes=headerBytes+(rows.end-rows.begin);
+            const up::Cutter::Part rows=cuts_.part[part-1];const uint32_t sendBytes=cuts_.bodyBytes(part);
+            if(over())return later();
+            // Not enough of this spell left for this body: back to the nodes first, then the network again.
+            if(!aside_.mayBegin(wire_.ms(),asideSince_,sendBytes)) {
+                if(!rest(keys))return later();
+                show([&](View& v){v.to=static_cast<uint8_t>(service);v.phase=View::Moving;v.percent=way.percent();});
+            }
+            if(!cuts_.of(file.number,file.size,wire_.cardGeneration()))return later();     // Another card since, perhaps.
             // The name the service is given: the handheld's for the same drive, so the same drive sent from
             // either board is the same file to a service.
-            char sendAs[48];const unsigned shown=file.number%static_cast<unsigned>(folders::firstFolderId);
-            if(count>1)std::snprintf(sendAs,sizeof sendAs,"lookout_wardrive_%03u_part%u.csv",shown,part);
-            else std::snprintf(sendAs,sizeof sendAs,"lookout_wardrive_%03u.csv",shown);
+            char sendAs[48];up::bodyName(sendAs,sizeof sendAs,file.number%static_cast<unsigned>(folders::firstFolderId),part,count);
             up::Verdict verdict=up::Verdict::Again;int status=0;unsigned tries=0;
             // WiGLE is the far one and says it takes a zip. The others do not say so.
-            Packed packed;const bool asZip=service==up::Service::Wigle && pack(file.number,headerBytes,rows.begin,rows.end,packed);
-            struct LetGo {Wire& wire;bool held;~LetGo(){if(held)wire.packFree();}} letGo{wire_,asZip};
+            Packed packed;const bool asZip=service==up::Service::Wigle && pack(file.number,headerBytes,rows.begin,rows.end,packed,way);
+            struct LetGo {PackedFile& store;~LetGo(){store.drop();}} letGo{store_};
             if(cancelled_.load())return later();
             while(verdict==up::Verdict::Again) {
                 up::Request request=service==up::Service::Wardrift?up::wardriftRequest(keys,sendAs,sendBytes):
                                     service==up::Service::WdgWars?up::wdgwarsRequest(keys,sendAs,sendBytes):
                                     asZip?up::wigleRequest(keys,sendAs,packed.is.packedBytes,&packed.is):up::wigleRequest(keys,sendAs,sendBytes);
                 if(!request.ok()){request.wipe();return later();}
-                show([](View& v){v.phase=View::Moving;v.percent=0;});
+                way.step(rows,asZip?up::Way::SendingPacked:up::Way::Sending,asZip?packed.is.packedBytes:sendBytes);phase(View::Moving,way);
                 const uint32_t since=wire_.ms();
-                status=exchange(request,file.number,headerBytes,rows.begin,rows.end,asZip?&packed:nullptr);
+                status=exchange(request,file.number,headerBytes,rows.begin,rows.end,asZip?&packed:nullptr,way);
                 each_->ms+=wire_.ms()-since;
                 verdict=up::judge(service,status,body_);
                 ++tries;
@@ -699,6 +804,7 @@ private:
                 char line[64];
                 const std::size_t n=up::markLine(line,sizeof line,service,file.size,part,count,verdict==up::Verdict::Sent?up::Outcome::Sent:up::Outcome::Refused,status);
                 closeFile();
+                store_.drop();                                  // Before the mark: on a card all but full it may have the room the mark needs.
                 {AtCard card(wire_);if(!n || !card.in || !addMark(root_,file.number,line,n))++tally_.notMarked;}
                 ++(verdict==up::Verdict::Sent?tally_.sent:tally_.refused);
                 if(asZip && verdict==up::Verdict::Sent)++tally_.packed;
@@ -710,11 +816,13 @@ private:
 
     const char* root_;Wire& wire_;Found* found_;std::size_t foundCount_=0;
     uint8_t* io_;char* answer_;char* body_;
+    PackedFile store_;
     Asked asked_{};bool carded_=false;int openDrive_=-1;
     std::atomic<bool> cancelled_{false};std::atomic<uint32_t> revision_{0};
     View view_{};Tally tally_{};
     Aside aside_{};uint32_t asideSince_=0;bool inSpell_=false,lost_=false,cut_=false,broke_=false;Tally::Each* each_=&tally_.each[0];
     int file_=-1;unsigned fileNumber_=0;uint32_t fileAt_=0,fileCard_=0;
+    up::Cuts cuts_{};                                           // The recording in hand's, from one service to the next.
     uint32_t mostBytes_=up::bodyMostBytes,mostRows_=up::bodyMostRows;
 };
 } // namespace lookout::manager::sending

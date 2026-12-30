@@ -45,13 +45,16 @@ namespace snd=lookout::manager::sending;
 namespace up=lookout::upload;
 using View=snd::View;
 static constexpr uint32_t stackBytes=24576,quietWaitMs=30000;
-static constexpr size_t packMost=3u<<20,packSpare=512u<<10,windowBytes=32768;
+static constexpr size_t windowBytes=32768;
 
 // ---- The radio: asked for by the worker, done by the loop's task ----
 enum class RadioAsk : uint8_t {None,Join,Leave};
 static std::atomic<uint8_t> radioAsk{0};
 static std::atomic<bool> radioDone{false},radioOk{false},wanted{false},addressed{false},recordingSeen{false},linkBack{true};
 static std::atomic<uint32_t> joinTries{0},lastReason{0},firstReason{0},awayMs{0},packRefused{0};
+// Of the last packing, for the line on the cable: what it came to and how long it took, and where it stopped if it did
+// (1 no memory to begin, 2 while feeding: the card took no more or it would not pay, 3 at the end; 0 it did not).
+static std::atomic<uint32_t> packKb{0},packMs{0},packStop{0};
 static struct {char name[33];char password[65];} network;    // From the worker to the loop for one joining, then wiped.
 
 // In the event task: the network lost or not joined is tried again while it is wanted; an address is the joining done.
@@ -139,7 +142,7 @@ static void letGo(void* at) {heap_caps_free(at);}
 struct Air final : snd::Wire {
     SemaphoreHandle_t viewLock=xSemaphoreCreateMutex();
     esp_tls_t* tls=nullptr;
-    tdefl_compressor* squeeze=nullptr;uint8_t* packed=nullptr;size_t packedRoom=0,packedBytes=0;
+    tdefl_compressor* squeeze=nullptr;snd::PackedStore* store=nullptr;uint32_t packSince=0;
     void lock() override {xSemaphoreTake(viewLock,portMAX_DELAY);}
     void unlock() override {xSemaphoreGive(viewLock);}
     uint32_t ms() override {return millis();}
@@ -204,48 +207,51 @@ struct Air final : snd::Wire {
         return got;
     }
     void close() override {if(tls)esp_tls_conn_destroy(tls);tls=nullptr;}
-    // Packing: the compressor in the chip's ROM, its state and what it makes in external memory.
-    static mz_bool keep(const void* bytes,int n,void* to) {
-        auto& air=*static_cast<Air*>(to);
-        if(n<0 || air.packedBytes+static_cast<size_t>(n)>air.packedRoom)return 0;
-        std::memcpy(air.packed+air.packedBytes,bytes,static_cast<size_t>(n));air.packedBytes+=static_cast<size_t>(n);return 1;
-    }
-    bool packBegin(uint32_t) override {
-        packFree();
+    // Packing: the compressor in the chip's ROM, its state in external memory and what it makes on the card.
+    static mz_bool keep(const void* bytes,int n,void* to) {return n>=0 && static_cast<Air*>(to)->store->keep(bytes,static_cast<size_t>(n));}
+    bool packBegin(uint32_t,snd::PackedStore& to) override {
+        packFree();store=&to;packSince=millis();packKb.store(0);packMs.store(0);packStop.store(0);
         squeeze=static_cast<tdefl_compressor*>(heap_caps_malloc(sizeof(tdefl_compressor)+64,MALLOC_CAP_SPIRAM));
-        const size_t largest=heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-        if(squeeze && largest>packSpare)packed=static_cast<uint8_t*>(heap_caps_malloc(packedRoom=std::min(packMost,largest-packSpare),MALLOC_CAP_SPIRAM));
-        const bool ok=squeeze && packed && tdefl_init(squeeze,keep,this,8|TDEFL_GREEDY_PARSING_FLAG)==TDEFL_STATUS_OKAY;
-        if(!ok)packFree();
+        const bool ok=squeeze && tdefl_init(squeeze,keep,this,8|TDEFL_GREEDY_PARSING_FLAG)==TDEFL_STATUS_OKAY;
+        if(!ok){packStop.store(1);packFree();}
         return ok;
     }
-    bool packFeed(const uint8_t* bytes,size_t count) override {return squeeze && tdefl_compress_buffer(squeeze,bytes,count,TDEFL_NO_FLUSH)==TDEFL_STATUS_OKAY;}
-    // Unpacked again, a window at a time: the same length and the same checksum as went in, or it is not sent packed.
+    bool packFeed(const uint8_t* bytes,size_t count) override {
+        const bool ok=squeeze && tdefl_compress_buffer(squeeze,bytes,count,TDEFL_NO_FLUSH)==TDEFL_STATUS_OKAY;
+        if(!ok)packStop.store(2);
+        return ok;
+    }
+    // Read from the card and unpacked again, a window at a time: the same length and the same checksum as went in, or it is not sent packed.
     bool unpacksTo(uint32_t rawBytes,uint32_t crc) {
         auto* unpack=static_cast<tinfl_decompressor*>(heap_caps_malloc(sizeof(tinfl_decompressor),MALLOC_CAP_SPIRAM));
         auto* window=static_cast<uint8_t*>(heap_caps_malloc(windowBytes,MALLOC_CAP_SPIRAM));
         bool ok=unpack && window;uint32_t total=0,sum=0;
         if(ok) {
             tinfl_init(unpack);
-            for(size_t in=0,at=0;;) {
-                size_t taken=packedBytes-in,made=windowBytes-at;
-                const tinfl_status status=tinfl_decompress(unpack,packed+in,&taken,window,window+at,&made,0);
-                in+=taken;sum=lookout::zip::crc32(sum,window+at,made);total+=static_cast<uint32_t>(made);at=(at+made)&(windowBytes-1);
-                if(status==TINFL_STATUS_DONE){ok=in==packedBytes;break;}
-                if(status!=TINFL_STATUS_HAS_MORE_OUTPUT || total>rawBytes){ok=false;break;}
+            const uint32_t all=store->bytes();
+            for(uint32_t in=0,at=0;;) {
+                const uint8_t* from=nullptr;const int there=in<all?store->read(in,from):0;
+                if(there<0){ok=false;break;}
+                size_t taken=static_cast<size_t>(there),made=windowBytes-at;
+                const bool more=in+taken<all;
+                const tinfl_status status=tinfl_decompress(unpack,from,&taken,window,window+at,&made,more?TINFL_FLAG_HAS_MORE_INPUT:0);
+                in+=static_cast<uint32_t>(taken);sum=lookout::zip::crc32(sum,window+at,made);total+=static_cast<uint32_t>(made);at=(at+made)&(windowBytes-1);
+                if(status==TINFL_STATUS_DONE){ok=in==all;break;}
+                if((status!=TINFL_STATUS_HAS_MORE_OUTPUT && !(status==TINFL_STATUS_NEEDS_MORE_INPUT && more)) || total>rawBytes){ok=false;break;}
             }
         }
         heap_caps_free(unpack);heap_caps_free(window);
         return ok && total==rawBytes && sum==crc;
     }
-    bool packEnd(uint32_t rawBytes,uint32_t crc,const uint8_t*& data,uint32_t& bytes) override {
-        if(!squeeze || tdefl_compress_buffer(squeeze,nullptr,0,TDEFL_FINISH)!=TDEFL_STATUS_DONE)return false;
-        if(packedBytes>=rawBytes)return false;              // It would not pay: nothing to check.
-        if(!unpacksTo(rawBytes,crc)){packRefused.fetch_add(1);return false;}
-        data=packed;bytes=static_cast<uint32_t>(packedBytes);
-        return true;
+    bool packEnd(uint32_t rawBytes,uint32_t crc) override {
+        if(!squeeze || tdefl_compress_buffer(squeeze,nullptr,0,TDEFL_FINISH)!=TDEFL_STATUS_DONE || !store->kept()){packStop.store(3);return false;}
+        packKb.store(store->bytes()>>10);
+        const bool ok=unpacksTo(rawBytes,crc);
+        packMs.store(millis()-packSince);
+        if(!ok)packRefused.fetch_add(1);
+        return ok;
     }
-    void packFree() override {heap_caps_free(squeeze);heap_caps_free(packed);squeeze=nullptr;packed=nullptr;packedRoom=packedBytes=0;}
+    void packFree() override {heap_caps_free(squeeze);squeeze=nullptr;store=nullptr;}
 };
 
 enum class Job : uint8_t {None,Count,Send,KeysRead,KeysSave};
@@ -295,10 +301,10 @@ static void give(Job what) {busy.store(true);job.store(static_cast<uint8_t>(what
 // One line for one run. Numbers only.
 static void line(uint32_t tookMs) {
     const snd::Tally& t=run->tally();
-    std::printf("S31SEND,ended=%u,drives=%u,asked=%u,left=%u,recordings=%u,tries=%lu,sent=%lu,refused=%lu,later=%lu,cut=%lu,spells=%lu,aside_longest_ms=%lu,not_marked=%lu,bytes=%lu,packed=%lu,pack_refused=%lu,stopped=%u,"
+    std::printf("S31SEND,ended=%u,drives=%u,asked=%u,left=%u,recordings=%u,tries=%lu,sent=%lu,refused=%lu,later=%lu,cut=%lu,spells=%lu,aside_longest_ms=%lu,not_marked=%lu,bytes=%lu,packed=%lu,pack_refused=%lu,pack_kb=%lu,pack_ms=%lu,pack_stop=%lu,stopped=%u,"
                 "http_last=%d,joined=%d,join_tries=%lu,join_first=%lu,join_reason=%lu,link_away_ms=%lu,link_back=%d,return_tries=%lu,took_ms=%lu,stack_left=%lu,heap=%u,heap_low=%u\n",
                 static_cast<unsigned>(t.ended),t.drives,t.asked,t.left,t.recordings,(unsigned long)t.tries,(unsigned long)t.sent,(unsigned long)t.refused,(unsigned long)t.later,
-                (unsigned long)t.cut,(unsigned long)t.spells,(unsigned long)t.asideLongestMs,(unsigned long)t.notMarked,(unsigned long)t.bytes,(unsigned long)t.packed,(unsigned long)packRefused.load(),t.stopped,t.lastStatus,t.joined,
+                (unsigned long)t.cut,(unsigned long)t.spells,(unsigned long)t.asideLongestMs,(unsigned long)t.notMarked,(unsigned long)t.bytes,(unsigned long)t.packed,(unsigned long)packRefused.load(),(unsigned long)packKb.load(),(unsigned long)packMs.load(),(unsigned long)packStop.load(),t.stopped,t.lastStatus,t.joined,
                 (unsigned long)joinTries.load(),(unsigned long)firstReason.load(),(unsigned long)lastReason.load(),(unsigned long)awayMs.load(),linkBack.load(),(unsigned long)returnTries.load(),(unsigned long)tookMs,(unsigned long)stackLeft.load(),
                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
     // And one for each service that was tried: 0 WiGLE, 1 WarDrift, 2 WDG Wars.
@@ -330,7 +336,7 @@ static void step(uint32_t now,bool carded) {
     if(sendingNow.load()) {
         if(!app.onUploads())app.showUploads();                 // Only this page while it sends: any other looks like a board with no nodes.
         // What the header says of nodes is the dealing's, which hears none of them meanwhile.
-        portENTER_CRITICAL(&dealGuard);liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);portEXIT_CRITICAL(&dealGuard);
+        portENTER_CRITICAL(&dealGuard);liveNow.store(static_cast<uint32_t>(deal->live(now)),std::memory_order_relaxed);sweepNow.store(static_cast<uint32_t>(deal->sweeping(now)),std::memory_order_relaxed);blueNow.store(static_cast<uint32_t>(deal->bluetooth(now)),std::memory_order_relaxed);portEXIT_CRITICAL(&dealGuard);
     }
     if(!busy.load()) {
         if(sendingNow.load()){sendingNow.store(false);app.holdUploads(false);line(now-began);}
@@ -352,7 +358,7 @@ static void step(uint32_t now,bool carded) {
                 if(how!=snd::Begin::Start)run->refuse(how==snd::Begin::Recording?View::Recording:View::RadioBusy);
                 else {
                     run->ask(snd::Asked::of(files),carded,open);
-                    packRefused.store(0);joinTries.store(0);firstReason.store(0);lastReason.store(0);awayMs.store(0);linkBack.store(true);
+                    packRefused.store(0);packKb.store(0);packMs.store(0);packStop.store(0);joinTries.store(0);firstReason.store(0);lastReason.store(0);awayMs.store(0);linkBack.store(true);
                     sendingNow.store(true);began=now;
                     app.showUploads();app.holdUploads(true);
                     give(Job::Send);

@@ -37,7 +37,7 @@ def ordered(text, *parts):
 
 
 # The header is there before the pages that call it, and after the clock it uses.
-ordered(board, "static uint32_t millis() {", '#include "manager_alerts_run.h"', "namespace pages {")
+ordered(board, "static uint32_t millis() {", '#include "manager_alerts_run.h"', "\nnamespace pages {\n")
 
 # All three lists tell again; a tag's places and a drone's words are given to the pages. The pages copy what
 # they are given when they are made, so all of it is set before that, and before the first pass.
@@ -59,7 +59,7 @@ assert "page.take(s.from,s.now,millis(),s.signal)" in board, "the followed handh
 # frame it hears is tried.
 ordered(board, "pages::start(kept,card::packs)", "NodeRadio::management(pages::airFrame)")
 assert "alertrun::frame(frame,length);" in between(board, "static void airFrame(", "\n}\n")
-assert "rules::droneFrame(bytes,length)" in between(run, "static void frame(", "\n}\n")
+assert "rules::droneFrame(bytes,length)" in between(run, "static bool frame(", "\n}\n")
 
 # The list is saved on every turn of the loop that finds it changed, not on the once-a-second part of the step.
 step = between(board, "static void step(uint32_t now,bool carded,", "\nstatic void line() {")

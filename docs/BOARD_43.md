@@ -63,9 +63,10 @@ half a minute, the handheld runs the nodes again.
 - **FIND.** 2.4 GHz with the board's own radio, 5 GHz through a borrowed node. Signal only: no bearing.
 - **RADAR.** How near, not which way.
 - **CAPTURE.** What is on channel 1 only, where the board and its nodes meet. Management and data frames, as on the handheld.
-- **Air alerts.** An evil twin is told from what the nodes hear, on any channel. A Pwnagotchi and a deauth flood are heard on
-  channel 1 by the board itself; with a handheld as its node, what the handheld hears of them on other channels is told here too, its row
-  saying HAND.
+- **Air alerts.** An evil twin is told from what the nodes hear, on any channel. A deauth flood
+  and a Pwnagotchi are told from what the C5 nodes hear, on any channel, from node build 30 on, and from what the board itself hears on
+  channel 1. With a handheld as its node, what the handheld hears of them on other channels is told here too, its row saying HAND.
+- **Battery percent.** It is worked out for a 1,000 mAh battery, the one sold with the board. With another size it will be off.
 - **CHARGE MODE.** Hold BOOT for three seconds, then let go. The board restarts to a battery page alone, radios off, and the screen goes
   dark after fifteen seconds; a tap lights it. BACK TO LOOKOUT, or a press of BOOT, brings Lookout back. Stop a recording first. The board
   charges in ordinary use too.
@@ -85,7 +86,7 @@ not need the file. More: [Vendor names from the card](VENDOR_NAMES.md).
 
 ## Maps
 
-The map is a pile of small square pictures on the card, like tiles on a floor. The board works out where you are and lays down the
+The map is a file of small square pictures on the card, like tiles on a floor. The board works out where you are and lays down the
 tiles for that spot. It has no internet map to fall back on: no tiles for a place, no map there. Your way is still drawn, with nothing under it.
 
 None comes with Lookout, because everybody drives somewhere else. You make your own once, on a computer, free:
@@ -95,24 +96,31 @@ None comes with Lookout, because everybody drives somewhere else. You make your 
    board's page does.
 2. **Pick your area.** Four numbers, in degrees: its south, west, north and east edges. On
    [openstreetmap.org](https://www.openstreetmap.org/export), Export shows them for what is on the screen.
-3. **Draw the tiles.** The tool needs the cairo library: `brew install cairo pkg-config` on a Mac,
-   `sudo apt install python3-venv libcairo2-dev pkg-config` on Ubuntu. Then, in a copy of this repository, with the file you
-   downloaded in it:
+3. **Set up the tool, once.** It needs the cairo library: `brew install cairo pkg-config` on a Mac,
+   `sudo apt install python3-venv libcairo2-dev pkg-config` on Ubuntu. Then, in a copy of this repository:
 
    ```sh
    python3 -m venv build/map-tools
    . build/map-tools/bin/activate
    python3 -m pip install numpy pycairo
-   python3 tools/render_squares.py illinois-latest.osm.pbf chicago --box 41.80 -87.75 41.95 -87.58 --pack "CHICAGO"
-   python3 tools/map_pack.py check chicago
    ```
 
-   Put your own file, folder name, four numbers and map name in place of these. A state's file takes a few minutes. This example
-   comes to about 215 MB; a big city with its suburbs came to 1.35 GB. The last line says `whole` when nothing is missing.
-4. **Copy it to the card.** Put the whole `chicago` folder inside a folder named `maps`, so the card has `maps/chicago/pack.txt`.
-   Card in, restart the board.
+4. **Make the map.** The board needs v0.7.0 or later to read it. With the card in the computer:
 
-SETTINGS, ABOUT lists the maps it found, up to sixteen. If DRIVE says NO MAP ON THE CARD, the folder is in the wrong place. If it
+   ```sh
+   python3 tools/make_map.py illinois-latest.osm.pbf "CHICAGO" --box 41.80 -87.75 41.95 -87.58 --card /Volumes/CARD
+   ```
+
+   Put your own file, map name, four numbers and card in place of these. It draws the map, puts it on the card as
+   `maps/chicago.map` and reads it back. A state's file takes a few minutes, and while it draws it needs about thirty times the
+   map's room on the computer: a wide map of 10,187 squares came to 51 MB, and to 1.3 GB on the way.
+5. **Eject the card**, put it in the board, and restart the board.
+
+A map made before as a folder still works where it is; if the card has the same place as a file too, the file is used. To make one file of it:
+`python3 tools/map_pack.py pack chicago`, then put `chicago.map` in the card's `maps` folder and take the old folder off.
+
+SETTINGS, ABOUT lists the maps it found, up to sixteen. If DRIVE says NO MAP ON THE CARD, the map is in the wrong place: it belongs in the
+card's `maps` folder. If it
 says NO MAP PACK COVERS THIS PLACE, you are outside the area you picked.
 
 ## Updates
