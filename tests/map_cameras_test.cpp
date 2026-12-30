@@ -148,7 +148,8 @@ int main(int argc,char** argv) {
         assert(b.relay.serve(3400) && b.relay.due(3400));const auto* next=b.relay.under(a2,c2,n);assert(next!=first && b.relay.whole() && within(next,n,a2,c2)==within(places,a2,c2));
         // One not taken yet is not written over: the card's task waits.
         b.relay.under(a,c,n);assert(b.relay.serve(3500) && !b.relay.serve(3500));
-        assert(b.relay.under(a2,c2,n) && within(places,a2,c2).size() && !within(b.relay.under(a,c,n),n,a,c).empty());
+        assert(b.relay.under(a2,c2,n) && within(places,a2,c2).size());
+        const auto* still=b.relay.under(a,c,n);assert(!within(still,n,a,c).empty());   // On a line of its own: under() sets n, and a call's own values may be read last first.
     }
     {   // A card that refuses: what is there stays, it is said, and it is asked again after five seconds, then ten. Then a new card.
         const auto places=scattered(600);Card card;card.file=file(places);Board b(card);b.relay.card(headed(card.file));std::size_t n=0;
@@ -183,7 +184,7 @@ int main(int argc,char** argv) {
         for(const bool refused:{false,true}) {
             const auto places=scattered(600);Card card;card.file=file(places);Board b(card);b.relay.card(headed(card.file));std::size_t n=0;
             const squares::Share a{middle,middle},c{middle+one-1,middle+one-1},a2{middle+one,middle},c2{middle+2*one-1,middle+one-1};
-            b.relay.under(a,c,n);b.relay.serve(1000);const auto was=within(b.relay.under(a,c,n),n,a,c);assert(!was.empty());
+            b.relay.under(a,c,n);b.relay.serve(1000);const auto* first=b.relay.under(a,c,n);const auto was=within(first,n,a,c);assert(!was.empty());
             b.relay.under(a2,c2,n);if(refused){card.pulled=true;assert(b.relay.serve(1000));card.pulled=false;}
             for(uint32_t t=1100;t<30000;t+=100){b.relay.due(t);const auto* got=b.relay.under(a,c,n);assert(b.relay.whole() && within(got,n,a,c)==was);b.relay.serve(t);}
         }
