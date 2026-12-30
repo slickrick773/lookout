@@ -24,6 +24,7 @@ inline constexpr ThingWords thingWords[]={
     {"AXON GEAR",emblem::Bodycam,"GEAR BY AXON, WHO MAKE POLICE BODY CAMERAS"},
     {"CAMERA",emblem::Camera,"A SECURITY CAMERA, OR GEAR BY ITS MAKER"},
     {"DASH CAM",emblem::Carcam,"A CAMERA IN A CAR, FILMING THE ROAD"},
+    {"MOTIVE",emblem::Carcam,"A TRUCK'S CAMERA, OR GEAR BY ITS MAKER"},
     {"ACTION CAM",emblem::Carcam,"A SMALL CAMERA THAT IS WORN OR MOUNTED"},
     {"CAM GLASSES",emblem::Glasses,"GLASSES THAT CAN TAKE PHOTOS AND VIDEO"},
     {"SMART GLASSES",emblem::Glasses,"SMART GLASSES. SOME HAVE A CAMERA"},

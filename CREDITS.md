@@ -78,8 +78,8 @@ Read the same way from its own image. It too is built with ESP-IDF alone, with n
 
 ## Map data
 
-The 4.3" board's maps are drawn from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors,
-under the Open Database Licence. None comes with Lookout but the picture of one in the README; a map you make carries the credit, and the board shows it.
+Maps, and the plate readers marked on them, are drawn from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors,
+under the Open Database Licence. None comes with Lookout but pictures of one in these pages; a file you make carries the credit, and the board shows it.
 
 ## Thanks, for facts and ideas (no code)
 

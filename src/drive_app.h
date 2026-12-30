@@ -43,7 +43,7 @@ struct DriveReport {
 class DriveApp final : public SectionApp {
 public:
     enum Page : uint8_t {Live=1, Saved, Stop, Upload};
-    enum : skateboard::Action {OpenLowBand=510,OpenHighBand=511,OpenSavedFiles=512};
+    enum : skateboard::Action {OpenLowBand=510,OpenHighBand=511,OpenSavedFiles=512,ShowMap=513,ShowChannels=514};
     enum class Mark : uint8_t {None, Queued, Logged, Failed};
 
     DriveApp(skateboard::Input& input,skateboard::Size size) : SectionApp(input,size) {low_.fill(-1);high_.fill(-1);start();}
@@ -52,6 +52,7 @@ public:
     using Networks=int(*)(const void* context,uint8_t channel);
     void networkSource(Networks source,const void* context) {source_=source;context_=context;}
     bool refreshChannels(uint32_t now) {
+        if(choice_ && over()){sampled_=false;return false;}       // Not on the glass: read when they are next opened, and nothing drawn again for them.
         if(!first() || (sampled_ && now-sampleAt_<1000))return false;
         sampled_=true;sampleAt_=now;
         bool changed=false;
@@ -73,13 +74,38 @@ public:
     int track() const {return saved_.track;}
     skateboard::HitList hits(skateboard::Size size) const override {
         auto result=SectionApp::hits(size);
-        if(current_==Saved && !way_ && (csv()>=0 || track()>=0))               // With a way it is the word over the way's corner (Dashboard).
+        if(current_==Saved && !over() && (csv()>=0 || track()>=0))               // With a way it is the word over the way's corner (Dashboard).
             result.add(frame().layout(size).status,OpenSavedFiles);
         return result;
     }
     // The way driven as the board draws it (drive_way.h), as the live page's body in place of the channels. None: as it was.
     void way(DriveWay* way) {way_=way;}
-    skateboard::Rect wayRoom() const {return way_?Dashboard::wayRoom(contentSize()):skateboard::Rect{};}
+    // On a handheld the way is a page beside the channels, not in their place: MAP on the one and CHANNELS on the
+    // other, while the board says there is a map (`mapThere`). It opens on the map, and what the person chose holds
+    // until the restart, a card taken out and put back between. With no map the page is as it is without a way.
+    void choice(bool on) {if(on!=choice_){choice_=on;rebuild();}}
+    bool mapThere(bool there) {                                // True if the page that shows is another now.
+        if(there==mapThere_)return false;
+        mapThere_=there;sampled_=false;rebuild();
+        return first() && way_ && choice_;                     // The map comes or goes, or with CHANNELS chosen its MAP button does.
+    }
+    // The map is what the page shows, or would if DRIVE were open: a board that has little to spare draws and reads for it only then.
+    bool mapShown() const {return first() && over();}          // Not under a question.
+    // The size of the page's text, which is chosen in SETTINGS: what is touched over the way is then where it is drawn.
+    void overText(int scale) {overText_=scale;}
+    // What can be touched over the way and what each does, as one number. While it stays the same a drawing of the
+    // page moves nothing under a finger. Zero: not the handheld's map page.
+    uint32_t touchable() const {
+        if(!choice_ || !over() || !first())return 0;
+        const uint32_t word=current_==Saved?static_cast<uint32_t>(std::strlen(wayStatus_)):0;
+        return 1u|current_<<1|(wayPrimary_?16u:0)|(secondary_?32u:0)|(requested_?64u:0)|(opensFiles()?128u:0)|word<<8|static_cast<uint32_t>(overText_)<<16;
+    }
+    skateboard::Rect wayRoom() const {return way_?Dashboard::wayRoom(choice_?size():contentSize()):skateboard::Rect{};}   // The channels page has a foot, and the map's room does not wait for it to go.
+    // The parts of that room nothing lies over, on a handheld. Worked out for any word a drive may have, so that the map does not step as the words change.
+    OverClear wayClear() const {
+        if(!way_ || !choice_)return {};
+        return overClear(wayRoom(),overText_,"SEND",static_cast<int>(sizeof wayStatus_)-1,true);
+    }
     bool canUpload() const {return sends_ && hasSaved_ && csv()>=0 && live_.uploadable && !requested_ && !stopping_ && !disabled_;}
     // A board with nothing to send a drive over offers no SEND; its finished drive's page is otherwise the same.
     void sends(bool on) {sends_=on;rebuild();}
@@ -180,7 +206,12 @@ protected:
         const unsigned long long metres=report.metres;
         const unsigned long feet=static_cast<unsigned long>((metres*3281+500)/1000);
         const unsigned long hundredths=static_cast<unsigned long>((metres*10000+80467)/160934);   // Of a mile: 1,609.34 m.
-        card("DISTANCE",feet<1000?text("%lu ft",feet):text("%lu.%02lu mi",hundredths/100,hundredths%100));
+        if(feet<1000)card("DISTANCE",text("%lu ft",feet));
+        else if(!choice_ || !over() || hundredths<1000)card("DISTANCE",text("%lu.%02lu mi",hundredths/100,hundredths%100));
+        else {                                                 // Over a handheld's map a figure has room for seven: tenths from ten miles, whole miles from a hundred.
+            const unsigned long tenths=static_cast<unsigned long>((metres*1000+80467)/160934);
+            card("DISTANCE",tenths<1000?text("%lu.%lu mi",tenths/10,tenths%10):text("%lu mi",static_cast<unsigned long>((metres*100+80467)/160934)));
+        }
     }
     void build() override {
         using Stage=DriveReport;
@@ -192,7 +223,7 @@ protected:
             wayPrimary_=nullptr;
             if(!disabled_ && !stopping_ && (requested_ || live_.stage==Stage::Ready)) {
                 wayPrimary_=requested_?"STOP DRIVE":"START DRIVE";
-                if(!way_)primary(wayPrimary_,R::Bright,skateboard::Glyph::None);     // With a way the button is over the way, and the page has no foot.
+                if(!over())primary(wayPrimary_,R::Bright,skateboard::Glyph::None);     // With a way the button is over the way, and the page has no foot.
                 if(mark_!=Mark::Queued)secondary_="POI";
             }
             const char* label=disabled_?(sending_?"SENDING":"UNAVAILABLE"):live_.label();
@@ -210,7 +241,7 @@ protected:
             if(canUpload())secondary_="SEND";
             if(!disabled_ && live_.stage==Stage::Ready) {
                 wayPrimary_="START DRIVE";
-                if(!way_)primary(wayPrimary_,R::Bright,skateboard::Glyph::None);     // As on the live page: with a way the button is over the way.
+                if(!over())primary(wayPrimary_,R::Bright,skateboard::Glyph::None);     // As on the live page: with a way the button is over the way.
             }
             if(saved_.csv>=0 && !live_.uploadable)said("CHECK CARD",R::Warning);
             else said(csv()>=0 || track()>=0?text("%s >",saved_.label()):saved_.label(),saved_.stage==Stage::Saved?R::Success:R::Warning);
@@ -220,9 +251,13 @@ protected:
         }
     }
     bool on(skateboard::Action action) override {
+        if(first() && offers() && (action==ShowMap || action==ShowChannels)) {
+            channels_=action==ShowChannels;sampled_=false;
+            return false;
+        }
         switch(current_) {
         case Live:
-            if(way_ && way_->act(action)){inputChanged_=true;break;}
+            if(wayActs(action))break;
             if(action==ButtonA)poi();
             else if(action==Primary) {
                 if(requested_)current_=Stop;
@@ -230,7 +265,7 @@ protected:
             }
             break;
         case Saved:
-            if(way_ && way_->act(action)){inputChanged_=true;break;}
+            if(wayActs(action))break;
             if(action==ButtonA && canUpload())current_=Upload;
             else if(action==Primary)startDrive(false);
             break;
@@ -253,8 +288,18 @@ private:
         explicit Dashboard(const DriveApp& app):app_(app) {}
         skateboard::HitList hits(skateboard::Size size) const override {
             skateboard::HitList hits;
-            if(app_.secondary_)secondary(size).addHit(hits);
-            if(app_.way_) {
+            if(app_.secondary_ && !(app_.choice_ && app_.over()))secondary(size).addHit(hits);
+            if(app_.choice_ && app_.over()) {
+                const auto o=small(size,app_.overText_);
+                app_.over()->addHits(hits);
+                hits.add(o.channels,ShowChannels);
+                if(app_.secondary_)hits.add(o.second,ButtonA);
+                if(app_.wayPrimary_)hits.add(o.button,Primary);
+                if(app_.opensFiles())hits.add(o.status,OpenSavedFiles);
+                return hits;
+            }
+            if(app_.offers())mapButton(size).addHit(hits);
+            if(app_.over()) {
                 app_.way_->addHits(hits);
                 if(app_.wayPrimary_)hits.add(wayButton(size,app_.wayPrimary_,app_.theme().textScale),Primary);
                 // The finished drive's word opens its files, as the same word on the frame does without a way.
@@ -274,7 +319,8 @@ private:
             const auto c=chrome(size);
             const Rect body{c.body.x,c.body.y,c.body.w,size.height-c.body.y-c.gap};
             p.fill({0,0,size.width,size.height},t.background);
-            if(app_.way_) {                                    // The way has the whole page; everything else is laid over it.
+            if(app_.choice_ && app_.over()){paintSmall(p,size,t);return;}
+            if(app_.over()) {                                  // The way has the whole page; everything else is laid over it.
                 app_.way_->paint(p,t);
                 const int scale=t.textScale,small=scale>=3?2:1;
                 // Down the left side under the way's own button, clear of a notice across the page's head: the four counts.
@@ -333,7 +379,9 @@ private:
                 p.label({body.x+2+word,y-distanceH,7*6*t.textScale,distanceH},wifidwell::label(live.pace),live.paceAuto?t.success:t.text,Align::Left,t.textScale);
             }
             p.fill({body.x,y,body.w,1},t.border);
-            p.label({body.x+2,y+1,body.w-action.w-5,action.h},"NETWORKS BY CH",t.text,Align::Left,t.textScale);
+            const int beside=app_.offers()?action.x-mapButton(size).rect.x:0;      // MAP stands beside the other button's place, whether or not there is one now.
+            p.label({body.x+2,y+1,body.w-action.w-beside-5,action.h},"NETWORKS BY CH",t.text,Align::Left,t.textScale);
+            if(app_.offers())mapButton(size).paint(p,t);
             if(app_.secondary_)secondary(size).paint(p,t);
             // Each band on its own scale, so a quiet 5 GHz still shows; four networks at least,
             // so one network on one channel is not a full bar.
@@ -402,6 +450,45 @@ private:
             const int under=app_.wayStatus_[0]?wayChip(size,scale).y:app_.wayPrimary_?button.y:button.y+button.h;
             return {size.width-wayEdge-wide,under-(wayEdge-2)-high,wide,high};
         }
+        // The handheld's map page: where everything is over the way (overSmall), and drawing it.
+        OverSmall small(skateboard::Size size,int scale) const {
+            return overSmall(wayRoom(size),scale,app_.secondary_?app_.secondary_:"POI",static_cast<int>(std::strlen(app_.wayStatus_)),app_.opensFiles(),app_.wayPrimary_!=nullptr);
+        }
+        void paintSmall(skateboard::Painter& p,skateboard::Size size,const skateboard::Theme& t) const {
+            using namespace skateboard;
+            app_.over()->paint(p,t);
+            const int scale=t.textScale,caption=captionScale(scale),figure=overFigure(scale);
+            const auto o=small(size,scale);
+            const Theme over=overTheme(t);
+            for(int i=0;i<4;++i) {
+                const Rect tile=cell(o.counts,i,1,4,wayEdge-2);
+                const auto& metric=app_.cardsModel().cards[i];
+                p.fill(tile,t.background);p.outline(tile,t.border);
+                p.label({tile.x+6,tile.y+4,tile.w-8,7*caption},metric.label,t.muted,Align::Left,caption);
+                p.label({tile.x+6,tile.y+7*caption+7,tile.w-8,7*figure},metric.value,over.bright,Align::Left,figure);
+            }
+            p.button(o.channels,"CHANNELS",over);
+            if(app_.secondary_)p.button(o.second,app_.secondary_,over);
+            if(app_.wayPrimary_)p.button(o.button,app_.requested_?"STOP":"START",over);
+            if(app_.wayStatus_[0]) {
+                const int s=o.statusScale;const uint16_t ink=skateboard::color(t,app_.wayStatusRole_);
+                p.fill(o.status,t.background);p.outline(o.status,t.border);
+                const int mark=o.statusMark?6*s:0,word=(static_cast<int>(std::strlen(app_.wayStatus_))*6-1)*s,left=o.status.x+(o.status.w-mark-word)/2;
+                if(mark)p.fill({left,o.status.y+o.status.h/2-2*s,4*s,4*s},ink);
+                p.label({left+mark,o.status.y,o.status.x+o.status.w-1-left-mark,o.status.h},app_.wayStatus_,ink,Align::Left,s);
+            }
+            if(const auto& live=app_.live();live.pace<wifidwell::Count) {
+                const char* plan=wifidwell::label(live.pace);
+                const int word=5*6*caption,left=o.plan.x+(o.plan.w-word-(static_cast<int>(std::strlen(plan))*6-1)*caption)/2;
+                p.fill(o.plan,t.background);p.outline(o.plan,t.border);
+                p.label({left,o.plan.y,word,o.plan.h},"PLAN",t.muted,Align::Left,caption);
+                p.label({left+word,o.plan.y,o.plan.x+o.plan.w-1-left-word,o.plan.h},plan,live.paceAuto?t.success:t.text,Align::Left,caption);
+            }
+        }
+        skateboard::Control mapButton(skateboard::Size size) const {
+            const auto other=secondary(size).rect;
+            return {{other.x-(wayEdge-2)-skateboard::buttonWidths[0],other.y,skateboard::buttonWidths[0],skateboard::buttonHeight},"MAP",ShowMap};
+        }
         skateboard::Rect bandPlot(skateboard::Size size,int band) const {
             const auto c=skateboard::chrome(size);
             const auto control=secondary(size).rect;
@@ -410,7 +497,7 @@ private:
         }
         skateboard::Control secondary(skateboard::Size size) const {
             const auto c=skateboard::chrome(size);
-            if(app_.way_) {                                    // Over the way's corner.
+            if(app_.over()) {                                  // Over the way's corner.
                 const auto room=wayRoom(size);
                 const int scale=app_.theme().textScale,wide=overWide(app_.secondary_?app_.secondary_:"POI",scale);
                 return {{room.x+room.w-wayEdge-wide,room.y+overDrop(room)+wayEdge,wide,overHigh(scale)},app_.secondary_,ButtonA};
@@ -425,10 +512,20 @@ private:
     Dashboard dashboard_{*this};
     // What the page's foot says: on the frame, or with a way over the way's corner.
     void said(const char* label,R role) {
-        if(!way_){status(label,role);return;}
+        if(!over()){status(label,role);return;}
         std::snprintf(wayStatus_,sizeof wayStatus_,"%s",label);wayStatusRole_=role;
     }
-    DriveWay* way_=nullptr;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
+    // The way, when it is what the page shows; and whether the channels page has the button that shows it.
+    DriveWay* over() const {return way_ && (!choice_ || (mapThere_ && !channels_))?way_:nullptr;}
+    bool offers() const {return way_ && choice_ && mapThere_;}
+    bool opensFiles() const {return current_==Saved && (csv()>=0 || track()>=0) && wayStatus_[0];}
+    // The way's own button. Any tap here starts the input afresh; where the way is the only page it is done again with the next report.
+    bool wayActs(skateboard::Action action) {
+        if(!over() || !way_->act(action))return false;
+        inputChanged_=inputChanged_ || !choice_;
+        return true;
+    }
+    DriveWay* way_=nullptr;bool choice_=false,mapThere_=false,channels_=false;int overText_=1;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
     Networks source_=nullptr;const void* context_=nullptr;
     std::array<int,recon::lowChannels.size()> low_{};
     std::array<int,ReconApp::surveyHighChannels.size()> high_{};

@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     out=io.StringIO()
     with contextlib.redirect_stdout(out):
         gen.main(base,supplements=[root/'data/watchlist_supplement.csv'])
-    assert 'entries[126]' in out.getvalue() and '0xC0,0xD3,0x91,0xE0' in out.getvalue()
+    assert 'entries[175]' in out.getvalue() and '0xC0,0xD3,0x91,0xE0' in out.getvalue()
     # A drop row takes a prefix out wherever it came from, and only that prefix.
     less=temp/'less.csv'
     less.write_text('oui,vendor,category,confidence,notes\n02:00:00,TEST MAKER,dashcam,drop,synthetic\n02:00:01,TEST MAKER,dashcam,high,synthetic\n')
@@ -39,13 +39,13 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     shipped=(root/'firmware/ws_c5_35/src/watchlist_data.h').read_text()
     lines=re.findall(r'\{\{[^}]*\},"([^"]*)",(\d+),skateboard::core::(\w+)\},\s*// ([a-z-]+)',shipped)
     families=[int(x) for x in re.search(r'families\[\d+\]=\{([^}]*)\}',shipped).group(1).split(',')]
-    assert len(lines)==len(families)==210
+    assert len(lines)==len(families)==259
     # What each maker makes, for the alert's row: one for every entry, by the category beside it.
     said=[int(x) for x in re.search(r'kinds\[\d+\]=\{([^}]*)\}',shipped).group(1).split(',')]
     words=re.search(r'words\[kindCount\]=\{([^}]*)\}',(root/'src/alert_family.h').read_text()).group(1).replace('"','').split(',')
     wanted={'alpr':'PLATE READER','bodycam':'BODY CAM','ip-camera':'CAMERA','dashcam':'DASH CAM','action-cam':'ACTION CAM','drone':'DRONE',
             'vehicle':'VEHICLE','radio':'RADIO','radar':'RADAR','lightbar':'LIGHTBAR','sensor':'SENSOR'}
-    assert len(said)==210 and all(words[kind]==wanted[category] for (_,_,_,category),kind in zip(lines,said))
+    assert len(said)==259 and all(words[kind]==wanted[category] for (_,_,_,category),kind in zip(lines,said))
     assert all(family==6 for (_,_,_,category),family in zip(lines,families) if category in('radio','radar','lightbar','sensor'))
     kinds={}
     for (label,bits,tier,category),family in zip(lines,families):
@@ -64,6 +64,9 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
                              ('CRADLEPOINT','watchCorroborate',4),('AIRLINK','watchCorroborate',4),
                              ('AUTEL','watchCorroborate',3),('PARROT','watchCorroborate',3)):
         assert all(t==tier and f==family for (l,_,t,_),f in zip(lines,families) if l==label),label
+    assert labels.count('TATTILE')==48 and labels.count('YUNEEC')==1 and labels.count('MOTIVE')==1
+    for label,category,family in(('TATTILE','alpr',1),('YUNEEC','drone',3)):
+        assert all(t=='watchAlert' and c==category and f==family for (l,_,t,c),f in zip(lines,families) if l==label),label
     assert labels.count('HIKVISION')==1 and 'DAHUA' not in labels and 'EZVIZ' not in labels   # Too many blocks for the list.
     for broad in('TP-LINK','AMAZON','GOOGLE','ANKER','UBIQUITI','GARMIN','NEST'):assert broad not in labels
     cpp=temp/'check.cpp'
@@ -89,6 +92,11 @@ int main(){
         assert(w && !std::strcmp(ble.label(w),"FIND HUB TAG") && ble.tier(w)==watchCorroborate && ble.alertAfterMinutes(w)==LOOKOUT_TRACKER_MINUTES);
     }
     assert(!ble.matchBle(noCompany,"",0xFEAA) && !ble.matchBle(noCompany,"",0xFEAA,bleDataBegins(0x00)));
+    for(const uint16_t service:{uint16_t(0xFC70),uint16_t(0xFC6D)}){         // Motive by Bluetooth, beside its address block: one label, so one group.
+        const auto w=ble.matchBle(noCompany,"",service);
+        assert(w && !std::strcmp(ble.label(w),"MOTIVE") && ble.tier(w)==watchAlert && !ble.alertAfterMinutes(w));
+    }
+    assert(!std::strcmp(ble.label(ble.matchBle(0x036E,"")),"MOTIVE") && !ble.matchBle(0x036D,"") && !ble.matchBle(noCompany,"",0xFC71) && !ble.matchBle(noCompany,"",0xFC6E));
     const auto chipolo=ble.matchBle(0x08C3,"");
     assert(chipolo && ble.alertAfterMinutes(chipolo)==LOOKOUT_TRACKER_MINUTES);
     for(uint16_t service:{uint16_t(0x3081),uint16_t(0x3082),uint16_t(0x3083)}){
@@ -149,6 +157,13 @@ int main(){
             assert((w && !std::strcmp(list.label(w),"NETRADYNE"))==(fourth>=0x30 && fourth<=0x3F));
         }
     }
+    {   // Tattile and Yuneec: inside a block, and just outside it.
+        const auto label=[&](std::initializer_list<uint8_t> of){uint8_t a[6];unsigned n=0;for(uint8_t b:of)a[n++]=b;const auto w=list.match(a);return w?list.label(w):"";};
+        assert(!std::strcmp(label({0x00,0x20,0x31,0,0,1}),"TATTILE") && !*label({0x00,0x20,0x32,0,0,1}));
+        assert(!std::strcmp(label({0x70,0xB3,0xD5,0x0D,0x6F,1}),"TATTILE") && !*label({0x70,0xB3,0xD5,0x0D,0x70,1}));
+        assert(!std::strcmp(label({0xDC,0x4A,0x9E,0x6F,0,1}),"TATTILE") && !*label({0xDC,0x4A,0x9E,0x70,0,1}));
+        assert(!std::strcmp(label({0xE0,0xB6,0xF5,0x80,0,1}),"YUNEEC") && !*label({0xE0,0xB6,0xF5,0x90,0,1}));
+    }
     int ring=0,gopro=0;
     for(unsigned i=0;i<list.count;++i){ring+=!std::strcmp(entries[i].label,"RING");gopro+=!std::strcmp(entries[i].label,"GOPRO");}
     assert(ring==13 && gopro==8);
@@ -207,4 +222,4 @@ int main(){
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-I'+str(root),
                     '-I'+str(root/'kit/include'),'-I'+str(root/'src'),str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('watchlist: Samsara, Flipper and Pineapple HIGH; routers mark the row; tracker policy unchanged; cameras: dash and action alert, fixed mark the row; 210 prefixes')
+print('watchlist: Samsara, Flipper and Pineapple HIGH; routers mark the row; tracker policy unchanged; cameras: dash and action alert, fixed mark the row; 259 prefixes')

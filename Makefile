@@ -287,6 +287,29 @@ manager-map-test:
 	./build/manager-map-test
 	python3 tests/make_squares_test.py
 	python3 tests/render_squares_test.py
+# The same map on a board with no room for whole squares (src/map_picture.h). zlib stands in for the chip's own inflater.
+.PHONY: map-picture-test
+test: map-picture-test
+map-picture-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(KIT) tests/map_picture_test.cpp -lz -o build/map-picture-test
+	./build/map-picture-test
+# Plate readers as mapped where the card is another task's (src/map_cameras.h): the list read there, a part of
+# the map at a time, and drawn here.
+.PHONY: map-cameras-test
+test: map-cameras-test
+map-cameras-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(KIT) tests/map_cameras_test.cpp -o build/map-cameras-test
+	./build/map-cameras-test
+# Plate readers as mapped, marked on that map (src/manager_cameras.h): the card's list read a block at a time, one
+# written over at random, a card pulled, and the marks.
+.PHONY: manager-cameras-test
+test: manager-cameras-test
+manager-cameras-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_cameras_test.cpp -o build/manager-cameras-test
+	./build/manager-cameras-test
 
 .PHONY: manager-watch-test
 test: manager-watch-test
@@ -342,6 +365,14 @@ test: board-image-check
 board-image-check:
 	@mkdir -p build
 	@python3 tests/board_image_test.py
+# The handheld's DRIVE with a map on its card, over a made-up one: build/handheld-map/*.ppm.
+ifneq ($(wildcard previews/handheld_map_preview.cpp),)
+.PHONY: handheld-map-preview
+handheld-map-preview:
+	@mkdir -p build/handheld-map
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/handheld_map_preview.cpp -o build/handheld-map-preview
+	cd build/handheld-map && ../handheld-map-preview
+endif
 # PAIRING on both screens, from made-up digits: build/pairing-renders/*.ppm.
 ifneq ($(wildcard previews/pairing_preview.cpp),)
 .PHONY: pairing-preview
@@ -378,6 +409,26 @@ manager-drive-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_drive_test.cpp -o build/manager-drive-test
 	./build/manager-drive-test
+# What stands at the board's place on the map: an arrow while it goes, a dot while it stands (src/way_heading.h).
+.PHONY: way-heading-test
+test: way-heading-test
+way-heading-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/way_heading_test.cpp -o build/way-heading-test
+	./build/way-heading-test
+.PHONY: driven-way-test
+test: driven-way-test
+driven-way-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/driven_way_test.cpp -o build/driven-way-test
+	./build/driven-way-test
+.PHONY: saved-card-test
+test: saved-card-test
+saved-card-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -pthread $(INCLUDES) $(KIT) tests/saved_card_test.cpp -o build/saved-card-test
+	./build/saved-card-test
+	python3 tests/saved_card_wiring_test.py
 .PHONY: manager-drive-report-test
 test: manager-drive-report-test
 manager-drive-report-test:
@@ -462,6 +513,7 @@ manager-packs-test:
 	./build/manager-packs-test
 	python3 tests/map_pack_test.py
 	python3 tests/make_map_test.py
+	python3 tests/make_cameras_test.py
 # SPECTRUM on the 4.3" board from sixteen energy readings (src/manager_spectrum.h): its arithmetic and its page.
 .PHONY: manager-spectrum-test
 test: manager-spectrum-test
@@ -765,3 +817,12 @@ pair-tool-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/pairing_device.cpp -o build/pairing-device
 	python3 tests/pair_test.py
 	node --test web/flasher/test/pair_step.test.mjs
+
+# The rate the handheld charges its battery at, and SETTINGS' BATTERY row (src/battery_size.h), with the board's own part.
+.PHONY: battery-size-test
+test: battery-size-test
+battery-size-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/battery_size_test.cpp -o build/battery-size-test
+	./build/battery-size-test
+	python3 tests/battery_charge_wiring_test.py

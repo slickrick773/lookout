@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A map for the 4.3" board, in one command: drawn, put in one file, checked, and copied to the card.
+"""A map for the handheld and the 4.3" board, in one command: drawn, put in one file, checked, and copied to the card.
 
     make_map.py EXTRACT.osm.pbf "NAME" --box SOUTH WEST NORTH EAST [--zooms 11-16] [--card CARD]
                 [--source-date YYYY-MM-DD] [--out FOLDER]
@@ -57,20 +57,9 @@ def same(one, other):
                 return True
 
 
-def to_card(path, card):
-    """Copies the map to the card's maps folder and reads it back. Returns where it is."""
-    if not os.path.isdir(card):
-        raise ValueError("no card at %s" % card)
-    maps = os.path.join(card, "maps")
-    target = os.path.join(maps, os.path.basename(path))
-    beside, size = target + ".part", os.path.getsize(path)
-    if shutil.disk_usage(card).free < size + CHUNK:
-        raise ValueError("the card has no room for %s" % map_pack.size_text(size))
-    os.makedirs(maps, exist_ok=True)
-    held = [e.name for e in os.scandir(maps) if e.name != os.path.basename(path) and not e.name.startswith(".")
-            and (e.name.endswith(".map") or os.path.isfile(os.path.join(e.path, map_pack.MANIFEST)))]
-    if len(held) >= map_pack.PACKS_MOST:
-        raise ValueError("the card has %d maps, and the board reads %d: take one off first" % (len(held), map_pack.PACKS_MOST))
+def copied(path, target):
+    """Copies the file beside `target`, reads it back, and only then gives it its name. Returns where it is."""
+    beside = target + ".part"
     try:
         with open(path, "rb") as a, open(beside, "wb") as b:
             shutil.copyfileobj(a, b, CHUNK)
@@ -83,6 +72,23 @@ def to_card(path, card):
         if os.path.exists(beside):
             os.remove(beside)
     return target
+
+
+def to_card(path, card):
+    """Copies the map to the card's maps folder and reads it back. Returns where it is."""
+    if not os.path.isdir(card):
+        raise ValueError("no card at %s" % card)
+    maps = os.path.join(card, "maps")
+    target = os.path.join(maps, os.path.basename(path))
+    size = os.path.getsize(path)
+    if shutil.disk_usage(card).free < size + CHUNK:
+        raise ValueError("the card has no room for %s" % map_pack.size_text(size))
+    os.makedirs(maps, exist_ok=True)
+    held = [e.name for e in os.scandir(maps) if e.name != os.path.basename(path) and not e.name.startswith(".")
+            and (e.name.endswith(".map") or os.path.isfile(os.path.join(e.path, map_pack.MANIFEST)))]
+    if len(held) >= map_pack.PACKS_MOST:
+        raise ValueError("the card has %d maps, and the board reads %d: take one off first" % (len(held), map_pack.PACKS_MOST))
+    return copied(path, target)
 
 
 def option(argv, name, count=1):

@@ -64,6 +64,8 @@ static void read() {
     WsC5_35::Battery::refresh();
     const bool cell=WsC5_35::Battery::batteryConnected();
     const int percent=cell?WsC5_35::Battery::percent():-1;
+    cellcharge::onBus(millis());                               // No GPS task here: a rate the chip has not taken is told again from this loop.
+    app->rate(cellcharge::rate());
     app->status(static_cast<int8_t>(percent<0?-1:percent>100?100:percent),WsC5_35::Battery::charging(),WsC5_35::Battery::vbusPresent(),(millis()-began)/60000);
 }
 static bool begin() {

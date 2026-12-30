@@ -29,7 +29,7 @@ struct DriveCard {
     uint32_t closed=0;                     // Drives closed.
     int number=-1;                         // Of the last closed: its folder,
     bool rows=false,track=false;           // whether rows of it are on the card and whether it has a track,
-    uint32_t card=0;                       // and which card they are on (the count of mounts).
+    uint32_t card=0;                       // and which card they are on (the count of mounts), as far as is known: one put back is looked at (saved_card.h).
     uint32_t rowsLost=0,pointsLost=0;      // Rows and track points that were not kept.
 };
 class DriveFiles {

@@ -45,7 +45,7 @@ begin = between(run, "static void begin(", "\n}\n")
 for call in ("wifi.alertAgainAfter(rules::againMinutes)", "ble.alertAgainAfter(rules::againMinutes)", "probers->alertAgainAfter(rules::againMinutes)",
              "feeds.tagPlaces=places", "ble.onStaying(cameAlong,nullptr)", "feeds.drones=drones", "skateboard::core::remoteIdHeard()="):
     assert begin.count(call) == 1, "begin() must have " + call
-start = between(board, "static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs) {", "\n}\n")
+start = between(board, "static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs,lookout::manager::MappedCameras* cameras,const lookout::manager::cameras::Header& readers) {", "\n}\n")
 ordered(start, "wifi=make<lookout::NetworkTracker>();ble=make<lookout::DeviceTracker>();", "probers=make<lookout::ProbeTracker>();",
         "alertrun::begin(feeds,*wifi,*ble,probers,page.heard());", "app=make<lookout::LookoutApp>(input,Board::initialScreen,feeds);",
         # The kept list is in before anything is painted or heard: one of the holder's own is never told at a start.
@@ -57,7 +57,7 @@ assert "page.take(s.from,s.now,millis(),s.signal)" in board, "the followed handh
 
 # The radio is given its frames only once there is somewhere for a drone's words to go, and every management
 # frame it hears is tried.
-ordered(board, "pages::start(kept,card::packs)", "NodeRadio::management(pages::airFrame)")
+ordered(board, "pages::start(kept,card::packs,keptCameras,card::cameras)", "NodeRadio::management(pages::airFrame)")
 assert "alertrun::frame(frame,length);" in between(board, "static void airFrame(", "\n}\n")
 assert "rules::droneFrame(bytes,length)" in between(run, "static bool frame(", "\n}\n")
 

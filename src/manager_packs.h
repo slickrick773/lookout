@@ -83,8 +83,8 @@ inline std::size_t fileNamed(const char* name) {
 // no square's: a list cut short or written over must not send a read anywhere, or past its room.
 struct Place {uint64_t at=0;uint32_t length=0;};
 inline bool place(const uint8_t bytes[8],uint64_t fileBytes,Place& out) {
-    const auto word=[&](int i) {return uint32_t(bytes[i])|uint32_t(bytes[i+1])<<8|uint32_t(bytes[i+2])<<16|uint32_t(bytes[i+3])<<24;};
-    out.at=uint64_t(word(0))*512;out.length=word(4);
+    const auto whole=[&](int i) {return uint32_t(bytes[i])|uint32_t(bytes[i+1])<<8|uint32_t(bytes[i+2])<<16|uint32_t(bytes[i+3])<<24;};
+    out.at=uint64_t(whole(0))*512;out.length=whole(4);
     return out.at>=manifestMost && out.length && out.length<=squares::bytes && out.at+out.length<=fileBytes;
 }
 

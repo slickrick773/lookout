@@ -365,8 +365,8 @@ struct Asked {
         if(tickedCount)return std::find(ticked,ticked+tickedCount,f.number)!=ticked+tickedCount;
         return !onlyFile || (f.number+1u==onlyFile && (!onlyFileBytes || f.size==onlyFileBytes));
     }
-    // As the page has it after SEND, read the way the handheld reads it before it restarts. DRIVE's own SEND is
-    // not offered on this board, so no length comes with a name.
+    // As the page has it after SEND, read the way the handheld reads it before it restarts. No length comes
+    // with a name on this board: the run lists the card afresh.
     static Asked of(const FilesApp& files) {
         Asked a;char marks[40];const char* one=files.uploadFile();
         a.onlyFile=one[0] && up::marksName(marks,sizeof marks,one)?static_cast<uint32_t>(std::atoi(one+17))+1:0;

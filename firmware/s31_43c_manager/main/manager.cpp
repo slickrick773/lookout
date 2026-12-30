@@ -10,7 +10,8 @@
 // src/manager_map.h), read whole into PSRAM, with whose map it is from maps/credit.txt. A card may hold
 // map packs instead, or as well: a folder each inside maps with a pack.txt that says its name, bounds, zooms
 // and credit (src/manager_packs.h), read once for each mount of a card; a square is then asked only of the packs that hold
-// it, and the pages say what the card holds and when no pack holds the place. The card is only
+// it, and the pages say what the card holds and when no pack holds the place. A list of plate readers as mapped
+// (maps/cameras.cam, src/manager_cameras.h) is marked over it: mapped, never heard. The card is only
 // ever read. Bench builds: -DS31_MADE_UP_MAP=1 draws made-up squares wherever the handheld is, with no card,
 // to see the drawing and its cost; -DS31_CARD_BENCH=1 times the card at start: nine of the squares it holds
 // opened and read, a square's worth of sectors read under the file system, how those squares lie on the
@@ -53,6 +54,8 @@
 #include "manager_feed.h"
 #include <esp_random.h>
 #include "manager_way.h"
+#include "way_heading.h"
+#include "manager_cameras.h"
 #include "name_watchlist.h"
 #include "../../ws_c5_35/src/watchlist_data.h"
 #include <new>
@@ -62,6 +65,7 @@
 #include "manager_record.h"
 #include "manager_card.h"
 #include "manager_drive_files.h"
+#include "saved_card.h"
 #include "manager_drive_read.h"
 #include "manager_poi.h"
 #endif
@@ -518,7 +522,8 @@ static void run(void*) {
     // Rows that waited for the card and went with a write it refused, and what the page is told of the drive closed last.
     uint32_t rowsWaiting=0,rowsGone=0,drivesClosed=0,bytesBefore=0,tracksBefore=0;int closedNumber=-1;bool reached=false,closedRows=false,closedTrack=false;
     // Rows the card took and has not yet synced; which card (the count of mounts) the open drive and the last closed are on; a drive the card went from under.
-    uint32_t rowsUnsynced=0,openedCard=0,closedCard=0;bool lostUnder=false;
+    uint32_t rowsUnsynced=0,openedCard=0,syncedLength=0,triedLength=0;bool lostUnder=false;
+    lookout::SavedCard savedDrive;                                      // Which card the last closed is on, and whether that one is back.
     const auto outside=[&] {return lookout::manager::Tally::Outside{writeFailed.load(),record.counts().notWritten+queueDropped.load()+ownDropped.load()+rowsGone};};
 #ifdef S31_PAGES
     {   // A saved drive's page reads with these, all in external memory.
@@ -558,7 +563,7 @@ static void run(void*) {
         cardmount::shut();
         if(file>=0) {
             file=-1;isOpen.store(false);rowsGone+=rowsWaiting+rowsUnsynced;rowsWaiting=rowsUnsynced=0;used=0;
-            ++drivesClosed;closedNumber=number.load();closedRows=reached;closedTrack=drive.counts().tracks!=tracksBefore;closedCard=openedCard;
+            ++drivesClosed;closedNumber=number.load();closedRows=reached;closedTrack=drive.counts().tracks!=tracksBefore;savedDrive.closed(closedRows?closedNumber:-1,syncedLength,openedCard,triedLength);
             drive.cardLost();lostUnder=true;
         }
         pending=-1;matchFile=-1;matchNumber.store(-1);matchTried=matchUnsynced=false;clientFile=-1;clientNumber.store(-1);clientTried=clientUnsynced=false;
@@ -619,7 +624,7 @@ static void run(void*) {
             if(file>=0) {
                 number.store(pending);pending=-1;files.fetch_add(1,std::memory_order_relaxed);isOpen.store(true);record.began();used=0;
                 reached=false;bytesBefore=bytes.load(std::memory_order_relaxed);tracksBefore=drive.counts().tracks;
-                rowsUnsynced=0;openedCard=cardmount::gate.generation();lostUnder=false;
+                rowsUnsynced=syncedLength=triedLength=0;openedCard=cardmount::gate.generation();lostUnder=false;
                 drive.began(number.load(),now,outside());
                 char head[skateboard::core::wigle::headerRoom];
                 const int size=skateboard::core::wigle::header(head,sizeof head,"lookout","ws-s31-43c","LOOKOUT");
@@ -638,12 +643,16 @@ static void run(void*) {
         if(file>=0 && cardmount::usable() && (!wanted || now-flushed>=5000)) {
             const bool put=flush(),safe=put && fsync(file)==0;flushed=now;
             if(put && !safe)cardmount::refused(1,2,errno);
-            if(safe){rowsUnsynced=0;cardmount::took(1,now);}
+            // How long the file is, asked of the file: a write cut short on a full card leaves its first part there and is not in `bytes`.
+            const off_t end=lseek(file,0,SEEK_CUR);const uint32_t length=end>0?static_cast<uint32_t>(end):0;
+            (safe?syncedLength:triedLength)=length;
+            if(safe){rowsUnsynced=triedLength=0;cardmount::took(1,now);}
             if(cardmount::usable() && !drive.flush() && drive.refused())cardmount::refused(2,1,errno);
             if(put && safe && bytes.load(std::memory_order_relaxed)!=bytesBefore)reached=true;   // Rows of this drive are on the card.
             if(!wanted && cardmount::usable()) {                         // The track closed and the summary written before the drive counts as closed. A card lost just now: the drive is cut short at the next turn.
+                triedLength=length;                                     // What closing may still bring it to.
                 close(file);file=-1;drive.ended(outside());isOpen.store(false);
-                ++drivesClosed;closedNumber=number.load();closedRows=reached;closedTrack=drive.counts().tracks!=tracksBefore;closedCard=openedCard;
+                ++drivesClosed;closedNumber=number.load();closedRows=reached;closedTrack=drive.counts().tracks!=tracksBefore;savedDrive.closed(closedRows?closedNumber:-1,syncedLength,openedCard,triedLength);
             }
         }
         const auto openMatches=[&] {
@@ -732,9 +741,13 @@ static void run(void*) {
         logs::cardService(now);                                    // The four diagnostic files: one thing for each a turn.
 #endif
         metres.store(drive.track().metres(),std::memory_order_relaxed);
+        // The finished drive's card put back: looked at once, and not while one is kept.
+        if(!wanted && file<0 && cardmount::usable() &&
+           savedDrive.look(cardmount::gate.generation(),now,[](int n) {return cf::rowsLength(cardRoot,n);}))
+            std::printf("S31SAVED,looked_for=1,there=%d\n",savedDrive.on(cardmount::gate.generation()));
         lookout::manager::DriveCard says;
         says.open=file>=0;says.reached=reached;says.folder=number.load();says.metres=drive.track().metres();
-        says.closed=drivesClosed;says.number=closedNumber;says.rows=closedRows;says.track=closedTrack;says.card=closedCard;says.lost=lostUnder;
+        says.closed=drivesClosed;says.number=closedNumber;says.rows=closedRows;says.track=closedTrack;says.card=savedDrive.where(cardmount::gate.generation());says.lost=lostUnder;
         says.rowsLost=record.counts().notWritten+queueDropped.load()+ownDropped.load()+rowsGone;says.pointsLost=drive.counts().pointsLost;
         portENTER_CRITICAL(&guard);shown=record.counts();clientShown=clientRows.counts();trackShown=drive.track().counts();driveShown=drive.counts();driveNow=says;portEXIT_CRITICAL(&guard);
     }
@@ -1196,22 +1209,23 @@ static void offer(const uint8_t* frame,size_t length) {
 }
 // ABOUT says whose map it is, as the card in now says it: at a start, and again after each mount. With map
 // packs on the card it says each one too, and DRIVE, where no pack holds the place, how many the card holds.
-// A card with no map takes the last card's words away.
-static void mapsSaid(lookout::manager::Squares* maps,lookout::manager::Packs* packs) {
-    static lookout::SettingsApp::AboutLine about[lookout::manager::Packs::linesMost];
+// A card with no map takes the last card's words away. A list of mapped plate readers on it (src/manager_cameras.h)
+// has a line of its own among them; without one the lines are as they were.
+static void mapsSaid(lookout::manager::Squares* maps,lookout::manager::Packs* packs,const lookout::manager::cameras::Header& readers) {
+    static lookout::SettingsApp::AboutLine about[lookout::manager::Packs::linesMost+2];   // The list, and its credit where no map says the same.
+    static lookout::manager::cameras::Words words;
     if(packs && packs->count()) {
         const lookout::manager::Packs::Line* lines=nullptr;
         const std::size_t count=packs->lines(&lines);
-        for(std::size_t i=0;i<count;++i)about[i]={lines[i].label,lines[i].value,lines[i].hint};
-        app->mapCredit("");app->aboutLines(about,count);
+        app->mapCredit("");app->aboutLines(about,lookout::manager::cameras::about(readers,words,"",lines,count,about,std::size(about)));
         way.holding(packs->holding());
     } else {
-        app->aboutLines(about,0);way.holding("");
+        app->aboutLines(about,lookout::manager::cameras::about(readers,words,maps?maps->credit():"",nullptr,0,about,std::size(about)));way.holding("");
         app->mapCredit(maps?maps->credit():"");
     }
     way.changed();
 }
-static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs) {
+static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs,lookout::manager::MappedCameras* cameras,const lookout::manager::cameras::Header& readers) {
     solo::start();
     std::size_t at=0;
     for(std::size_t i=0;i<makers;++i){kinds[at]=lookout::watchdata::kinds[i];families[at++]=lookout::watchdata::families[i];}
@@ -1286,11 +1300,12 @@ static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs
 #endif
     alertrun::mineLoad(app->alerts().mine());                  // And THIS IS MINE as it was kept.
     way.from(&page.heard().route(),maps);
+    way.cameras(cameras);
     app->driveWay(&way);
     // ABOUT: which build this is, and the one address this board is seen by (it sends nothing on Bluetooth).
     app->version(LOOKOUT_BUILD);
     {uint8_t wifi[6]{};if(esp_read_mac(wifi,ESP_MAC_WIFI_STA)==ESP_OK)app->deviceAddress(wifi,nullptr);}
-    mapsSaid(maps,packs);
+    mapsSaid(maps,packs,readers);
     hosted=make<skateboard::Runtime>(*app,Board::initialScreen,strip,800*stripRows,stripRows);
 #ifdef S31_BURST
     queue=roomy::queue(32,sizeof(Item));                       // In external memory. The radio's task sends to it, no interrupt.
@@ -1772,6 +1787,11 @@ static uint32_t asked=0,found=0;static uint64_t readUs=0;
 static lookout::manager::Packs* packs=nullptr;
 static lookout::manager::CardRead packsRead;
 static uint32_t packFolders=0,uncovered=0,missing=0,looseReads=0,lookMs=0;
+// Plate readers as mapped (src/manager_cameras.h): what the list on the card in now says of itself, read with
+// the manifests; nothing in it when the card has none. How long the last reading from it took.
+static constexpr const char* camerasFile="/card/maps/cameras.cam";
+static lookout::manager::cameras::Header cameras;
+static uint32_t camerasMs=0;
 static bool start() {
     mounted=cardmount::attempt(millis(),false);            // The first look; the card's task makes the rest.
     theCard=cardmount::theCard;
@@ -1818,7 +1838,7 @@ static bool look() {
     if(!cardmount::gate.enter())return false;
     const int64_t began=esp_timer_get_time();
     const uint32_t from=cardmount::gate.generation();      // No mount is made while anyone is inside.
-    zooms=0;credit[0]=0;packFolders=0;
+    zooms=0;credit[0]=0;packFolders=0;cameras={};
     if(packs)packs->clear();
     // The loop waits while this reads, so it goes no further than the card lets it: it stops once the gate is
     // shut (the card's task has found the card gone and waits for this to leave) and at the first open the card
@@ -1875,6 +1895,17 @@ static bool look() {
         if(loose && !own)packs->loose(loose,credit);           // With no manifest they are as before: any place, asked last.
         zooms=packs->zooms();
     }
+    // The list of mapped plate readers, after the maps. Not there, or not good: none, and all is as without it.
+    if(text && !stopped()) {
+        errno=0;
+        if(FILE* f=fopen(camerasFile,"r")) {
+            const size_t have=fread(text,1,lookout::manager::cameras::block,f);struct stat is{};
+            const uint64_t takes=!fstat(fileno(f),&is)?static_cast<uint32_t>(is.st_size):0;
+            if(ferror(f))++failedOpens;                        // The card's fault, not the file's: looked at again, as an open refused.
+            fclose(f);
+            lookout::manager::cameras::parse(text,have,takes,cameras);
+        } else refused();
+    }
     if(text)heap_caps_free(text);
     // Read whole: this mount's. Cut short by the card with the card still in: not this mount's yet, and a later
     // turn tries again, a few times (CardRead). Left because the card went: nothing recorded, and the next mount's to read.
@@ -1896,6 +1927,23 @@ static void line() {
                 (unsigned long)asked,(unsigned long)found,(unsigned long)uncovered,(unsigned long)missing,(unsigned long)looseReads,
                 (unsigned long)packsRead.from(),(unsigned long)packsRead.reads(),(unsigned long)lookMs,(unsigned long)oneFileReads,(unsigned long)oneFileFailed);
 }
+// The list's own reads, for the loop that draws: the file opened and closed inside the gate, so a run of them at a time.
+struct CameraReader {
+    int file=-1;int64_t began=0;
+    bool begin() {
+        if(!cardmount::gate.enter())return false;
+        began=esp_timer_get_time();file=open(camerasFile,O_RDONLY);
+        if(file<0)cardmount::gate.leave();
+        return file>=0;
+    }
+    bool read(uint64_t offset,void* into,size_t bytes) {
+        if(!cardmount::gate.isOpen() || lseek(file,static_cast<off_t>(offset),SEEK_SET)<0)return false;   // The card's task waits for this to leave.
+        size_t have=0;
+        while(have<bytes){const ssize_t n=::read(file,static_cast<uint8_t*>(into)+have,bytes-have);if(n<=0)break;have+=static_cast<size_t>(n);}
+        return have==bytes;
+    }
+    void end() {close(file);file=-1;camerasMs=static_cast<uint32_t>((esp_timer_get_time()-began)/1000);cardmount::gate.leave();}
+};
 static bool whole(const char* name,uint16_t* into) {
     const int file=open(name,O_RDONLY);
     if(file<0)return false;
@@ -2136,9 +2184,32 @@ static void benchReal(uint16_t* room) {
 static card::Reader reader;
 static lookout::manager::SquareCache<card::Reader>* kept=nullptr;
 static constexpr size_t squaresKept=48;                // 6.3 MB of PSRAM: a screenful four times over.
+// The cameras of the zoom 12 squares under DRIVE's map, and their room. Without the memory there are no marks.
+static card::CameraReader cameraReader;
+using Cameras=lookout::manager::CameraCache<card::CameraReader>;
+static Cameras* keptCameras=nullptr;
+static void camerasRoom() {
+    auto* memory=static_cast<lookout::manager::MappedCamera*>(heap_caps_calloc(Cameras::most,sizeof(lookout::manager::MappedCamera),MALLOC_CAP_SPIRAM));
+    auto* block=static_cast<uint8_t*>(heap_caps_aligned_alloc(64,lookout::manager::cameras::block,MALLOC_CAP_SPIRAM));   // On a cache line, as the squares' room.
+    void* cache=heap_caps_calloc(1,sizeof(Cameras),MALLOC_CAP_SPIRAM);
+    if(memory && block && cache)keptCameras=new(cache) Cameras(cameraReader,memory,Cameras::most,block);
+    else {heap_caps_free(memory);heap_caps_free(block);heap_caps_free(cache);}
+}
+// Every five seconds, counts only: whether the card has the list and how many it holds, what of it is kept for
+// the map now shown, what there was no room for, and the reads.
+static void camerasLine() {
+    const auto* c=keptCameras;unsigned marks=0;uint32_t over=0;
+#ifdef S31_PAGES
+    marks=static_cast<unsigned>(pages::way.map().markCount());over=pages::way.map().marksOver();
+#endif
+    std::printf("S31CAMS,file=%d,cameras=%lu,squares=%u,kept=%u,left_out=%lu,marks=%u,marks_over=%lu,reads=%lu,failed=%lu,spoiled=%lu,read_ms=%lu\n",card::cameras.any,(unsigned long)card::cameras.cameras,
+                c?static_cast<unsigned>(c->squaresKept()):0u,c?static_cast<unsigned>(c->kept()):0u,(unsigned long)(c?c->leftOut():0),marks,(unsigned long)over,(unsigned long)(c?c->reads():0),
+                (unsigned long)(c?c->failures():0),(unsigned long)(c?c->spoiled():0),(unsigned long)card::camerasMs);
+}
 // The squares kept are told what the card in now holds, as card::look() last read it: at a start, and after
 // each mount. Nothing of the card before is kept.
 static void mapsRead() {
+    if(keptCameras)keptCameras->card(card::cameras);
 #ifdef S31_MADE_UP_MAP
     card::zooms=1u<<12 | 1u<<14 | 1u<<15 | 1u<<16 | 1u<<17;std::snprintf(card::credit,sizeof card::credit,"MADE-UP MAP, NOT A PLACE");
     if(kept)kept->card(card::zooms,card::credit,nullptr);
@@ -2470,6 +2541,7 @@ extern "C" void app_main() {
     // without a restart. What keeps count of them is in external memory beside them.
     if(room)if(void* cache=heap_caps_calloc(1,sizeof(lookout::manager::SquareCache<card::Reader>),MALLOC_CAP_SPIRAM))
         kept=new(cache) lookout::manager::SquareCache<card::Reader>(reader,room,squaresKept,0,"");
+    camerasRoom();
     mapsRead();
     S31_MEMSTEP("map");
     if(kept && card::zooms) {                                      // These two only with a map at the start, as before.
@@ -2485,7 +2557,7 @@ extern "C" void app_main() {
                 static_cast<unsigned>(sizeof(lookout::manager::SquareCache<card::Reader>)),static_cast<unsigned>(card::packs?sizeof(lookout::manager::Packs):0),zoomCount,card::credit[0]!=0,
                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
 #ifdef S31_PAGES
-    const bool paged=pages::start(kept,card::packs);
+    const bool paged=pages::start(kept,card::packs,keptCameras,card::cameras);
     S31_MEMSTEP("pages");
 #ifdef S31_LOGS
     if(paged)logs::start();
@@ -2562,6 +2634,20 @@ extern "C" void app_main() {
 #endif
         }
 #ifdef S31_PAGES
+        {                                                      // An arrow or a dot where the handheld followed is, by the speed and the course it says (src/way_heading.h).
+            // About half of what a handheld says is heard here: it is thirty seconds before silence is a dot, as before another is taken.
+            static lookout::WayHeading heading(lookout::manager::Heard::otherAfterMs);static uint32_t taken=0;static uint8_t whose[3]{};
+            const auto& h=page.heard();const auto& p=h.last();
+            const bool another=h.any() && std::memcmp(whose,h.from(),3);
+            if(another){std::memcpy(whose,h.from(),3);heading.forget();}
+            if(h.any() && (another || h.heard()!=taken)) {
+                taken=h.heard();
+                if(p.marks&nodelink::HasFix)heading.said(millis(),p.marks&nodelink::HasSpeed,p.speedCms/100.0,p.marks&nodelink::HasCourse,p.courseCdeg/100.0);
+            }
+            heading.step(millis());
+            using End=lookout::manager::MapTrail::End;
+            const int way=heading.way();pages::way.end(way<0?End::Dot:End::Arrow,way<0?0:static_cast<unsigned>(way));
+        }
         {
             const auto& h=page.heard();
             unsigned live=static_cast<unsigned>(page.fleet().freshCount(millis())),sweeping=live;uint32_t wifiRows=0,bleRows=0;
@@ -2583,9 +2669,9 @@ extern "C" void app_main() {
             {   // A card mounted since the last turn, the same one or another: no square kept, nor any found missing while it was out, is to be trusted.
                 static uint32_t cardSeen=cardmount::gate.generation();
                 const uint32_t card=cardmount::gate.generation();
-                if(card!=cardSeen){cardSeen=card;if(kept)kept->forget();pages::way.changed();}
+                if(card!=cardSeen){cardSeen=card;if(kept)kept->forget();if(keptCameras)keptCameras->forget();pages::way.changed();}
                 // And its map is read again, here and inside the gate: this loop is the one that asks the packs for squares and draws what they say.
-                if(card::packsRead.due(card,millis()) && card::look()){mapsRead();pages::mapsSaid(kept,card::packs);}
+                if(card::packsRead.due(card,millis()) && card::look()){mapsRead();pages::mapsSaid(kept,card::packs,card::cameras);}
             }
 #ifdef S31_PAIRED
             paired::step(*pages::app,millis());
@@ -2725,7 +2811,7 @@ extern "C" void app_main() {
 #ifdef S31_MANAGE
             manageLine();
 #endif
-            card::line();cardmount::line();
+            card::line();camerasLine();cardmount::line();
 #ifdef S31_RECORD
             rec::line();
 #endif

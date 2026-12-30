@@ -53,3 +53,22 @@ Not in the example yet: touch calibration, and OTA update.
   with cancel.
 - Every page uses plain names. There is no alternative set of branded names
   and no setting for one.
+
+## BATTERY, on the handheld
+
+Lookout's own page in SETTINGS for the battery in the handheld. The 4.3" board has none: Lookout sets no charging rate there.
+
+| SIZE | For | Charges at |
+|---|---|---|
+| SMALL | Any battery whose maker allows 200 mA. If you cannot find out what yours allows, do not charge it here | 200 mA at most |
+| LARGE | Only a battery of 3,000 mAh or more whose maker allows 400 mA. It asks before it takes this | 400 mA at most |
+
+- It is SMALL until you change it: on a new board, after an update from a version without this page, and after RESTORE DEFAULTS. It also goes
+  back to SMALL if Lookout cannot read what you picked.
+- A change works at once and is kept through restarts and updates. The board cannot tell which battery it has: go back to SMALL **before** you
+  fit a smaller one.
+- **RESTART MAY BRING 400 MA** under SIZE means that SMALL is in use but could not be saved. Do not fit a smaller battery until that line is
+  gone. Lookout tries again every ten seconds.
+- CHARGES AT is what the power chip says it is set to. **NOT SET** means it did not take the rate, and Lookout tries again every ten seconds.
+  If the line under it says UNPLUG USB, do that: it may be charging faster than it should. If it says TRYING AGAIN, it is charging slower than
+  you asked, which does no harm. CHARGE MODE says CHARGE RATE NOT SET for both, so unplug the cable there too.

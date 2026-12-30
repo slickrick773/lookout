@@ -50,6 +50,12 @@ public:
             }
             clear();drop(from);                        // It is the one followed now, and no longer another.
         }
+        // A recording begun: the way is that drive's from its first place on, as on the handheld. Until there is one, what was drawn
+        // stays. One already under way when this handheld is first heard, or still under way after a silence, begins nothing. A handheld
+        // whose numbers have gone back has restarted, and what it records then is another.
+        const bool again=any_ && p.sequence<last_.sequence && link::positionsMissed(last_.sequence,p.sequence)>restartOver;
+        if(!(p.marks&link::Recording))freshOwed_=false;
+        else if(any_ && (again || !(last_.marks&link::Recording)))freshOwed_=true;
         bool broke=!any_;
         if(!any_ || (p.marks&link::HasFix))fixAt_=nowMs;
         if(any_) {
@@ -59,6 +65,7 @@ public:
         }
         std::memcpy(from_,from,3);any_=true;at_=nowMs;last_=p;signal_=signal;++heard_;
         if(!(p.marks&link::HasFix)){gapNext_=true;return true;}
+        if(freshOwed_)clearTrail();
         // A place after a break is joined to the last one by a dashed line: the way between is not known.
         route_.point(link::degreesOf(p.latitudeE7),link::degreesOf(p.longitudeE7),(broke || gapNext_) && route_.any);
         gapNext_=false;++places_;
@@ -71,7 +78,7 @@ public:
         if(!at){at=&about_[aboutNext_];aboutNext_=(aboutNext_+1)%(mostOthers+1);}
         at->used=true;std::memcpy(at->from,from,3);at->said=said;
     }
-    void clearTrail() {route_.clear();route_.spacing=spacingMetres;gapNext_=false;places_=0;}
+    void clearTrail() {route_.clear();route_.spacing=spacingMetres;gapNext_=freshOwed_=false;places_=0;}
     void clear() {clearTrail();any_=chosen_=false;heard_=missed_=others_=0;at_=0;last_={};std::memset(from_,0,3);}
     bool any() const {return any_;}
     const link::PositionNow& last() const {return last_;}
@@ -165,7 +172,7 @@ private:
     drives::Route route_;
     link::PositionNow last_{};
     uint8_t from_[3]{};
-    bool any_=false,gapNext_=false,chosen_=false;int8_t signal_=0;uint32_t fixAt_=0,turned_=0;
+    bool any_=false,gapNext_=false,freshOwed_=false,chosen_=false;int8_t signal_=0;uint32_t fixAt_=0,turned_=0;
     uint32_t heard_=0,missed_=0,others_=0,places_=0,at_=0;
 };
 

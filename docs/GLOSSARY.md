@@ -70,10 +70,12 @@ these anywhere else. What a company says of itself is marked.
 | Seon Design, 1999 | [School Bus Fleet](https://www.schoolbusfleet.com/news/seon-acquired-by-safe-fleet) | |
 | ShotSpotter | [Michigan Advance](https://michiganadvance.com/2025/12/15/detroit-police-officials-overseeing-gunshot-sensors-dont-know-their-locations-and-say-thats-fine/), [EPIC on WIRED's report](https://epic.org/?p=36618), [CBS](https://www.cbsnews.com/chicago/news/mayor-johnson-cancels-controversial-chicago-gunshot-detection-system/) | |
 | Stalker Radar, 1989 | [Police Motor Units](https://policemotorunits.com/?p=1907) | Its own account |
+| Tattile, 1988 | [Tattile](https://www.tattile.com/?p=14911), [its 2026 catalogue](https://www.tattile.com/wp-content/uploads/2026/03/tattile-enforcement-catalogue-2026.pdf) | Its own account |
 | Thinkware, 1997 | [Thinkware](https://thinkwarestore.com/about-thinkware/), [Dash Cam Talk](https://dashcamtalk.com/dash-cam/thinkware-u3000-pro/) | |
 | Utility, 2001 | [Police Magazine](https://www.policemag.com/technology/news/15333128/decatur-police-department-to-deploy-utilitys-bodyworn-cameras) | What starts it is its own account |
 | VIEVU, 2018 | [NYPD](https://www.nyc.gov/site/nypd/news/pr1021/statement-dcpi-body-worn-camera-issue), [CBS](https://www.cbsnews.com/news/nypd-body-camera-explodes-nearly-3000-devices-recalled/) | |
 | WatchGuard Video, 2019 | [Motorola's filing](https://www.sec.gov/Archives/edgar/data/68505/000006850519000025/msi09-28x19q3x10q.htm) | |
+| Yuneec, 1999 | [Yuneec](https://us.yuneec.com/about-us/), [Police1](https://www.police1.com/police-products/police-drones/press-releases/yuneec-international-announces-availability-of-yuneec-h520-commercial-uav-foHgymzHUZVFdG2a/) | Its own account |
 | Zepcam, 2009 | [Zepcam](https://zepcam.com/about-us/) | Its own account |
 | Flock battery, in GEAR | [flock-you's notes](https://github.com/colonelpanichacks/flock-you/blob/main/datasets/firmware_derived_signatures.md) | From a Flock camera's own firmware, by that project's account |
 | Flipper Zero, in GEAR | [EFF](https://www.eff.org/deeplinks/2024/03/restricting-flipper-zero-accountability-approach-security-canadian-government) | Canada later spoke of limiting it, not banning it |

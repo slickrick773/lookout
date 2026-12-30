@@ -557,6 +557,17 @@ int main() {
             plain.deviceAddress(own,nullptr);Labels p;plain.paint(p,size,plain.theme());
             assert(p.has("WIFI") && p.has(shown) && !p.has("BLE") && !p.has("BLE NAME") && plain.listModel().count==4);
             plain.perform(A::actionFor(2));assert(!plain.asking());plain.perform(A::actionFor(3));assert(plain.asking());
+            // A board whose card holds everything there can be: the names, three node images, and nine lines of maps. Each
+            // has its row, and RESTORE is still the last and still asks. With Bluetooth, two rows more.
+            for(const bool ble:{false,true}) {
+                Input fourth;A full(fourth,size);full.deviceAddress(own,ble?own:nullptr);const int count=ble?19:17;
+                lookout::cardholds::Holds holds;holds.looked=holds.card=true;for(auto& image:holds.image)image.state=lookout::cardholds::File::There;full.cardHolds(holds);
+                static constexpr A::AboutLine lines[9]={{"L1","A",""},{"L2","B",""},{"L3","C",""},{"L4","D",""},{"L5","E",""},{"L6","F",""},{"L7","G",""},{"L8","H",""},{"L9","I",""}};
+                full.aboutLines(lines,9);full.perform(A::PageBase+A::About);
+                const auto& all=full.listModel();assert(static_cast<int>(all.count)==count && !std::strcmp(all.items[count-2].label,"L9") && !std::strcmp(all.items[count-1].label,"DEFAULTS"));
+                for(int i=0;i<count-1;++i){full.perform(A::actionFor(i));assert(!full.asking());}
+                full.perform(A::actionFor(count-1));assert(full.asking());
+            }
         }
         app.perform(A::PageBase+A::About);settle();
         // Nothing made up is on it, and the version is what the product says it is.

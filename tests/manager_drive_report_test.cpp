@@ -1,10 +1,17 @@
 // DRIVE's report on a board that follows a handheld's recording and keeps files of its own
-// (src/manager_drive_report.h), and the page it is given to (src/drive_app.h with a way over it).
+// (src/manager_drive_report.h), and the page it is given to (src/drive_app.h with a way over it). Then the same page
+// on a handheld, where the map is one of two pages and the channels the other (DriveApp::choice).
+#include "arduino_names.h"
 #include "lookout_app.h"
 #include "manager_drive_report.h"
+#include "manager_way.h"
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
 using lookout::manager::DriveCard;
 using lookout::manager::DriveReporter;
 using lookout::manager::DriveAsker;
@@ -19,6 +26,29 @@ struct NoWay final : lookout::DriveWay {
     void addHits(skateboard::HitList&) const override {}
     bool act(skateboard::Action) override {return false;}
 };
+// A map of nowhere for the handheld's page: one plain square, everywhere.
+struct Plain final : lookout::manager::Squares {
+    std::vector<uint16_t> one=std::vector<uint16_t>(lookout::manager::squares::pixels,0x18E3);
+    uint32_t zooms() const override {return 0x1FC00;}
+    const char* credit() const override {return "(C) A MADE-UP MAP, NOT A PLACE";}
+    void view() override {}
+    const uint16_t* square(uint8_t,uint32_t,uint32_t) override {return one.data();}
+};
+// What a page says, where, and at what size; and that none of it is cut or runs out of its box.
+struct Said final : skateboard::Painter {
+    struct Word {std::string text;skateboard::Rect box;int scale;};std::vector<Word> words;
+    void fill(skateboard::Rect,uint16_t) override {}
+    void pixels(int,int,const uint16_t*,int) override {}
+    void text(skateboard::Rect r,const char* s,uint16_t,int scale) override {
+        if(!s || !*s)return;
+        const int at=skateboard::fitScale(r,s,scale);
+        if(static_cast<int>(std::strlen(s))*6*at>r.w || r.h<7*at){std::printf("cut: %s in %dx%d\n",s,r.w,r.h);assert(false);}
+        words.push_back({s,r,at});
+    }
+    const Word* find(const char* s) const {for(const auto& w:words)if(w.text==s)return &w;return nullptr;}
+};
+bool apart(skateboard::Rect a,skateboard::Rect b) {const auto both=skateboard::intersect(a,b);return both.w<=0 || both.h<=0;}
+bool within(skateboard::Rect a,skateboard::Rect room) {return a.x>=room.x && a.y>=room.y && a.x+a.w<=room.x+room.w && a.y+a.h<=room.y+room.h;}
 DriveReporter::In heard(bool says,bool fixed=true,bool dated=true,int8_t card=1) {
     DriveReporter::In in;in.hand=true;in.says=says;in.fixed=fixed;in.dated=dated;in.card=card;in.cardNow=1;
     return in;
@@ -53,7 +83,9 @@ int main() {
         auto after=r.step(heard(false),files,shown);                                          // Told once; the figures stay (manager_figures.h).
         assert(after.stage==Report::Ready && after.csv==-1 && after.elapsed==42 && after.uploadable);
         auto pulled=heard(false);pulled.card=0;assert(!r.step(pulled,files,shown).uploadable);   // The card out: the page says CHECK CARD,
-        auto other=heard(false);other.cardNow=2;assert(!r.step(other,files,shown).uploadable);   // and of another card, or the same one put back.
+        auto other=heard(false);other.cardNow=2;assert(!r.step(other,files,shown).uploadable);   // and of another card, or the same one put back,
+        files.card=2;assert(r.step(other,files,shown).uploadable);                                // until the drive was found on it (saved_card.h).
+        files.closed=2;files.number=8;files.card=3;other.cardNow=3;assert(!r.step(other,files,shown).uploadable);   // A later drive's card says nothing of this one.
     }
     {   // SCAN PLAN in force goes to the page at every stage: not known until it is said, then as said, the
         // drive's own BALANCE marked as the drive's.
@@ -210,6 +242,211 @@ int main() {
         hand=false;turn();assert(app.drive().live().stage==Report::Unavailable && app.drive().waitingForFinish() && reporter.owed());
         hand=true;turn();assert(app.recording() && app.drive().live().stage==Report::Writing && !app.drive().waitingForFinish());
     }
+    // The handheld's two pages, both ways up and at every text size SETTINGS has: automatic, small and large.
+    using K=lookout::LookoutApp;using D=lookout::DriveApp;using Way=lookout::manager::Way;using skateboard::Rect;
+    for(const skateboard::Size size:{skateboard::Size{480,320},skateboard::Size{320,480}})for(uint8_t text=0;text<3;++text) {
+        skateboard::Input input;auto made=std::make_unique<K>(input,size,lookout::LookoutFeeds{});K& app=*made;assert(app.valid());
+        lookout::SettingsApp::Values v;v.portrait=size.height>size.width;v.textSize=text;app.loadSettings(v);
+        uint32_t now=1000;app.tick(now);
+        const auto quiet=[&] {while(app.bannerShown())app.perform(app.alertShowing()?K::DismissAlert:K::DismissNodeJoins);};
+        const auto frame=[&] {std::vector<uint16_t> all(static_cast<std::size_t>(size.width)*size.height);skateboard::RasterPainter p(all.data(),size.width,0,size.height);app.paint(p,size,app.theme());return all;};
+        const auto find=[&](skateboard::Action wanted) {
+            Rect box{};const auto hits=app.hits(size);
+            for(int y=0;y<size.height;++y)for(int x=0;x<size.width;++x)if(hits.at({x,y})==wanted) {
+                if(!box.w)box={x,y,1,1};
+                box.w=std::max(box.w,x-box.x+1);box.h=y-box.y+1;
+            }
+            return box;
+        };
+        const auto tap=[&](Rect r) {
+            assert(r.w);const skateboard::Point at{r.x+r.w/2,r.y+r.h/2};const auto g=input.generation();
+            for(const auto phase:{skateboard::PointerPhase::Down,skateboard::PointerPhase::Up})if(const auto did=app.dispatch({phase,at,g},true))app.perform(did);
+        };
+        const auto said=[&] {Said s;app.paint(s,size,app.theme());return s;};
+        Report r;r.stage=Report::Ready;r.card=1;r.fixed=r.dated=true;r.pace=lookout::wifidwell::Balance;app.driveReport(r);
+        app.perform(K::BarDrive);app.tick(now+=1000);quiet();
+        const auto without=frame();
+        // A way to draw and no map: nothing is offered, and the page is as it was to the pixel.
+        Plain squares;auto route=std::make_unique<lookout::drives::Route>();route->clear();
+        for(int i=0;i<40;++i)route->point(0.5+i*0.0001,0.5+i*0.0002,false);
+        auto kept=std::make_unique<Way>();Way& way=*kept;way.from(route.get(),&squares);way.follow(true);
+        app.driveMap(&way);app.tick(now+=1000);
+        assert(!app.drive().mapShown() && !find(D::ShowMap).w && !find(D::ShowChannels).w && !find(Way::Follow).w && find(D::Primary).w && find(D::OpenLowBand).w);
+        assert(frame()==without);
+        // A map: DRIVE is on it, and the channels are a tap away and the map a tap from them.
+        app.driveMapThere(true);app.tick(now+=1000);
+        assert(app.drive().mapShown() && way.mapped() && find(Way::Follow).w && find(D::ShowChannels).w && !find(D::ShowMap).w && !find(D::OpenLowBand).w);
+        tap(find(D::ShowChannels));app.tick(now+=1000);
+        {const Rect map=find(D::ShowMap),poi=find(D::ButtonA);
+         assert(!app.drive().mapShown() && map.w>=skateboard::buttonWidths[0] && map.h>=skateboard::buttonHeight && apart(map,poi) && poi.w);
+         assert(find(D::OpenLowBand).w && find(D::OpenHighBand).w && find(D::Primary).w && !find(Way::Follow).w && !find(D::ShowChannels).w);
+         const auto s=said();for(const char* word:{"MAP","POI","NETWORKS BY CH","START DRIVE","WI-FI","BLE","TIME"})assert(s.find(word));}
+        // What was chosen holds: by another page, and by the card taken out and put back.
+        app.perform(K::BarHome);app.perform(K::BarDrive);app.tick(now+=1000);assert(!app.drive().mapShown());
+        app.driveMapThere(false);assert(!find(D::ShowMap).w && find(D::OpenLowBand).w);assert(app.tick(now+=1000));
+        assert(frame()==without);
+        app.driveMapThere(true);assert(!app.drive().mapShown() && find(D::ShowMap).w);
+        tap(find(D::ShowMap));app.tick(now+=1000);assert(app.drive().mapShown());
+        // Everything over the map, for every word the recording can say: on the screen, clear of each other, of a
+        // notice, of the way's own button and foot, and of the middle, where the person is; and nothing cut.
+        const auto check=[&](bool touchStatus) {
+            const auto s=said();
+            const auto child=skateboard::navBarContent(size);const Rect room=app.drive().wayRoom();
+            assert(room.w==child.width && room.y+room.h==child.height);
+            const int scale=app.theme().textScale;
+            const Rect middle{room.x+room.w/2-32,room.y+room.h/2-32,64,64},notice=skateboard::bannerBounds(size);
+            const int footWide=242,foot=lookout::overFoot(scale);
+            const Rect wayFoot{room.x+(room.w-footWide)/2,room.y+room.h-foot,footWide,foot};
+            std::vector<Rect> all{middle,notice,wayFoot,find(Way::Follow)};
+            const char* word=app.drive().frameModel().status[0].text;assert(!word);     // Over the map, not on the frame.
+            for(const skateboard::Action a:std::vector<skateboard::Action>{D::ShowChannels,D::ButtonA,D::Primary,D::OpenSavedFiles}) {
+                const Rect at=find(a);
+                if(a==D::ShowChannels)assert(at.w);
+                if(a==D::OpenSavedFiles)assert((at.w>0)==touchStatus);
+                if(at.w){assert(at.w>=skateboard::buttonWidths[0] && at.h>=skateboard::buttonHeight);all.push_back(at);}
+            }
+            assert(all[3].w>=skateboard::buttonWidths[0] && all[3].h>=skateboard::buttonHeight);
+            // The counts, the plan and the word, by where they are written.
+            Rect counts{};
+            for(const char* label:{"WI-FI","BLE","TIME","DISTANCE"}){const auto* w=s.find(label);assert(w);
+                if(!counts.w)counts=w->box;else counts.h=w->box.y+w->box.h-counts.y;}
+            counts.h+=7*lookout::overFigure(scale)+8;all.push_back(counts);
+            if(app.drive().live().pace<lookout::wifidwell::Count){const auto* w=s.find("PLAN");const auto* name=s.find("BALANCE");assert(w && name);all.push_back({w->box.x,w->box.y,name->box.x+name->box.w-w->box.x,w->box.h});}
+            for(std::size_t i=0;i<all.size();++i) {
+                assert(within(all[i],{0,0,size.width,child.height}));
+                for(std::size_t j=i+1;j<all.size();++j)if(!apart(all[i],all[j])) {
+                    std::printf("%dx%d text %d: %d,%d %dx%d over %d,%d %dx%d\n",size.width,size.height,scale,all[i].x,all[i].y,all[i].w,all[i].h,all[j].x,all[j].y,all[j].w,all[j].h);assert(false);
+                }
+            }
+            return s;
+        };
+        // The word's own box is worked out where its letters are known (overSmall): the longest there are, with and without a button under it.
+        for(const char* word:{"READY","RECORDING","AUTO COLLECTING","AUTO REINSERT CARD","NO FILES SAVED","SAVED WITH GAPS >"})for(const bool opens:{false,true})for(const bool button:{false,true})for(const char* second:{"POI","SEND"}) {
+            const int scale=app.theme().textScale,letters=static_cast<int>(std::strlen(word));const Rect room=app.drive().wayRoom();
+            const auto o=lookout::overSmall(room,scale,second,letters,opens,button);
+            const Rect middle{room.x+room.w/2-32,room.y+room.h/2-32,64,64},follow=find(Way::Follow);
+            std::vector<Rect> all{o.channels,o.second,o.plan,o.counts,o.status,middle,follow};if(button)all.push_back(o.button);
+            for(std::size_t i=0;i<all.size();++i){assert(within(all[i],room));for(std::size_t j=i+1;j<all.size();++j)assert(apart(all[i],all[j]));}
+            // One width, and one right edge, for all that stands at the right; a word too long for it alone has more.
+            const int wide=lookout::overRight(second,scale),end=room.x+room.w-6;
+            for(const Rect& one:{o.second,o.plan,o.button})assert(one.x+one.w==end && one.w==wide);
+            assert(o.status.x+o.status.w==end && (o.status.w==wide || letters>9));
+            if(size.height>size.width)assert(o.channels.w==wide && o.channels.x+o.channels.w==end);
+            assert(o.statusScale>=1 && letters*6*o.statusScale+(o.statusMark?6*o.statusScale:0)<=o.status.w-2*o.statusScale && (letters>8 || o.statusMark) && (!opens || (o.status.w>=skateboard::buttonWidths[0] && o.status.h>=skateboard::buttonHeight)));
+        }
+        {const auto s=check(false);assert(s.find("START") && s.find("POI") && s.find("CHANNELS") && s.find("FOLLOW") && s.find("READY"));}
+        tap(find(D::Primary));assert(app.recording() && app.drive().mapShown());
+        for(const auto stage:{Report::Starting,Report::WaitFix,Report::WaitDate,Report::WaitCard,Report::Collecting,Report::Recovering,Report::Writing}) {
+            r.stage=stage;r.elapsed+=4000;r.metres+=9000;r.wifiRows+=30000;r.bleRows+=15000;app.driveReport(r);app.tick(now+=1000);quiet();
+            {   // The same picture however it is cut into strips.
+                struct Glass final : skateboard::Display {
+                    std::vector<uint16_t> all;int wide;Glass(skateboard::Size z):all(static_cast<std::size_t>(z.width)*z.height),wide(z.width) {}
+                    bool write(Rect a,const uint16_t* from) override {for(int y=0;y<a.h;++y)std::copy(from+y*a.w,from+(y+1)*a.w,all.begin()+(a.y+y)*wide+a.x);return true;}
+                } glass(size);
+                std::vector<uint16_t> strip(static_cast<std::size_t>(size.width)*13);skateboard::Renderer draw(strip.data(),strip.size());
+                assert(draw.begin(app,size,app.theme(),13));while(draw.busy())assert(draw.step(glass)!=skateboard::Step::Retry);
+                assert(glass.all==frame());
+            }
+            const auto s=check(false);assert(s.find("STOP") && !s.find("START") && s.find(app.drive().live().label()));
+        }
+        {   // The figures keep their size, whatever they come to: 210,000 rows, seven hours, 39 miles; and a hundred miles.
+            const int figure=lookout::overFigure(app.theme().textScale);
+            auto s=said();for(const char* value:{"210000","105000","7H 46M","39.1 mi"}){const auto* w=s.find(value);assert(w && w->scale==figure);}
+            r.metres=200000;app.driveReport(r);s=said();const auto* w=s.find("124 mi");assert(w && w->scale==figure);
+            r.metres=33900;app.driveReport(r);w=(s=said()).find("21.1 mi");assert(w && w->scale==figure);     // To the nearest, as 21.06 is.
+            r.metres=160900;app.driveReport(r);assert(said().find("100 mi"));                               // 99.98: never a figure of eight.
+            r.metres=8000;app.driveReport(r);assert(said().find("4.97 mi"));
+        }
+        // The map goes by once a second and nothing it is drawn with moves a button: the touch stays live, and a tap
+        // made while it is being drawn is taken then.
+        way.changed();app.beginFrame();app.endFrame();
+        assert(app.tick(now+=1000) && app.refreshed().keepInput);app.beginFrame();app.endFrame();
+        app.perform(D::ButtonA);assert(!app.refreshed().keepInput);app.beginFrame();app.endFrame();             // POI goes from the page until it is written.
+        app.markResult(D::Mark::Logged);assert(app.tick(now+=1000) && !app.refreshed().keepInput);
+        {   // By the run loop itself: a finger put down and lifted in the middle of a frame that follows a new place.
+            struct Glass final : skateboard::Display {bool write(Rect,const uint16_t*) override {return true;}} glass;
+            std::vector<uint16_t> strip(static_cast<std::size_t>(size.width)*8);
+            skateboard::Runtime loop(app,size,strip.data(),strip.size());assert(loop.start());
+            while(loop.busy())loop.step(now,glass);
+            for(int i=0;i<4;++i){loop.step(now+=1000,glass);while(loop.busy())loop.step(now,glass);}
+            way.changed();loop.step(now+=1000,glass);loop.step(now,glass);assert(loop.busy() && loop.inputReady());
+            const Rect stop=find(D::Primary);const skateboard::Point at{stop.x+stop.w/2,stop.y+stop.h/2};
+            loop.pointer({skateboard::PointerPhase::Down,at,input.generation()});loop.step(now,glass);
+            loop.pointer({skateboard::PointerPhase::Up,at,input.generation()});
+            assert(app.drive().page()==D::Stop && app.recording());                                        // STOP: one tap from the map, and it asks.
+        }
+        app.perform(D::No);assert(app.drive().mapShown() && app.recording());
+        // The way's own button, and the channels do not have the page drawn again from behind the map.
+        tap(find(Way::Follow));assert(!way.following());app.driveReport(r);app.tick(now+=1000);
+        {const auto g=input.generation();r.elapsed+=1;app.driveReport(r);assert(input.generation()==g);}       // A report after it lets no touch go.
+        // The card taken out while the map shows: the channels, whole, and STOP still there; put back, the map again.
+        app.driveMapThere(false);assert(app.tick(now+=1000));
+        assert(!app.drive().mapShown() && !find(D::ShowMap).w && find(D::OpenLowBand).w && find(D::Primary).w && !find(Way::Follow).w && said().find("STOP DRIVE"));
+        app.driveMapThere(true);assert(app.tick(now+=1000) && app.drive().mapShown());
+        // Ended: the finished drive over its way, its word a button to its files, SEND, and START for the next.
+        tap(find(D::Primary));app.perform(D::Yes);assert(app.drive().waitingForFinish());
+        r.stage=Report::Finishing;app.driveReport(r);app.tick(now+=1000);quiet();{const auto s=check(false);assert(s.find("FINISHING") && !find(D::Primary).w);}
+        r.stage=Report::Partial;r.csv=23;r.track=38;r.uploadable=true;app.driveReport(r);app.tick(now+=1000);quiet();
+        {const auto s=check(true);assert(app.drive().page()==D::Saved && s.find("SAVED WITH GAPS >") && s.find("SEND") && s.find("START"));}
+        tap(find(D::ShowChannels));assert(app.drive().page()==D::Saved && find(D::ShowMap).w && said().find("SAVED WITH GAPS >"));
+        tap(find(D::ShowMap));tap(find(D::OpenSavedFiles));assert(app.child()==K::Files);
+        app.perform(K::BarDrive);tap(find(D::ButtonA));assert(app.drive().page()==D::Upload);app.perform(D::No);
+        tap(find(D::Primary));assert(app.recording() && app.drive().page()==D::Live && app.drive().mapShown());
+        // The whole way: wherever a drive went, its start and its newest place are clear of everything laid over the map, for
+        // every word the recording may have; and one no zoom holds is followed, not taken off the page.
+        {
+            way.follow(false);
+            const Rect room=app.drive().wayRoom();const int scale=app.theme().textScale;
+            const Rect ways{room.x+6,room.y+lookout::overDrop(room)+6,lookout::overColumn(scale),lookout::overHigh(scale)};
+            int fitted=0,followed=0;
+            for(int turn=0;turn<72;++turn)for(const double km:{0.05,0.4,2.0,5.0,12.0,60.0}) {
+                route->clear();
+                for(int i=0;i<=60;++i) {
+                    const double far=km*i/60/111.32,angle=turn*5*3.14159265358979/180;
+                    route->point(0.5+far*std::cos(angle),0.5+far*std::sin(angle),false);
+                }
+                way.changed();app.tick(now+=1000);
+                assert(way.mapped() && !way.following());
+                const auto& map=way.map();const auto last=map.dot(map.dotCount()-1),begun=map.dot(0);
+                if(map.view()==lookout::manager::MapTrail::View::Following) {
+                    assert(km>=12.0);++followed;assert(said().find("DRIVE TOO LONG TO SHOW WHOLE"));
+                    assert(std::abs(last.x-(room.x+room.w/2))<=1 && std::abs(last.y-(room.y+room.h/2))<=1);
+                    continue;
+                }
+                ++fitted;assert(km<60.0 && !said().find("DRIVE TOO LONG TO SHOW WHOLE"));
+                for(int letters=1;letters<=27;++letters)for(const bool opens:{false,true})for(const char* second:{"POI","SEND"}) {
+                    const auto o=lookout::overSmall(room,scale,second,letters,opens,true);
+                    const Rect foot{room.x,room.y+room.h-lookout::overFoot(scale),room.w,lookout::overFoot(scale)};
+                    for(const Rect& box:{o.channels,o.second,o.plan,o.counts,o.status,o.button,ways,foot})for(const auto& d:{last,begun})
+                        assert(d.x<box.x || d.x>=box.x+box.w || d.y<box.y || d.y>=box.y+box.h);
+                }
+            }
+            // A road straight on: where the way sits in the room changes with the zoom, and once more at most between two zooms.
+            route->clear();int zoomWas=-1,moves=0,startX=0;
+            for(int i=0;i<4000;++i) {
+                route->point(0.5,0.5+i/111320.0,false);way.changed();app.tick(now+=1000);
+                const auto& map=way.map();const int x=map.dot(0).x;
+                if(map.zoom()!=zoomWas){zoomWas=map.zoom();moves=0;}
+                else if(std::abs(x-startX)>4)++moves;
+                startX=x;assert(moves<=1);
+            }
+            assert(fitted>=72*4 && followed>=72 && fitted+followed==72*6);
+            // Not under a question: nothing is drawn for the map there, and nothing read.
+            app.perform(D::Primary);assert(app.drive().page()==D::Stop && !app.drive().mapShown());
+            way.changed();app.tick(now+=1000);quiet();way.changed();assert(!app.tick(now+=1));
+            app.perform(D::No);assert(app.drive().mapShown());
+            way.follow(true);app.tick(now+=1000);quiet();
+        }
+        // Another text size chosen in SETTINGS: what is touched goes with what is drawn.
+        for(const uint8_t other:{uint8_t(1),uint8_t(2)}) {
+            v.textSize=other;app.loadSettings(v);app.tick(now+=1000);quiet();check(false);
+            assert(find(D::ShowChannels).w==lookout::overWide("CHANNELS",other) && find(Way::Follow).w==lookout::overColumn(other));
+        }
+        // Turned round: laid out for the other shape before the next pass of the clock.
+        const skateboard::Size other{size.height,size.width};app.resized(other);
+        {Said s;app.paint(s,other,app.theme());assert(s.find("STOP") && s.find("FOLLOW") && app.drive().wayRoom().w==other.width);}
+    }
+    std::puts("handheld's DRIVE: a map and the channels one tap apart, both ways up, at every text size: pass");
     std::puts("manager drive report: the live states, the finished drive and its page: pass");
     return 0;
 }

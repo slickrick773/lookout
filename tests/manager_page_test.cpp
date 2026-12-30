@@ -58,6 +58,34 @@ int main() {
         // The first handheld silent for half a minute: a second one is taken, from nothing.
         now+=Heard::otherAfterMs;assert(h.take(two,at(0.2,0.2,7),now) && h.heard()==1 && h.others()==0 && h.route().pointCount==1 && h.last().sequence==7);
     }
+    {   // A recording begun: the way is that drive's from its first place on.
+        constexpr uint8_t on=link::HasFix|link::HasTime|link::Recording,off=link::HasFix|link::HasTime,blind=link::Recording;
+        Heard h;uint32_t now=1000;uint16_t n=1;double north=0.5;
+        const auto say=[&](uint8_t marks) {now+=1000;north+=0.0005;assert(h.take(one,(marks&link::HasFix)?at(north,0.5,n,marks):at(0,0,n,marks),now));++n;};
+        for(int i=0;i<5;++i)say(off);
+        assert(h.route().pointCount==5);
+        const auto heard=h.heard();say(on);assert(h.route().pointCount==1 && h.route().points[0].north==h.route().last.north && !h.route().points[0].gap && h.places()==1 && h.heard()==heard+1);
+        for(int i=0;i<4;++i)say(on);
+        assert(h.route().pointCount==5);
+        // Ended: the drive stays, and goes on, until another is begun.
+        say(off);say(off);assert(h.route().pointCount==7);say(on);assert(h.route().pointCount==1);
+        // Begun with no fix: what was drawn stays until the drive's first place, which nothing is joined to.
+        for(int i=0;i<3;++i)say(on);
+        say(off);say(blind);say(blind);assert(h.route().pointCount==5);say(on);assert(h.route().pointCount==1 && !h.route().points[0].gap);
+        // Begun with no fix and ended with none: nothing was driven, and nothing is cleared.
+        say(on);say(off);say(blind);say(0);say(off);assert(h.route().pointCount==4);
+        // A silence, or a fix lost, in the middle of a drive is a break in it and not a new one.
+        say(on);say(on);now+=20000;n+=20;say(on);assert(h.route().pointCount==3 && h.route().points[2].gap);say(blind);say(on);assert(h.route().pointCount==4 && h.route().points[3].gap);
+        // The handheld restarted in a drive: it says it is not recording, and what it begins then is another.
+        n=0;say(off);assert(h.route().pointCount==5);say(on);assert(h.route().pointCount==1);
+        // And so with the first word heard of it saying that it records already; numbers that go round, or ten minutes unheard, are no restart.
+        n=900;say(on);say(on);assert(h.route().pointCount==3);n=0;say(on);assert(h.route().pointCount==1);
+        {Heard far;uint32_t t=0;for(const uint16_t number:{65534,65535,0,1,900}){++t;assert(far.take(one,at(0.5+0.0005*t,0.5,number,on),t*1000));}assert(far.route().pointCount==5);}
+        // First heard with a recording under way: from there on.
+        Heard late;assert(late.take(one,at(0.5,0.5,9,on),1) && late.take(one,at(0.5005,0.5,10,on),1000) && late.route().pointCount==2);
+        // Another handheld's recording, not followed, clears nothing of this one's.
+        assert(!h.take(two,at(0.1,0.1,1,off),now) && !h.take(two,at(0.1,0.1,2,on),now) && h.route().pointCount==1);
+    }
     {   // The page, at the board's size: words whole, the button only when there is a trail, the state as it changes.
         const Size size{800,480};Input input;Page page(input,size);
         {Labels l;page.paint(l,size,page.theme());assert(l.cut==0 && l.has("MANAGER") && l.has("NO HANDHELD HEARD") && l.has("WAITING FOR A HANDHELD") && l.has("CLEAR TRAIL"));}

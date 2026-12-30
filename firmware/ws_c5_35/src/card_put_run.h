@@ -24,6 +24,7 @@ namespace put=lookout::cardput;
     defined(LOOKOUT_BATTERY_DELIVERY_BENCH) || defined(LOOKOUT_SPECTRUM_BENCH)
 static void cardService() {}
 static void cardGone() {}
+static bool busy() {return false;}
 #else
 constexpr size_t bufferBytes=8192;
 constexpr uint32_t sliceMs=150;              // Of each pass of the card's task while a file arrives.
@@ -102,6 +103,8 @@ static Work* work=nullptr;
 
 // Before the card is let go: no file of ours is left open on it.
 static void cardGone() {if(work)work->card.letGo();}
+// A file is arriving. In the card's task.
+static bool busy() {return work && work->logic.active();}
 
 // What else the handheld is doing. The makers' names being read holds their file open, and a
 // file that is open cannot be given another's name: the computer asks again.

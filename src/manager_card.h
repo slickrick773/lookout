@@ -22,6 +22,7 @@
 #include "card_folders.h"
 #include "files_app.h"
 #include "free_number.h"
+#include "saved_card.h"
 #include <bitset>
 #include <cerrno>
 #include <cstddef>
@@ -76,6 +77,13 @@ inline bool makeFolders(const char* root) {
 inline bool drivePath(char* out,std::size_t room,const char* root,int number,const char* leaf) {
     const int n=std::snprintf(out,room,"%s%s/Drive %03d%s%s",root,folders::drives,number,leaf[0]?"/":"",leaf);
     return n>0 && static_cast<std::size_t>(n)<room;
+}
+// How long a drive's rows are on the card that is in, as SavedCard asks (saved_card.h): no such file, and no answer, told apart.
+inline std::int64_t rowsLength(const char* root,int number) {
+    char name[pathRoom];struct stat is{};
+    if(!drivePath(name,sizeof name,root,number,"Sightings.csv"))return SavedCard::notThere;
+    errno=0;
+    return !stat(name,&is)?static_cast<std::int64_t>(is.st_size):errno==ENOENT || errno==ENOTDIR?SavedCard::notThere:SavedCard::notKnown;
 }
 // The same file as the page names it, for asking whether it is being written.
 inline bool drivePage(char* out,std::size_t room,int number,const char* leaf) {return drivePath(out,room,"",number,leaf);}

@@ -4,22 +4,48 @@
 // Includes product additions supplied with --supplement.
 // Do not edit: change the CSV and run the script again.
 // Raised to alert entries for this product (--alert): SAMSARA.
-// 46 alert entries (a match alone means something), 0 warn entries, 164 corroborating (dual-use makers).
+// 95 alert entries (a match alone means something), 0 warn entries, 164 corroborating (dual-use makers).
 namespace lookout::watchdata {
-inline constexpr skateboard::core::WatchEntry entries[210]={
+inline constexpr skateboard::core::WatchEntry entries[259]={
+    {{0x00,0x00,0xA5},"TATTILE",24,skateboard::core::watchAlert},   // alpr
     {{0x00,0x08,0xB8},"EF JOHNSON",24,skateboard::core::watchAlert},   // radio
     {{0x00,0x09,0xBC},"UTILITY INC",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x16,0xED},"UTILITY INC",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x1C,0x3C},"SEON DESIGN",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x1D,0x96},"WATCHGUARD VID",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x1F,0x4F},"THINKWARE",24,skateboard::core::watchAlert},   // dashcam
+    {{0x00,0x20,0x31},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x20,0xB3},"TATTILE",24,skateboard::core::watchAlert},   // alpr
     {{0x00,0x23,0xBD},"DIGITAL ALLY",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x24,0x39},"DIGITAL BARR",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x25,0x42},"BLACKVUE",24,skateboard::core::watchAlert},   // dashcam
     {{0x00,0x25,0xDF},"AXON",24,skateboard::core::watchAlert},   // bodycam
     {{0x00,0x30,0x7E},"REDFLEX",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x40,0x75},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x40,0x8E},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x0B,0xD0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x1F,0x20},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x26,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x28,0xE0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x36,0x40},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x46,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x52,0x80},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x61,0x30},"TATTILE",36,skateboard::core::watchAlert},   // alpr
     {{0x00,0x50,0xC2,0x6D,0xC0},"L3 MOBILEVIS",36,skateboard::core::watchAlert},   // bodycam
+    {{0x00,0x50,0xC2,0x73,0x90},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x7B,0x70},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x8C,0x70},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0x9C,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
     {{0x00,0x50,0xC2,0xA4,0xB0},"L3 MOBILEVIS",36,skateboard::core::watchAlert},   // bodycam
+    {{0x00,0x50,0xC2,0xBE,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0xD8,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0xE5,0x00},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x50,0xC2,0xF7,0x90},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x60,0x4F},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x80,0x46},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x90,0x43},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0x90,0x8B},"TATTILE",24,skateboard::core::watchAlert},   // alpr
+    {{0x00,0xA0,0x80},"TATTILE",24,skateboard::core::watchAlert},   // alpr
     {{0x04,0x41,0x69},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0x04,0x57,0x47},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0x08,0x3C,0x03,0x00},"FEDERAL SIGNAL",28,skateboard::core::watchAlert},   // lightbar
@@ -29,13 +55,34 @@ inline constexpr skateboard::core::WatchEntry entries[210]={
     {{0x24,0x74,0xF7},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0x28,0xEA,0x5B},"SAMSARA",24,skateboard::core::watchAlert},   // dashcam, alert by the owner's choice
     {{0x38,0x73,0xEA,0x00},"L3 MOBILEVIS",28,skateboard::core::watchAlert},   // bodycam
+    {{0x40,0xD8,0x55,0x07,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x40,0xD8,0x55,0x13,0x30},"TATTILE",36,skateboard::core::watchAlert},   // alpr
     {{0x44,0x27,0xF3},"70MAI",24,skateboard::core::watchAlert},   // dashcam
     {{0x48,0x46,0x8D},"ZEPCAM",24,skateboard::core::watchAlert},   // bodycam
     {{0x54,0x91,0xAF,0x40},"DDPAI",28,skateboard::core::watchAlert},   // dashcam
     {{0x58,0xE8,0x76,0xC0},"KUSTOM SIGNALS",28,skateboard::core::watchAlert},   // radar
     {{0x6C,0x18,0x11},"DECATUR ELEC",24,skateboard::core::watchAlert},   // radar
+    {{0x70,0xB3,0xD5,0x0D,0x60},"TATTILE",36,skateboard::core::watchAlert},   // alpr
     {{0x70,0xB3,0xD5,0x1C,0x50},"ELSAG",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x2C,0xA0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x2F,0x60},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x32,0x30},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x41,0x20},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x48,0xB0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x5C,0x40},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x82,0x50},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x88,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
     {{0x70,0xB3,0xD5,0x88,0xA0},"PERCEPTICS",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x8A,0xA0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x8F,0x30},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x93,0x70},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0x96,0x70},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0xAC,0xB0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0xAF,0x40},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0xB2,0x10},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0xC7,0xF0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0xEC,0x50},"TATTILE",36,skateboard::core::watchAlert},   // alpr
+    {{0x70,0xB3,0xD5,0xEE,0xF0},"TATTILE",36,skateboard::core::watchAlert},   // alpr
     {{0x9C,0x83,0xBF},"PRO-VISION",24,skateboard::core::watchAlert},   // bodycam
     {{0xAC,0x04,0xAA},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0xAC,0x61,0x1E},"DJI OSMO",24,skateboard::core::watchAlert},   // action-cam
@@ -49,6 +96,8 @@ inline constexpr skateboard::core::WatchEntry entries[210]={
     {{0xD4,0x32,0x60},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0xD4,0xD9,0x19},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0xD8,0x96,0x85},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
+    {{0xDC,0x4A,0x9E,0x60},"TATTILE",28,skateboard::core::watchAlert},   // alpr
+    {{0xE0,0xB6,0xF5,0x80},"YUNEEC",28,skateboard::core::watchAlert},   // drone
     {{0xF0,0x55,0x82},"INSTA360",24,skateboard::core::watchAlert},   // action-cam
     {{0xF4,0xDD,0x9E},"GOPRO",24,skateboard::core::watchAlert},   // action-cam
     {{0xFC,0x01,0x9E},"VIEVU",24,skateboard::core::watchAlert},   // bodycam
@@ -219,7 +268,7 @@ inline constexpr skateboard::core::WatchEntry entries[210]={
     {{0xFC,0x9C,0x98},"ARLO",24,skateboard::core::watchCorroborate},   // ip-camera
 };
 // The family each entry is in, in the same order (src/alert_family.h): 0 none, 1 cameras, 3 drones, 4 vehicles, 6 radios and tools.
-inline constexpr uint8_t families[210]={6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,6,6,1,1,1,1,1,1,1,6,6,1,1,1,1,1,1,1,1,1,1,1,6,1,1,1,1,1,1,1,6,1,1,1,1,6,6,1,6,1,6,6,6,1,1,1,4,3,1,6,1,4,6,4,6,1,6,6,1,6,4,6,1,6,4,1,6,4,3,6,4,1,1,1,1,6,4,1,1,4,1,1,3,1,1,3,1,4,6,1,1,4,1,4,4,1,1,1,1,3,3,3,1,1,1,3,1,1,1,3,6,4,1,1,1,6,1,3,1,1,3,1,6,1,4,4,1,4,1,1,1,1,1,1,1,1,4,1,1,4,1,3,3,3,3,1,1,6,1,3,1,6,1,3,1,1,1,1,4,1,1,1,3,1,6,1,1,4,1,1,1,3,1,1,4,1,1,4,1,4,1,6,1,1,3,1,1,3,1,3,1,1,1,1};
+inline constexpr uint8_t families[259]={1,6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,6,6,1,1,1,1,1,1,1,1,1,6,6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,1,1,1,1,3,1,1,1,1,6,1,1,1,1,6,6,1,6,1,6,6,6,1,1,1,4,3,1,6,1,4,6,4,6,1,6,6,1,6,4,6,1,6,4,1,6,4,3,6,4,1,1,1,1,6,4,1,1,4,1,1,3,1,1,3,1,4,6,1,1,4,1,4,4,1,1,1,1,3,3,3,1,1,1,3,1,1,1,3,6,4,1,1,1,6,1,3,1,1,3,1,6,1,4,4,1,4,1,1,1,1,1,1,1,1,4,1,1,4,1,3,3,3,3,1,1,6,1,3,1,6,1,3,1,1,1,1,4,1,1,1,3,1,6,1,1,4,1,1,1,3,1,1,4,1,1,4,1,4,1,6,1,1,3,1,1,3,1,3,1,1,1,1};
 // What each entry's maker makes, in the same order (kindWord in src/alert_family.h): 0 not said.
-inline constexpr uint8_t kinds[210]={8,2,2,2,2,4,2,2,4,2,1,2,2,5,5,10,8,9,5,5,4,2,4,2,4,9,9,1,1,2,5,5,1,4,4,4,4,4,11,5,5,5,5,5,2,4,8,3,3,3,1,8,8,3,8,1,8,8,8,3,3,3,7,6,3,8,3,7,8,7,8,1,8,8,3,8,7,8,3,8,7,2,8,7,6,8,7,3,1,1,3,8,7,3,1,7,1,3,6,1,3,6,1,7,8,3,3,7,3,7,7,4,3,3,3,6,6,6,3,3,3,6,3,1,3,6,8,7,4,3,3,8,4,6,3,3,6,3,8,3,7,7,3,7,3,1,3,1,1,4,3,3,7,3,3,7,3,6,6,6,6,3,1,8,3,6,3,8,3,6,3,3,3,3,7,3,3,3,6,3,8,3,3,7,3,3,3,6,3,3,7,3,3,7,3,7,3,8,2,3,6,3,3,6,3,6,3,3,2,3};
+inline constexpr uint8_t kinds[259]={1,8,2,2,2,2,4,1,1,2,2,4,2,1,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,2,1,1,1,1,1,1,1,1,1,5,5,10,8,9,5,5,4,2,1,1,4,2,4,9,9,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,5,5,1,4,4,4,4,4,11,5,5,5,1,6,5,5,2,4,8,3,3,3,1,8,8,3,8,1,8,8,8,3,3,3,7,6,3,8,3,7,8,7,8,1,8,8,3,8,7,8,3,8,7,2,8,7,6,8,7,3,1,1,3,8,7,3,1,7,1,3,6,1,3,6,1,7,8,3,3,7,3,7,7,4,3,3,3,6,6,6,3,3,3,6,3,1,3,6,8,7,4,3,3,8,4,6,3,3,6,3,8,3,7,7,3,7,3,1,3,1,1,4,3,3,7,3,3,7,3,6,6,6,6,3,1,8,3,6,3,8,3,6,3,3,3,3,7,3,3,3,6,3,8,3,3,7,3,3,3,6,3,3,7,3,3,7,3,7,3,8,2,3,6,3,3,6,3,6,3,3,2,3};
 }

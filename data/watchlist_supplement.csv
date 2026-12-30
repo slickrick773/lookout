@@ -149,3 +149,56 @@ C4:F1:22,Nexar,dashcam,high,IEEE MA-L C4F122 registered to Nexar
 0C:FA:22,Flipper,radio,high,IEEE MA-L 0CFA22 registered to Flipper Devices Inc
 B0:30:C8,Teal Drones,drone,medium,IEEE MA-L B030C8 registered to Teal Drones Inc
 00:18:C2,Firetide,ip-camera,medium,IEEE MA-L 0018C2 registered to Firetide Inc
+# Alert entries. Read in the manufacturer table of Wireshark 4.6.9,
+# which is made from the IEEE registry. Tattile makes plate readers for roads and patrol cars: a match says its
+# maker, not what the thing is. That its readers' radios use these blocks is not known. None has been met by Lookout.
+00:00:A5,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:20:31,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:20:B3,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:40:75,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:40:8E,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:50:C2:0B:D0/36,Tattile,alpr,high,IEEE block registered to Tattile
+00:50:C2:1F:20/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:26:10/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+00:50:C2:28:E0/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:36:40/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:46:10/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+00:50:C2:52:80/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:61:30/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+00:50:C2:73:90/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:7B:70/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:8C:70/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+00:50:C2:9C:10/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:BE:10/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:D8:10/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:E5:00/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:50:C2:F7:90/36,Tattile,alpr,high,IEEE block registered to Tattile srl
+00:60:4F,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:80:46,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:90:43,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:90:8B,Tattile,alpr,high,IEEE block registered to Tattile SRL
+00:A0:80,Tattile,alpr,high,IEEE block registered to Tattile SRL
+40:D8:55:07:10/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+40:D8:55:13:30/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:0D:60/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:2C:A0/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:2F:60/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:32:30/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:41:20/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:48:B0/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:5C:40/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:82:50/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:88:10/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:8A:A0/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:8F:30/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:93:70/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:96:70/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:AC:B0/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:AF:40/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:B2:10/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:C7:F0/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:EC:50/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+70:B3:D5:EE:F0/36,Tattile,alpr,high,IEEE block registered to Tattile Srl
+DC:4A:9E:60/28,Tattile,alpr,high,IEEE block registered to Tattile Srl
+# Yuneec's only block. Drones are otherwise marked only; this one alerts.
+E0:B6:F5:80/28,Yuneec,drone,high,IEEE MA-M E0B6F58 registered to Yuneec International (China) Co. Ltd

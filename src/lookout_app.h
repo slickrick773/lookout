@@ -150,6 +150,14 @@ public:
     void cardHolds(const cardholds::Holds& now) {settings_.cardHolds(now);nodeUpdate_.card(now);}
     // The way driven as the board draws it (drive_way.h), for DRIVE's live page. None: that page is as it was.
     void driveWay(DriveWay* way) {drive_.way(way);driveWay_=way;}
+    // The same on a handheld: a page beside the channels, one tap apart, while the board says there is a map to draw
+    // (DriveApp::choice). Said whenever it changes: a card put in or taken out.
+    void driveMap(DriveWay* way) {driveWay(way);drive_.choice(way!=nullptr);drive_.overText(theme().textScale);rebuild();}
+    void driveMapThere(bool there) {
+        if(!drive_.mapThere(there))return;
+        if(child_==Drive){input_.reset();drive_.refreshChannels(nowMs_);driveMoved_=true;}   // Another page is there: a touch begun on the last one is let go.
+        rebuild();
+    }
     int homeScale() const {return homeScale_;}       // The text scale Home is painted at: the theme's, or larger on a large screen.
     static constexpr uint32_t noNodesWarnMs=30000;   // Design policy, not measured: how long NODES may be on with none live before it is said.
     // Board observations use the board clock even when UI ticks wait for touch/redraw.
@@ -369,7 +377,7 @@ public:
         // the list at this board's next hearing, with the notice still up.
         const bool truck=watch && evidence>=2 && trucks::grouped(w.label(watch));
         using News=trucks::TruckGroup::News;auto& group=alerts_.trucks();
-        const News news=truck?group.relayed(in.address,toldMs):News::First;
+        const News news=truck?group.relayed(in.address,toldMs,trucks::maker(w.label(watch))):News::First;
         const uint8_t minimum=settings_.alertMinimum();const bool warn=evidence<2;
         if(news==News::Stay){if(minimum>=2)group.hush(in.address);group.say(in.address);}   // Said when the bar is free: tellStays().
         if(heardHere(in.address,evidence,word)) {
@@ -398,11 +406,11 @@ public:
         std::copy(in.address,in.address+6,kept.address);kept.evidence=evidence;kept.atMs=toldMs;kept.used=true;
         alertsListed_=false;                                          // The list is made again at the next pass.
         if(news!=News::First)return true;                             // One more of a group: counted on its line, and no notice. Or a stay, above.
-        if(truck)group.told();
+        if(truck)group.told(trucks::maker(w.label(watch)));
         if(minimum>=2 || (warn && minimum>=1))return true;            // TELL ME: listed, and not said aloud.
         truckGivesWay(warn,truck);
         if(warn){++warnsTold_;notices_.post(a.why,"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,a.key);}
-        else {++alertsTold_;notices_.post(a.why,a.persistence?"NEAR AGAIN":"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,a.key);if(truck){truckNotice_=a.key;truckPassed_=0;}}
+        else {++alertsTold_;notices_.post(a.why,a.persistence?"NEAR AGAIN":"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,a.key);if(truck)truckBar(a.key);}
         return true;
     }
     // SPECTRUM (spectrum_app.h): the firmware gives the page its room once the radio side is ready,
@@ -428,6 +436,7 @@ public:
     // Settings saved by the product go back in here, and what VERSION shows.
     void loadSettings(const SettingsApp::Values& saved) {settings_.load(saved);rebuild();}
     void version(const char* text) {settings_.version(text);}
+    void battery(const battery::Shown& now) {if(settings_.battery(now) && child_==Settings)headerRedraw_=true;}
     void mapCredit(const char* text) {settings_.mapCredit(text);}
     void aboutLines(const SettingsApp::AboutLine* lines,std::size_t count) {settings_.aboutLines(lines,count);}
     void deviceAddress(const uint8_t wifi[6],const uint8_t ble[6]) {settings_.deviceAddress(wifi,ble);}
@@ -476,7 +485,7 @@ public:
 
     // --- skateboard::Application
     void paint(skateboard::Painter& p,skateboard::Size s,const skateboard::Theme& t) const override {banner_.paint(p,s,t);}
-    void beginFrame() override {if(child_==Spectrum)open()->beginFrame();}
+    void beginFrame() override {if(child_==Spectrum)open()->beginFrame();touchableDrawn_=touchable();}
     skateboard::Repaint refreshed() override {
         if(radarOnly_ && child_==Alerts && alerts_.radarOpen()) {      // Only what the beam crossed.
             skateboard::Repaint r=alerts_.radarRepaint();r.thenHeader=radarHeader_;radarHeader_=false;
@@ -484,6 +493,8 @@ public:
         }
         radarHeader_=false;
         alerts_.radarWhole(true);
+        // DRIVE's map is drawn again as it goes by, with every button where it was: a tap is taken at once, not after the frame.
+        if(const uint32_t now=touchable();now && now==touchableDrawn_)return {{},true,false};
         return plotsOnly_ && child_==Spectrum?open()->refreshed():skateboard::Repaint{};
     }
     skateboard::HitList hits(skateboard::Size s) const override {return banner_.hits(s);}
@@ -712,6 +723,7 @@ public:
                 if(ackShown_!=alerts_.ackRevision())acknowledged();
                 if(child_==Drive) {
                     if(drive_.requested())autoStarted_=settings_.autoRec();
+                    if(action==DriveApp::ShowChannels)drive_.refreshChannels(nowMs_);
                     rebuild();
                 }
                 return result;
@@ -753,6 +765,7 @@ public:
         if(boardUpdate_)boardUpdate_->resized(skateboard::navBarContent(size));
         if(pairing_)pairing_->resized(skateboard::navBarContent(size));
         settings_.screen(size);files_.screen(size);glossary_.screen(size);
+        stepWay();                                               // The first frame of the other shape is drawn before the next tick.
         rebuild();input_.reset();
     }
     // Every pass: each section's own clock, a notice for each new match, the alerts list, the
@@ -761,7 +774,7 @@ public:
         nowMs_=nowMs;huntClock(nowMs);
         const bool beamOnly=child_==Alerts && alerts_.radarClockFrame();radarOnly_=false;   // RADAR's clock asked for a frame of the beam's.
         if(child_==Drive && drive_.refreshChannels(nowMs))driveMoved_=true;
-        if(driveWay_){driveWay_->room(drive_.wayRoom(),theme().textScale);if(driveWay_->moved(nowMs) && child_==Drive)driveMoved_=true;}
+        if(stepWay() && child_==Drive)driveMoved_=true;
         const uint32_t seenNotices=notices_.revision();
         alerts_.trucks().tick(nowMs);
         bool inner=vendorMoved_;vendorMoved_=false;
@@ -798,7 +811,8 @@ public:
             if(notices_.empty())barShowing_=false;
             else if(!barShowing_ || front!=barFront_){barShowing_=true;barFront_=front;barSince_=nowMs;}
             else if(nowMs-barSince_>=(notices_.front().role==skateboard::Role::Danger?alertBarMs:noteBarMs)){notices_.pop();barShowing_=false;}
-            if(truckPassed_ && !notices_.empty() && notices_.front().act==OpenNoticeMatch && notices_.front().tag==truckPassed_){notices_.pop();truckPassed_=0;}
+            while(TruckBar* bar=frontTruck()){if(!bar->passed)break;notices_.pop();*bar=TruckBar{};}
+            if(notices_.empty())truckBars_.fill(TruckBar{});
         }
         const uint32_t homeState=(nowMs/60000*256+scanHealth()+(starting()?16:0)+
             (power_.nodesOn?uint32_t(power_.nodeScan)*32+(power_.nodesMissing?128:0):0))^(wifiState()==ScanState::None?0x80000000u:0)^(power_.wifiOwn?0x40000000u:0)^(notPaired_?0x20000000u:0)^(nodesElsewhere()?0x10000000u:0);
@@ -862,6 +876,18 @@ private:
         return (wifi==ScanState::Starting || ble==ScanState::Starting || (power_.nodesOn && radioNodes() && power_.nodeScan==NodeScanState::Starting)) &&
             feeds_.watchlist && !(power_.nodesOn && !nodesElsewhere() && (power_.nodesMissing || power_.nodeScan==NodeScanState::Stalled)) &&
             wifi!=ScanState::Failed && ble!=ScanState::Failed && wifi!=ScanState::Stalled && ble!=ScanState::Stalled;
+    }
+    // The way's room and the text over it, and what has moved in it. True if the page that shows it has to be drawn again.
+    bool stepWay() {
+        if(!driveWay_)return false;
+        drive_.overText(theme().textScale);driveWay_->room(drive_.wayRoom(),theme().textScale);
+        const auto clear=drive_.wayClear();driveWay_->clear(clear.part.data(),clear.count);
+        return driveWay_->moved(nowMs_) && drive_.mapShown();
+    }
+    // What can be touched on DRIVE's map page (DriveApp::touchable), and whether a notice lies over it, and which.
+    uint32_t touchable() const {
+        const uint32_t page=child_==Drive?drive_.touchable():0;
+        return page?page^(bannerModel_.visible?(notices_.posted()-static_cast<uint32_t>(notices_.size())+1)<<20:0):0;
     }
     // The page inside this application's own frame.
     struct PageScreen final : skateboard::Screen {
@@ -1258,10 +1284,12 @@ private:
         const uint8_t minimum=settings_.alertMinimum();
         using Trucks=trucks::TruckGroup;auto& group=alerts_.trucks();
         bool chosenTruck=false;std::size_t stay=lease->count;
+        struct First {uint16_t hit=0,watch=0;uint32_t key=0;};std::array<First,trucks::makers> firsts{};     // Each maker's, said or not.
         for(std::size_t i=0;i<lease->count;++i) {
             const auto& r=lease->rows[i];
             if(r.hit>newest)newest=r.hit;
             const bool truck=r.hit && trucks::grouped(feeds_.watchlist->label(r.watch));
+            const uint8_t maker=truck?trucks::maker(feeds_.watchlist->label(r.watch)):0;
             // A row left from long ago. Its seconds stop at eighteen hours, and would then move on with the clock as if heard.
             if(truck && r.hit<=seen.hit && r.lastSeconds>=trucks::quietMs/1000)continue;
             if((truck || r.hit>seen.hit) && familyOn(r.watch) && !alerts_.mine().has(addressOf(r))) {
@@ -1271,7 +1299,7 @@ private:
                 if(truck) {
                     // Looked at in every table, new or not: its stay is read from its times, since the detector raises
                     // a row again only after two minutes away and never one heard all the while (truck_group.h).
-                    news=group.heard(addressOf(r),nowMs_-uint32_t(r.lastSeconds)*1000,fresh);
+                    news=group.heard(addressOf(r),nowMs_-uint32_t(r.lastSeconds)*1000,fresh,maker);
                     if(group.due(addressOf(r))) {
                         if(minimum>=2)group.hush(addressOf(r));               // TELL ME: listed as one that stayed, not said aloud, and not later.
                         if(stay==lease->count)stay=i;                         // Raised in this table too, it is still said on once, as a stay.
@@ -1281,7 +1309,8 @@ private:
                 if(toldOn_ && fresh)sayOn(r,keySpace,warn);                    // A board that manages says it on (told_alerts.h).
                 if(news!=Trucks::News::First)continue;                         // One more of the group: counted, and no notice.
                 if(managerToldLately(addressOf(r),warn?1:2,truck?trucks::awayMs-trucks::roundMs:AlertsApp::ackEndsMs))continue;          // A manager told of it already: once is enough.
-                if(minimum>=2 || (warn && minimum>=1)){if(truck)group.told();continue;}
+                if(minimum>=2 || (warn && minimum>=1)){if(truck)group.told(maker);continue;}
+                if(truck && r.hit>firsts[maker].hit)firsts[maker]={r.hit,r.watch,r.id | keySpace};
                 // The worst of the table, and of those alike the newest; but a truck never in place of anything else.
                 if(!which || (chosenWarn && !warn) || (chosenWarn==warn && (chosenTruck!=truck?chosenTruck:r.hit>told))) {
                     told=r.hit;which=r.watch;chosenWarn=warn;chosenTruck=truck;
@@ -1294,13 +1323,18 @@ private:
         if(stay<lease->count)truckStays(lease->rows[stay],keySpace);
         if(!which)return;
         truckGivesWay(chosenWarn,chosenTruck);
-        if(chosenTruck)group.told();                           // Only once it is the one said: a first beside another alert is left to the next truck.
+        if(chosenTruck)group.told(trucks::maker(feeds_.watchlist->label(which)));                           // Only once it is the one said: a first beside another alert is left to the next truck.
         // TELL ME decides what raises the bar and a sound: warns and alerts, alerts only, or nothing.
         const bool warn=feeds_.watchlist->tier(which)==recon::watchWarn;
         // Describe the detection event, not continued presence after its last observation.
         if(warn){++warnsTold_;notices_.post(feeds_.watchlist->label(which),"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,sourceKey);}
         else {++alertsTold_;notices_.post(feeds_.watchlist->label(which),feeds_.watchlist->alertAfterMinutes(which)?"NEAR AGAIN":"HIGH ALERT",
-                                          skateboard::Role::Danger,OpenNoticeMatch,sourceKey);if(chosenTruck){truckNotice_=sourceKey;truckPassed_=0;}}
+                                          skateboard::Role::Danger,OpenNoticeMatch,sourceKey);if(chosenTruck)truckBar(sourceKey);}
+        // A first of another maker's in the same table has a bar of its own behind it: left to that maker's next truck,
+        // one that kept beside this one was not told of until its ten minutes were up.
+        if(chosenTruck)for(uint8_t m=0;m<trucks::makers;++m)if(firsts[m].hit && m!=trucks::maker(feeds_.watchlist->label(which))) {
+            group.told(m);++alertsTold_;notices_.post(feeds_.watchlist->label(firsts[m].watch),"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,firsts[m].key);truckBar(firsts[m].key);
+        }
     }
     // A truck that has stayed: a line of its own from now on, and a board that manages says it on again.
     template<class Row> void truckStays(const Row& r,uint32_t keySpace) {
@@ -1327,7 +1361,7 @@ private:
             }
             group.said(address);
             if(!row || alerts_.stillSeen(*row))continue;                      // Switched off, or acknowledged while it waited.
-            ++alertsTold_;truckNotice_=row->key;truckPassed_=0;
+            ++alertsTold_;truckBar(row->key);
             notices_.post(row->why,"NEAR AGAIN",skateboard::Role::Danger,OpenNoticeMatch,row->key);
             return;
         }
@@ -1335,14 +1369,21 @@ private:
     // And a truck's bar makes way for the next alert: it has sounded and has its row, and police gear raised two
     // seconds after it waited eight more behind it. A pack's first gives way to a HIGH alone, a stay to any.
     void truckGivesWay(bool warn,bool truck) {
-        if(truckNotice_ && !notices_.empty() && notices_.front().act==OpenNoticeMatch && notices_.front().tag==truckNotice_) {
-            if(std::strcmp(notices_.front().message,"NEAR AGAIN") && (warn || truck))return;
-            notices_.pop();
-        } else if(truckNotice_ && !truck) {                        // Behind another bar: it is passed over when it comes to the front.
-            if(warn)return;                                    // Not for a MED: a HIGH may still come.
-            for(auto waiting=notices_;!waiting.empty();waiting.pop())if(waiting.front().act==OpenNoticeMatch && waiting.front().tag==truckNotice_)truckPassed_=truckNotice_;
-        }
-        truckNotice_=0;
+        if(TruckBar* bar=frontTruck())if(!std::strcmp(notices_.front().message,"NEAR AGAIN") || (!warn && !truck)){notices_.pop();*bar=TruckBar{};}
+        if(warn || truck)return;                               // Not for a MED: a HIGH may still come.
+        while(TruckBar* bar=frontTruck()){notices_.pop();*bar=TruckBar{};}
+        for(auto& bar:truckBars_)if(bar.key)bar.passed=true;   // Behind another bar: passed over when it comes to the front.
+    }
+    // The trucks' bars that are up or waiting, by their rows: two makers can each have one. No more than the queue holds.
+    struct TruckBar {uint32_t key=0;bool passed=false;};
+    TruckBar* frontTruck() {
+        if(!notices_.empty() && notices_.front().act==OpenNoticeMatch)for(auto& bar:truckBars_)if(bar.key && bar.key==notices_.front().tag)return &bar;
+        return nullptr;
+    }
+    void truckBar(uint32_t key) {
+        TruckBar* free=nullptr;
+        for(auto& bar:truckBars_){if(bar.key==key){bar.passed=false;return;}if(!free && !bar.key)free=&bar;}
+        if(free)*free={key,false};
     }
     // The row a notice is about. One a manager told is left out of the list once this board has heard the same thing
     // itself, which can be while its notice is up: it is this board's row then.
@@ -1628,7 +1669,7 @@ private:
             if(a.evidence<2 || !trucks::grouped(a.why)){add(a);return;}
             if(alerts_.mine().has(a.address)){alerts_.trucks().leave(a.address);add(a);return;}
             if(a.persistence){add(a);return;}
-            a.group=alerts_.trucks().line(a.address,a.heardAtMs);a.pack=alerts_.trucks().pack(a.group);a.seen=alerts_.stillSeen(a);
+            a.group=alerts_.trucks().line(a.address,a.heardAtMs,trucks::maker(a.why));a.pack=alerts_.trucks().pack(a.group);a.seen=alerts_.stillSeen(a);
             const std::size_t g=a.group;
             if(!lines[g]++)line[g]=a;
             else if(stands(a,line[g])){put(line[g]);line[g]=a;}
@@ -1748,7 +1789,7 @@ private:
         return true;
     }
 
-    skateboard::Size size_;skateboard::Input& input_;Feeds feeds_;DriveWay* driveWay_=nullptr;
+    skateboard::Size size_;skateboard::Input& input_;Feeds feeds_;DriveWay* driveWay_=nullptr;uint32_t touchableDrawn_=0;
     static constexpr int largeScreen=640,mostHomeScale=4;int homeScale_=1;
     // The recon pages still ask for a radio to tell and a recorder, from when they were a
     // demonstration; Lookout's scans run without being told, so these stand in and do nothing.
@@ -1783,7 +1824,7 @@ private:
     bool alertExpiryPending_=false;uint32_t alertExpiryAt_=0;
     uint32_t nowMs_=0,wifiAt_=0,bleAt_=0,wifiNoneAt_=0,homeShown_=0;
     std::array<char,10> nodeText_{};std::array<char,28> nowLine_{};char nowText_[7][6]{};
-    uint32_t settingsListed_=0,mineListed_=0,trucksListed_=0,truckNotice_=0,truckPassed_=0;bool vendorMoved_=false,autoStarted_=false,huntMoved_=false,filesMoved_=false,driveMoved_=false;
+    uint32_t settingsListed_=0,mineListed_=0,trucksListed_=0;std::array<TruckBar,8> truckBars_{};bool vendorMoved_=false,autoStarted_=false,huntMoved_=false,filesMoved_=false,driveMoved_=false;
     ReconApp::Page nearbyList_=ReconApp::Networks;
     // Origins are unique: one per non-Status Child (including None), plus
     // one per Status tab. No screen models are copied here.

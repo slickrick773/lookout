@@ -57,6 +57,15 @@ int main() {
             Labels l;app.paint(l,size,app.theme());
             assert(l.cut==0 && l.has(c.said) && l.has(figure) && l.has("LOOKOUT OFF, 125 MIN"));
         }
+        // The rate, on a board that sets its own: while it charges, and in place of the rest when the chip has not taken it.
+        {
+            const auto says=[&](const char* line) {Labels l;app.paint(l,size,app.theme());assert(l.cut==0);return l.has(line);};
+            assert(says("CHARGING"));                            // None told, as on the 4.3" board: nothing said of it.
+            app.rate({200,200});assert(says("CHARGING, 200 MA MAX"));app.rate({400,400});assert(says("CHARGING, 400 MA MAX"));
+            app.rate({200,400});assert(says("CHARGE RATE NOT SET"));app.rate({200,0});assert(says("CHARGE RATE NOT SET"));
+            app.status(40,false,false,125);assert(says("CHARGE RATE NOT SET"));
+            app.rate({200,200});assert(says("ON BATTERY: PLUG IN"));app.status(100,false,true,125);assert(says("FULL"));
+        }
         // A new reading is drawn on the next beat; the same one is not drawn again.
         app.tick(10000);app.status(55,true,true,126);assert(app.tick(12000));app.status(55,true,true,126);assert(!app.tick(14000));
         // BACK TO LOOKOUT: once for each tap.

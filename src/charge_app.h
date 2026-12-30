@@ -1,4 +1,5 @@
 #pragma once
+#include "battery_size.h"
 #include "lookout_themes.h"
 #include "section_app.h"
 #include <cstdio>
@@ -23,6 +24,8 @@ public:
         changed_|=percent!=percent_ || charging!=charging_ || external!=external_ || minutes!=minutes_;
         percent_=percent;charging_=charging;external_=external;minutes_=minutes;rebuild();
     }
+    // The rate the board set, for one that sets its own (battery_size.h). It is the most the battery is given: less near full.
+    void rate(const battery::Rate& now) {if(now==rate_)return;rate_=now;changed_=true;rebuild();}
     State state() const {
         if(percent_<0)return State::NoReading;
         if(!external_)return State::OnBattery;
@@ -49,7 +52,11 @@ protected:
         std::snprintf(reading_,sizeof reading_,percent_<0?"--":"%d %%",static_cast<int>(percent_));
         std::snprintf(note_,sizeof note_,"LOOKOUT OFF, %lu MIN",static_cast<unsigned long>(minutes_));
         const R role=s==State::Charging || s==State::Full?R::Success:s==State::NoReading?R::Muted:R::Warning;
-        meter(said[static_cast<int>(s)],percent_<0?0:percent_>100?100:percent_,reading_,note_,role,"BACK TO LOOKOUT");
+        // Not set, it is said in place of the rest: the battery may be charging faster than it should.
+        const bool wrong=rate_.told && !rate_.set();
+        std::snprintf(chargingAt_,sizeof chargingAt_,"CHARGING, %u MA MAX",unsigned(rate_.read));
+        const char* line=wrong?"CHARGE RATE NOT SET":s==State::Charging && rate_.set()?chargingAt_:said[static_cast<int>(s)];
+        meter(line,percent_<0?0:percent_>100?100:percent_,reading_,note_,wrong?R::Warning:role,"BACK TO LOOKOUT");
     }
     // The page is drawn again on the next beat after what it shows has changed.
     bool ticked(uint32_t) override {const bool was=changed_;changed_=false;return was;}
@@ -60,7 +67,8 @@ protected:
 
 private:
     int8_t percent_=-1;bool charging_=false,external_=false,changed_=false;uint32_t minutes_=0,lookoutAsked_=0;
-    char reading_[8]{},note_[28]{};
+    battery::Rate rate_{};
+    char reading_[8]{},note_[28]{},chargingAt_[28]{};
     const skateboard::Theme* palette_=nullptr;
     skateboard::Theme theme_=skateboard::sized(nightOwl,size());
 };

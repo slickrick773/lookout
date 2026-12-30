@@ -55,16 +55,18 @@ public:
                 if(files.track)r.track=files.number+folders::firstFolderId;
             }
             r.stage=r.csv<0 && r.track<0?Stage::Empty:r.csv<0 || r.track<0 || r.dropped || r.trackDropped?Stage::Partial:Stage::Saved;
-            savedRows_=r.csv>=0;savedCard_=files.card;started_=false;
+            savedRows_=r.csv>=0;savedClosed_=files.closed;savedCard_=files.card;started_=false;
         }
         else r.stage=in.hand?Stage::Ready:Stage::Unavailable;
-        // The saved drive's rows are on the card that is in now: the page says CHECK CARD of any other.
+        // The saved drive's rows are on the card that is in now: the page says CHECK CARD of any other. The same card put
+        // back counts as another until that drive was found on it.
+        if(files.closed==savedClosed_)savedCard_=files.card;
         r.uploadable=savedRows_ && in.card==1 && in.cardNow==savedCard_;
         return r;
     }
 private:
     bool started_=false,savedRows_=false;
-    uint32_t rowsBefore_=0,pointsBefore_=0,closedBefore_=0,savedCard_=0;
+    uint32_t rowsBefore_=0,pointsBefore_=0,closedBefore_=0,savedCard_=0,savedClosed_=0;
 };
 // What the page is told when the asking says to follow the handheld (manager_drive.h). As it was, but for a
 // recording that has ended with a drive of this board's own still to be told of: the page then waits for it.

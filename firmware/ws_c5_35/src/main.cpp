@@ -16,6 +16,8 @@
 #include <SD.h>
 #include <ff.h>
 #include <SPI.h>
+// Arduino.h makes a macro of this one, and a helper of the same name kept in a variable is then passed by unsaid.
+#undef word
 #include "skateboard/runtime.h"
 #include "skateboard/catalog.h"
 #include "skateboard/theme_registry.h"
@@ -224,6 +226,7 @@ static void printTiming(const char* name,const c5::CallbackTiming& t) {
 #include "phone_device_feed.h"
 #include "ride_capacity.h"
 #include "card_loss.h"
+#include "saved_card.h"
 #include "node_diagnostics.h"
 #include "node_record.h"
 #include "node_rotation.h"
@@ -477,6 +480,8 @@ namespace uploadkeys {static void cardService();}   // SETTINGS > UPLOADS: uploa
 namespace nodeupdate {static bool takeBootFlag();}   // SETTINGS > NODE UPDATE: node_update_run.h.
 namespace cardholds {static void cardService();}     // What the card holds, for ABOUT and NODE UPDATE: card_holds_run.h.
 namespace cardput {static void cardService();static void cardGone();}   // The card's small files through the cable: card_put_run.h.
+namespace maprun {static void cardService();static void letGo();static void step();static void recorded(bool on);static void tracked(double north,double east,double metres);   // The map under DRIVE: map_run.h.
+                  static void reported(bool recording,uint32_t elapsed);static void wrote(uint32_t us);}
 #include "esp32-c5/node_radio.h"
 #include "pairing_run.h"
 // The owner's key (src/pairing.h): with one, nothing on the node link is said or taken unlocked. The loop's alone, but for heard().
@@ -899,6 +904,11 @@ static bool startBleScan() {
 #include "skateboard/core/wigle.h"
 #include "skateboard/core/record_gate.h"
 #include <atomic>
+#include <Preferences.h>
+#include <Wire.h>
+#include <chip/esp32c5_i2c_bus.h>
+#include <nvs.h>
+#include "battery_charge_run.h"                             // The charging rate: told by the task that has the bus, below.
 namespace place {
 static skateboard::gps::PositionTracker tracker;
 static portMUX_TYPE guard=portMUX_INITIALIZER_UNLOCKED;
@@ -919,10 +929,9 @@ static TaskHandle_t taskHandle=nullptr;
 // is on the bus) and the GPS all wait their turn for it, up to a tenth of a second each time
 // behind a GPS read, and the backlight and the gauge give up if they do not get it: done from
 // the UI loop, that was the loop waiting, and a backlight change lost. So the UI loop only
-// says what it wants (`backlightWanted`, `batteryOn`) and reads what was last read; this task
+// says what it wants (`backlightWanted`) and reads what was last read; this task
 // does the bus work between GPS reads. The touch panel stays with the UI loop: it never waits.
 static std::atomic<int> backlightWanted{-1};
-static std::atomic<bool> batteryOn{false};
 static std::atomic<uint32_t> batteryReads{0},backlightSets{0},longestReadMs{0},clockSets{0};
 static void backlight(uint8_t level) {
     if(taskHandle)backlightWanted.store(level,std::memory_order_relaxed);
@@ -949,9 +958,10 @@ static void step() {
         static int backlightSet=-1;static uint32_t batteryAt=0;
         const int wanted=backlightWanted.load(std::memory_order_relaxed);
         if(wanted>=0 && wanted!=backlightSet){board.brightness(static_cast<uint8_t>(wanted));backlightSet=wanted;backlightSets.fetch_add(1,std::memory_order_relaxed);}
-        if(batteryOn.load(std::memory_order_relaxed) && (!batteryAt || now-batteryAt>=5000)) {
+        if(WsC5_35::Battery::present() && (!batteryAt || now-batteryAt>=5000)) {
             batteryAt=now?now:1;WsC5_35::Battery::refresh();batteryReads.fetch_add(1,std::memory_order_relaxed);
         }
+        cellcharge::onBus(now);
     }
     const uint32_t cyclesBefore=WsC5_35::Gps::cycles();
     WsC5_35::Gps::tick(sink,now,quietUntil.load(std::memory_order_relaxed));
@@ -1498,7 +1508,8 @@ static void trackStep(const skateboard::gps::Position& p) {
     char text[176];
     const auto length=lookout::gpx::format(text,sizeof text,point);
     if(length && trackOwner->append(text,length)) {
-        if(trackPoints)trackMetres+=lookout::gpx::Gate::metresApart(trackLat,trackLon,p.latitude,p.longitude);
+        const double step=trackPoints?lookout::gpx::Gate::metresApart(trackLat,trackLon,p.latitude,p.longitude):0;
+        trackMetres+=step;::maprun::tracked(p.latitude,p.longitude,step);
         trackLat=p.latitude;trackLon=p.longitude;++trackPoints;
     }
 }
@@ -1592,11 +1603,13 @@ static void setRecording(bool on) {
         trackDroppedBefore=trackOwner?trackOwner->droppedRecords():0;
         recBegan=millis();recording=true;
         xSemaphoreGive(recLock);
+        ::maprun::recorded(true);
     }
     else {
         xSemaphoreTake(recLock,portMAX_DELAY);
         recording=false;recEnded=millis();recClosing=true;
         xSemaphoreGive(recLock);
+        ::maprun::recorded(false);
         // A track with no point never made a file, so it gets no closing line either.
         if(trackOwner) {
             trackFooterPending=trackPoints!=0;
@@ -1614,11 +1627,23 @@ static void setRecording(bool on) {
                   static_cast<unsigned long>(recOwner->droppedRecords()),static_cast<unsigned long>(recOwner->errors()),static_cast<unsigned long>(place::stamped.load()));
 }
 namespace drivefacts {static void leave(int number,uint32_t card,const lookout::drives::Summary& summary);}
-static uint32_t savedDriveCard=0,savedDriveBytes=0;
+static uint32_t savedDriveBytes=0;
+static lookout::SavedCard savedDrive;                      // Which card it is on, and whether that one is back.
 static int savedDriveCsv=-1;
 static bool poi(unsigned long number,unsigned networks,unsigned devices,uint32_t& through);
 static bool driveUploadAvailable() {
-    return savedDriveCsv>=0 && savedDriveBytes && cardMounted && savedDriveCard==cardGeneration.load();
+    return savedDriveCsv>=0 && savedDriveBytes && cardMounted && savedDrive.on(cardGeneration.load());
+}
+// From the card's task: once for a card put in, whether it holds the finished drive. Not while one is recorded.
+static void savedDriveLook() {
+    if(!cardMounted || recording.load() || recClosing.load())return;
+    int64_t length=lookout::SavedCard::notThere;
+    if(savedDrive.look(cardGeneration.load(),millis(),[&](int id) {
+        char path[64];FILINFO info{};
+        folders::recordingPath(path,sizeof path,id,false);
+        const auto result=f_stat(path,&info);
+        return length=result==FR_OK?static_cast<int64_t>(info.fsize):result==FR_NO_FILE || result==FR_NO_PATH?lookout::SavedCard::notThere:lookout::SavedCard::notKnown;
+    }))Serial.printf("DRIVE,saved_looked_for=1,length=%lld,there=%d\n",static_cast<long long>(length),savedDrive.on(cardGeneration.load()));
 }
 static void driveStep(lookout::LookoutApp& screen,bool canPaint) {
     using Report=lookout::DriveReport;
@@ -1673,7 +1698,7 @@ static void driveStep(lookout::LookoutApp& screen,bool canPaint) {
         report.stage=report.csv<0 && report.track<0?Report::Empty:
                      report.csv<0 || report.track<0 || report.dropped || report.trackDropped?Report::Partial:Report::Saved;
         savedDriveCsv=report.csv;savedDriveBytes=report.csv>=0?recSink.closedBytes.load():0;
-        savedDriveCard=recSink.closedCard.load();
+        savedDrive.closed(savedDriveCsv,savedDriveBytes,recSink.closedCard.load());
         if(const int id=std::max(report.csv,report.track);started && id>=folders::firstFolderId && recThings && recTold) {
             lookout::drives::Summary sum;
             std::memcpy(sum.started,recStarted,sizeof sum.started);
@@ -1696,6 +1721,7 @@ static void driveStep(lookout::LookoutApp& screen,bool canPaint) {
     else if(report.card==0)report.stage=Report::WaitCard;
     else report.stage=recSink.synced?Report::Writing:Report::Collecting;
     report.uploadable=driveUploadAvailable();
+    ::maprun::reported(active,report.elapsed);               // First, so that one drawing has both.
     screen.driveReport(report);
 }
 // Bench only: every ten seconds, how the recording's writer is keeping up. Counts only.
@@ -2210,6 +2236,8 @@ static void task(void*) {
     for(;;) {
         Sink::settleLoss();
         cardlist::service();
+        ::maprun::letGo();
+        savedDriveLook();
         drivefacts::service();
         ::uploads::cardService();
         ::uploadkeys::cardService();
@@ -2334,6 +2362,7 @@ static void task(void*) {
                 Serial.printf("CARD,short_asked=%lu,short_silent=%lu,short_half=%lu,mounted=%d\n",static_cast<unsigned long>(shortAsked),static_cast<unsigned long>(shortSilent),static_cast<unsigned long>(shortHalf),mountedNow);
             }
         }
+        ::maprun::cardService();                             // Last: the writers have had their turn.
         ::uploads::cardWait();                               // 50 ms, or sooner when an upload run asks for the card.
     }
 }
@@ -2505,7 +2534,6 @@ static skateboard::ThemeRegistry<> themes;
 // The battery, from the board's power chip, every ten seconds: for the header's symbol and
 // the low-battery notice, and one PWR line a minute on the serial port.
 #include <board/ws_c5_35/ws_c5_35_battery.h>
-static bool batteryThere=false;
 static void reportPower() {
     static uint32_t last=0,lines=0;
     const uint32_t now=millis();
@@ -2515,7 +2543,7 @@ static void reportPower() {
     if(requested!=accepted){nodes::acceptCurrent();accepted=requested;}
     last=now;
     lookout::LookoutApp::Power power{};
-    if(batteryThere) {
+    if(WsC5_35::Battery::present()) {                         // Also one that first answered some time after the start.
         if(!place::taskHandle)WsC5_35::Battery::refresh();    // Otherwise the bus task reads the gauge; these are its last readings.
         const bool cell=WsC5_35::Battery::batteryConnected();
         const int percent=WsC5_35::Battery::percent();
@@ -2684,22 +2712,14 @@ void setup() {
         if (!board.begin()) {
             Serial.printf("board init failed,try=%lu\n",static_cast<unsigned long>(failedStarts+1));
             if(failedStarts<5){++failedStarts;failedStartsCheck=~failedStarts;delay(500);ESP.restart();}
+            cellcharge::begin();                               // It charges all the same: not at what an older version left in the chip. loop() tries again.
             Serial.println("board init failed five times: staying here");
             return;
         }
         if(failedStarts)Serial.printf("board init passed after %lu failed starts\n",static_cast<unsigned long>(failedStarts));
         failedStarts=0;failedStartsCheck=~failedStarts;
     }
-    batteryThere=WsC5_35::Battery::begin();
-    place::batteryOn.store(batteryThere);
-    // Charge current. Both Lookout handhelds carry a MakerNova 3000 mAh cell, whose maker
-    // recommends 0.4 A to charge it (2 A at most). The power chip starts at 200 mA and forgets
-    // the setting when fully unpowered, so it is set on every start, CHARGE MODE's included.
-    // A board with the 500 mAh stock cell must not run this.
-    if(batteryThere) {
-        uint16_t ma=0;const bool set=WsC5_35::Battery::setChargeCurrentMa(400);WsC5_35::Battery::chargeCurrentMa(ma);
-        Serial.printf("CHARGE_CURRENT,set=%d,ma=%u\n",set,static_cast<unsigned>(ma));
-    }
+    cellcharge::begin();                                       // The power chip, and the rate it charges at, before anything else is started.
     // CHARGE MODE: the charge page alone, and none of what follows.
     if(chargeOnly){if(!charge::begin()){delay(300);ESP.restart();}return;}
     // The codec is set up over the bus the GPS shares, so before the GPS task starts reading it:
@@ -3839,6 +3859,7 @@ static void step() {
 #include "card_holds_run.h"
 #include "self_update_run.h"
 #include "card_put_run.h"
+#include "map_run.h"
 #include "paired_page_run.h"
 static void matchlog::coveragePass(const c5::WifiPassReport& r) {
     if(!coverageOwner)return;
@@ -4043,7 +4064,7 @@ static inline void done(uint8_t part){const uint32_t now=micros();took(part,now-
 struct Timed final : skateboard::Display {
     skateboard::Display& to;
     explicit Timed(skateboard::Display& d):to(d){}
-    bool write(skateboard::Rect where,const uint16_t* pixels) override {const uint32_t began=micros();const bool ok=to.write(where,pixels);writing+=micros()-began;return ok;}
+    bool write(skateboard::Rect where,const uint16_t* pixels) override {const uint32_t began=micros();const bool ok=to.write(where,pixels);const uint32_t us=micros()-began;writing+=us;maprun::wrote(us);return ok;}
 };
 static void report() {
     char line[320];int at=std::snprintf(line,sizeof line,"LOOP");
@@ -4073,8 +4094,10 @@ void loop() {
 #ifdef LOOKOUT_DELIVERY_BENCH
     nodes::pollDelivery();
 #endif
-    if(!runtimeAt){delay(10);return;}
-    if(!theRuntime().running()){delay(10);return;}
+    if(!runtimeAt || !theRuntime().running()) {
+        if(!place::taskHandle)cellcharge::onBus(millis());     // A board that stays dark charges all the same, with no GPS task to tell the chip again.
+        delay(10);return;
+    }
     const uint32_t loopBegan=micros();
     reportPower();
     looptime::last=micros();
@@ -4171,7 +4194,7 @@ void loop() {
     if(!place::taskHandle)place::step();                   // Only if the GPS task could not start.
     looptime::last=micros();
     matchlog::trackStep(place::now());looptime::done(looptime::Track);
-    keep::step();looptime::done(looptime::Keep);
+    keep::step();cellcharge::step();looptime::done(looptime::Keep);
     if(!uploadOnly){paired::step();keep::radio();keep::dwell();looptime::done(looptime::Radio);nodes::step();charge::watchBoot();spectrumlive::step();lentrun::step();looptime::done(looptime::Nodes);}
     // BRIDGE: advertise to a phone or not, as the settings page says, and keep the link served.
     if(!uploadOnly) {
@@ -4249,6 +4272,7 @@ void loop() {
             xSemaphoreGive(c::guard);
         }
     }
+    maprun::step();
     matchlog::drivefacts::poll(theScreen(),theRuntime().busy());
     looptime::done(looptime::Files);
     // HUNT on a Bluetooth device: the scan follows it, and the meter and the beep get its signal

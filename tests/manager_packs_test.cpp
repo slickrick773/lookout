@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 using namespace lookout::manager;
 namespace {
 const char* town="lookout-map-pack=1\nname=MADE-UP TOWN\nsouth=0.4900000\nwest=0.4900000\nnorth=0.5100000\neast=0.5100000\n"
@@ -152,6 +154,16 @@ int main() {
         Way waiting(false);waiting.from(&nothing,&kept);waiting.room(room,2);waiting.moved(0);
         Words yet;waiting.paint(yet,theme);
         assert(yet.has("NO PLACE HEARD YET"));
+        // A room too narrow for a line at the smallest size gets it in two, whole; one that has the room, in one.
+        struct Lines final : skateboard::Painter {
+            std::vector<std::pair<std::string,skateboard::Rect>> all;
+            void fill(skateboard::Rect,uint16_t) override {}
+            void text(skateboard::Rect r,const char* label,uint16_t,int scale=1) override {all.push_back({label,r});assert(static_cast<int>(std::strlen(label))*6*scale<=r.w || scale>1);}
+        } narrow;
+        route=at(0.9,0.9);
+        Way tall(false);tall.from(&route,&kept);tall.holding(held.holding());tall.room({0,40,320,300},1);tall.moved(0);tall.paint(narrow,theme);
+        assert(narrow.all.size()==3 && narrow.all[0].first=="NO MAP PACK COVERS THIS PLACE" && narrow.all[1].first+" "+narrow.all[2].first==held.holding());
+        for(std::size_t i=1;i<narrow.all.size();++i)assert(narrow.all[i].second.y>=narrow.all[i-1].second.y+narrow.all[i-1].second.h);
     }
     // Whose map it is is said again when the way comes onto another's.
     {

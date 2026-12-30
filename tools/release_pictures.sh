@@ -10,14 +10,20 @@ for n in home alerts; do png -i build/release-landscape-$n.ppm "$out/$n-landscap
 png -i "$out/home.png" -i "$out/alert.png" -i "$out/find.png" -filter_complex hstack=inputs=3 "$out/sheet-1.png"
 png -i "$out/radar.png" -i "$out/spectrum.png" -i "$out/drive-live.png" -filter_complex hstack=inputs=3 "$out/sheet-2.png"
 png -i "$out/alerts.png" -i "$out/air-alert.png" -i "$out/air-alert-2.png" -filter_complex hstack=inputs=3 "$out/sheet-3.png"
+# Over a real map: squares of downtown Chicago drawn by tools/render_squares.py, kept out of the tree.
+maps=${LOOKOUT_PICTURE_MAP:-$PWD/build/map-card/maps}
+# The handheld's DRIVE, where its preview is (it is not in the public copy).
+if [ -f previews/handheld_map_preview.cpp ]; then
+  make handheld-map-preview
+  (cd build/handheld-map && ../handheld-map-preview "$maps")
+  png -i build/handheld-map/release-portrait-map-chicago.ppm "$out/drive-map.png"
+fi
 # The 4.3" board's pages, where its preview is (it is not in the public copy): HOME, DRIVE, NODES and RADAR.
 if [ -f previews/manager_preview.cpp ]; then
   make manager-card-test; mkdir -p build/manager-renders
   kit=$(for n in core presentation views catalog_views canvas font5x7 skateboard; do echo kit/src/$n.cpp; done)
   c++ -std=c++17 -O2 -DLOOKOUT_SPECTRUM_WIDE=800 -Ikit/include -Isrc -Ipreviews $kit previews/manager_preview.cpp -o build/manager-pictures
   (cd build/manager-renders && ../manager-pictures)
-  # DRIVE over a real map: squares of downtown Chicago drawn by tools/render_squares.py, kept out of the tree.
-  maps=${LOOKOUT_PICTURE_MAP:-$PWD/build/map-card/maps}
   (cd build/manager-renders && ../manager-pictures "$maps")
   for n in home drive-chicago nodes radar; do png -i build/manager-renders/release-landscape-$n.ppm "$out/board-$n.png"; done
   mv "$out/board-drive-chicago.png" "$out/board-drive.png"

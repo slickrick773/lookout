@@ -315,7 +315,7 @@ int main() {
                 assert(entry.alertAfterMinutes==LOOKOUT_TRACKER_MINUTES);
             else assert(!entry.alertAfterMinutes);
         }
-        assert(alerts==36); // Remote ID, Flock name, Flock's battery pack by its own name, camera glasses, five of Axon's, six Flipper, eight action-camera and thirteen adult-toy signatures.
+        assert(alerts==39); // Motive's three, Remote ID, Flock name, Flock's battery pack by its own name, camera glasses, five of Axon's, six Flipper, eight action-camera and thirteen adult-toy signatures.
         {   // Adult toys: by name as the toy gives it, by a registered maker, or by both at once; what sits next to each is nothing.
             auto toy=[&](uint16_t company,const char* name,uint16_t data=0xFFFF){const auto w=list.matchBle(company,name,0,data);return w && !std::strcmp(list.label(w),"ADULT TOY") && list.tier(w)==recon::watchAlert;};
             for(const char* name:{"LVS-Test01","LOVE-Test","OhMiBod Test","The Handy","OHD_hw1_test","HISMITH"})assert(toy(recon::noCompany,name));
@@ -368,7 +368,7 @@ int main() {
             }
             assert(tags==2);
         }
-        assert(bleWatchShipped==84); // 84 until Launch came off, 2026-12-18; 84 again with the second SmartTag service, 2026-12-21. Flock's battery pack, three lines, is in tests/watchlist_test.py.
+        assert(bleWatchShipped==87); // Motive's three among them. Flock's battery pack, three lines, is in tests/watchlist_test.py.
     }
     std::printf("tracker: %u passes published, %u lost, %u reads, 0 torn, %u replaced\n",tracker.published(),tracker.dropped(),reads.load(),tracker.replaced());
     }

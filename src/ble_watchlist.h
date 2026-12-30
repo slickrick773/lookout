@@ -197,6 +197,12 @@ inline constexpr recon::BleWatchEntry bleWatchShippedEntries[]={
     {recon::noCompany,"","CAMERA",recon::watchCorroborate,0xFC2C},
     {0x0D5B,"","CAMERA",recon::watchCorroborate},
     {0x0FB2,"","RECORDER",recon::watchWarn},
+    // Motive's truck cameras and gateways, HIGH as its address block is, and
+    // told a pack at a time (truck_group.h). Its maker number and its two services, all registered to Motive
+    // Technologies. Which of its products send them is not known, and none has been met by Lookout.
+    {0x036E,"","MOTIVE",recon::watchAlert},
+    {recon::noCompany,"","MOTIVE",recon::watchAlert,0xFC70},
+    {recon::noCompany,"","MOTIVE",recon::watchAlert,0xFC6D},
     // Gunshot sensors: five services from field reports. Not registered numbers, so something
     // else may use them.
     // Marked only again since 2026-12-18, after one day as medium alerts.

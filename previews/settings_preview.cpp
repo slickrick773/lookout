@@ -1,9 +1,10 @@
-// Writes the settings example: each tab, in both orientations.
+// Writes the settings example: each tab, in both orientations. And CHARGE MODE's page, which says the rate BATTERY set.
+#include "charge_app.h"
 #include "settings_app.h"
 #include "ppm_display.h"
 #include <cstdio>
 #include <vector>
-static bool save(lookout::SettingsApp& app,skateboard::Size size,const char* orientation,const char* name) {
+template <class App> static bool save(App& app,skateboard::Size size,const char* orientation,const char* name) {
     char path[64];std::snprintf(path,sizeof path,"settings-%s-%s.ppm",orientation,name);
     PpmDisplay display(size);std::vector<uint16_t> strip(size.width*8);
     skateboard::Renderer renderer(strip.data(),strip.size());
@@ -17,11 +18,25 @@ int main() {
         const char* o=size.width>size.height?"landscape":"portrait";
         skateboard::Input input;A app(input,size);if(!app.valid())return 1;
         if(!save(app,size,o,"list"))return 1;
-        static constexpr const char* names[]={"","screen","sound","alerts","scanning","recording","nodes","about"};
+        static constexpr const char* names[]={"","screen","sound","alerts","scanning","recording","nodes","about","battery"};
         for(uint32_t page=A::Display;page<A::pages;++page){app.open(static_cast<A::Page>(page));if(!save(app,size,o,names[page]))return 1;}
         app.perform(A::actionFor(1));if(!save(app,size,o,"restore"))return 1;
-        app.perform(A::Cancel);app.open(A::Display);app.perform(A::actionFor(0));app.perform(A::actionFor(0));app.perform(A::actionFor(0));
+        app.perform(A::Cancel);
+        // BATTERY, on a board that sets its own charging rate: small, the question, large, a chip that did not take it, and a flash that did not.
+        namespace b=lookout::battery;
+        app.battery({b::Size::Small,{200,200}});app.open(A::Top);if(!save(app,size,o,"battery-list"))return 1;
+        app.open(A::Battery);if(!save(app,size,o,"battery-small"))return 1;
+        app.perform(A::actionFor(0));if(!save(app,size,o,"battery-ask"))return 1;
+        app.perform(A::Accept);app.battery({b::Size::Large,{400,400}});if(!save(app,size,o,"battery-large"))return 1;
+        app.battery({b::Size::Large,{400,200}});if(!save(app,size,o,"battery-slower"))return 1;
+        app.battery({b::Size::Small,{200,200},true,true});if(!save(app,size,o,"battery-not-saved"))return 1;
+        app.battery({b::Size::Small,{200,400}});if(!save(app,size,o,"battery-not-set"))return 1;
+        app.open(A::Top);if(!save(app,size,o,"battery-list-not-set"))return 1;
+        app.open(A::Display);app.perform(A::actionFor(0));app.perform(A::actionFor(0));app.perform(A::actionFor(0));
         if(!save(app,size,o,"themed"))return 1;
+        lookout::ChargeApp charge(input,size);charge.status(64,true,true,125);
+        charge.rate({200,200});if(!save(charge,size,o,"charge-mode"))return 1;
+        charge.rate({200,400});if(!save(charge,size,o,"charge-mode-not-set"))return 1;
     }
     std::puts("Wrote settings-*.ppm");
 }

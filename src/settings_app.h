@@ -1,4 +1,5 @@
 #pragma once
+#include "battery_size.h"
 #include "card_holds.h"
 #include "handheld_sections.h"
 #include "time_zone.h"
@@ -20,7 +21,7 @@ namespace lookout {
 // stored values the product acts on. Nothing here is saved: storage belongs to the product.
 class SettingsApp final : public skateboard::Application {
 public:
-    enum Page : uint32_t {Top=0,Display,Sound,Alerts,Scanning,Recording,Nodes,About,pages,Zones=pages};   // Zones: the list behind SCREEN's TIME ZONE.
+    enum Page : uint32_t {Top=0,Display,Sound,Alerts,Scanning,Recording,Nodes,About,Battery,pages,Zones=pages};   // Zones: the list behind SCREEN's TIME ZONE.
     enum : skateboard::Action {Navigate=1,PageBase=10,DragTo=20,DragEnd=21,Accept=22,Cancel=23,ItemBase=100,ZoneBase=200,
                                // Navigate intents for pages a host owns. Only offered when hosted.
                                OpenUpdate=skateboard::navigateTo(handheld::Settings,handheld::target::settingsUpdate),
@@ -152,12 +153,20 @@ public:
     void boardUpdate(bool there) {if(there==boardUpdate_)return;boardUpdate_=there;rebuild();}
     // PAIRING (pairing_app.h), under that: `word` beside it, or null for a board without the page. `locked`: what SHARE POSITION sends is locked.
     void pairing(const char* word,bool locked) {if(word==pairing_ && locked==linkLocked_)return;pairing_=word;linkLocked_=locked;rebuild();}
+    // BATTERY, for a board that sets its own charging rate (battery_size.h); one that never says has no such row. The size
+    // is not one of the Values: the board keeps it by itself, as it must be known before anything else is. True when the row changed.
+    bool battery(const battery::Shown& now) {
+        if(batteryThere_ && now==battery_)return false;
+        batteryThere_=true;battery_=now;rebuild();return true;
+    }
+    battery::Size batterySize() const {return battery_.size;}
+    uint32_t batteryPicks() const {return batteryPicks_;}  // Moves with each choice made, and with RESTORE DEFAULTS.
     // Whose map a board with one draws, for ABOUT to say with where its licence is read.
     void mapCredit(const char* text) {std::snprintf(mapCredit_,sizeof mapCredit_,"%s",text?text:"");rebuild();}
     // More for ABOUT, from a board that has it to say (the manager's map packs): a caption, a value and a word
     // under it for each, shown after MAP as they are given. Kept by whoever gives them.
     struct AboutLine {const char* label,*value,*hint;};
-    void aboutLines(const AboutLine* lines,std::size_t count) {aboutLines_=lines;aboutCount_=lines?static_cast<uint8_t>(std::min<std::size_t>(count,8)):0;rebuild();}
+    void aboutLines(const AboutLine* lines,std::size_t count) {aboutLines_=lines;aboutCount_=lines?static_cast<uint8_t>(std::min<std::size_t>(count,9)):0;rebuild();}
     // This board's own addresses, for ABOUT. Shown there and nowhere else: not logged, not recorded.
     // A board that sends nothing on Bluetooth gives no address for it, and ABOUT then says nothing of one.
     void deviceAddress(const uint8_t wifi[6],const uint8_t ble[6]) {
@@ -235,10 +244,12 @@ public:
             return {{0,top,size_.width,l.content.y+l.content.h-top},false,false};
         }
         if(asking_) {
-            if(action==Accept) {
+            if(action==Accept && page_==Battery)pickBattery(battery::Size::Large);
+            else if(action==Accept) {
                 // Defaults, but leave the screen the way up it is, the crew's themes open and the clock where the holder lives.
                 const bool wasPortrait=values_.portrait;const uint8_t crew=values_.crew,more=values_.crewMore,zone=values_.zone;
                 values_=Values{};values_.portrait=wasPortrait;values_.crew=crew;values_.crewMore=more;values_.zone=zone;values_.nodes=manages_;++revision_;++restores_;
+                pickBattery(battery::Size::Small);          // The slower rate: safe whatever the battery.
             }
             if(action==Accept || action==Cancel || action==Navigate)asking_=false;
         } else if(action==Navigate) {
@@ -345,9 +356,14 @@ private:
         case About:
             if(index==restoreRow_)asking_=true;                 // RESTORE asks first.
             break;
+        case Battery:
+            // The larger one asks first, each time. Back to the smaller one needs no question.
+            if(index==0){if(battery_.size==battery::Size::Large)pickBattery(battery::Size::Small);else asking_=true;}
+            break;
         default: break;
         }
     }
+    void pickBattery(battery::Size size) {battery_.size=size;++batteryPicks_;}
     void rebuild() {
         using K=skateboard::SettingKind;
         const Values& v=values_;
@@ -372,7 +388,7 @@ private:
             r.subtitle=hint;r.smallerSecondary=true;r.valueRole=role;++rows;
         };
         using R=skateboard::Role;
-        static const char* titles[]={"SETTINGS","SCREEN","SOUND","ALERTS","SCANNING","RECORDING","NODES","ABOUT","TIME ZONE"};
+        static const char* titles[]={"SETTINGS","SCREEN","SOUND","ALERTS","SCANNING","RECORDING","NODES","ABOUT","BATTERY","TIME ZONE"};
         row("SCREEN","THEME, BRIGHTNESS, TEXT, TIME ZONE",text_[0].data(),PageBase+Display);
         row("SOUND","VOLUME, KEY CLICK, ALERT BEEP",text_[3].data(),PageBase+Sound,v.volume?R::Text:R::Warning);
         row("ALERTS","WHICH LEVELS, WHICH KINDS",v.alertMinimum%3==0?"MED + HIGH":v.alertMinimum%3==1?"HIGH ONLY":"NOTHING",PageBase+Alerts,v.alertMinimum%3==2?R::Warning:R::Text);
@@ -380,6 +396,9 @@ private:
         row("RECORDING","AUTO REC, REC CAPTURE",v.autoRec?"AUTO":"BY HAND",PageBase+Recording);
         row("UPLOAD","SEND DRIVES, WI-FI, KEYS",upload_.data(),OpenUploads,uploadRole_);
         row("NODES + PHONE","NODES, PHONE BRIDGE, NODE UPDATE",v.nodes && v.bridge?"BOTH":v.nodes?"NODES":v.bridge?"PHONE":"OFF",PageBase+Nodes,v.nodes || v.bridge?R::Text:R::Muted);
+        const bool largeCell=battery_.size==battery::Size::Large;
+        std::snprintf(chargeRate_,sizeof chargeRate_,battery_.failed()?"NOT SET":battery_.set()?"%u MA":"...",unsigned(battery_.rate.read));
+        if(batteryThere_)row("BATTERY","ITS SIZE, HOW FAST IT CHARGES",chargeRate_,PageBase+Battery,battery_.tooFast() || battery_.notSaved?R::Warning:R::Text);
         row("ABOUT","VERSION, THIS DEVICE, RESTORE","",PageBase+About);
         const skateboard::ControlModel hidden{"",0,skateboard::Availability::Hidden};
         topModel_={"",rows_.data(),rows,0,0,{{hidden,hidden}},offsets_[Top]};
@@ -470,11 +489,20 @@ private:
             restoreRow_=static_cast<uint8_t>(n);
             add("DEFAULTS",K::Command,"RESTORE","WI-FI AND KEYS ARE KEPT");
             break;
+        case Battery:
+            add("SIZE",K::Choice,largeCell?"LARGE":"SMALL",battery_.comesBack()?"RESTART MAY BRING 400 MA":battery_.notSaved?"NOT SAVED: TRYING AGAIN":
+                largeCell?"ONLY FOR 3000 MAH OR MORE":"MAKER MUST ALLOW 200 MA",false,battery_.notSaved?R::Warning:R::Count);
+            // The cable is to come out only where the battery may be given too much.
+            if(battery_.failed() && battery_.rate.read)std::snprintf(chargeHint_,sizeof chargeHint_,battery_.tooFast()?"STILL %u MA: UNPLUG USB":"ONLY %u MA: TRYING AGAIN",unsigned(battery_.rate.read));
+            else std::snprintf(chargeHint_,sizeof chargeHint_,"%s",battery_.failed()?"NO ANSWER: UNPLUG USB":"READ BACK FROM THE CHIP");
+            add("CHARGES AT",K::Info,chargeRate_,chargeHint_,false,battery_.tooFast()?R::Warning:R::Count);
+            break;
         default: break;
         }
         listModel_={"",items_.data(),n,offsets_[page_],theme_.textScale};
         dialogModel_={"RESTORE DEFAULTS?",manages_?"PHONE BRIDGE GOES OFF":"NODES + PHONE GO OFF",{{{"RESTORE",Accept},{"CANCEL",Cancel}}}};
 
+        if(page_==Battery)dialogModel_={"3000 MAH OR MORE?","SMALLER CAN OVERHEAT",{{{"YES",Accept},{"CANCEL",Cancel}}}};
         frameModel_.title=titles[page_];
         frameModel_.back=asking_ || page_!=Top || hosted_;
         frameModel_.navigate=asking_ || page_!=Top?skateboard::Action(Navigate):hosted_?skateboard::exitAction:skateboard::Action(0);
@@ -485,6 +513,7 @@ private:
 
     skateboard::Size size_;skateboard::Input& input_;skateboard::ScrollInput scrollInput_;
     Page page_=Top;Values values_{};
+    battery::Shown battery_{};bool batteryThere_=false;uint32_t batteryPicks_=0;char chargeRate_[12]{},chargeHint_[28]{};
     std::array<int,pages+1> offsets_{};int pending_=0;uint32_t pendingGeneration_=0;
     bool asking_=false,valid_=false,hosted_=false,drivingNow_=false;char scanCost_[28]{};
     uint32_t revision_=0,restores_=0;const char* version_="DEV";char address_[18]{},bleAddress_[18]{},airName_[2][16]{},mapCredit_[40]{};
@@ -493,9 +522,9 @@ private:
     std::array<std::array<char,12>,4> text_{};
     bool boardUpdate_=false,linkLocked_=false,manages_=false;const char* pairing_=nullptr;
     cardholds::Holds holds_{};char cardText_[1+cardholds::boards][20]{};
-    std::array<skateboard::SettingItem,12> items_{};
+    std::array<skateboard::SettingItem,19> items_{};     // ABOUT with all it can say: nine of its own on a board with Bluetooth, nine lines, DEFAULTS.
     std::array<char,12> upload_{};skateboard::Role uploadRole_=skateboard::Role::Text;
-    // SETTINGS has eight rows; TIME ZONE shows at most twelve at once.
+    // SETTINGS has nine rows at most; TIME ZONE shows at most twelve at once.
     std::array<skateboard::ListRow,12> rows_{};skateboard::ListModel topModel_{};
     skateboard::SettingsListModel listModel_{};skateboard::DialogModel dialogModel_{};skateboard::FrameModel frameModel_{};
     skateboard::SettingsListScreen list_;skateboard::ListScreen top_;skateboard::DialogScreen dialog_;skateboard::ModalScreen confirm_;

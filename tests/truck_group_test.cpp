@@ -1,4 +1,4 @@
-// SAMSARA told a pack at a time (src/truck_group.h): the rule by itself, then through the pages of one board and of
+// SAMSARA and MOTIVE told a pack at a time, each in its own packs (src/truck_group.h): the rule by itself, then through the pages of one board and of
 // two. Made-up names and locally administered addresses throughout.
 #include "ble_watchlist.h"
 #include "device_tracker.h"
@@ -101,10 +101,11 @@ void alone(uint32_t base) {
 }
 
 const recon::WatchEntry makers[]={{{0x02,0x00,0x5E},"SAMSARA",24,recon::watchAlert},{{0x02,0x00,0x5F},"AXON",24,recon::watchAlert},{{0x02,0x00,0x60},"NETRADYNE",24,recon::watchAlert},
-                                 {{0x02,0x00,0x62},"A MED",24,recon::watchWarn}};
+                                 {{0x02,0x00,0x62},"A MED",24,recon::watchWarn},{{0x02,0x00,0x63},"MOTIVE",24,recon::watchAlert}};
+const recon::BleWatchEntry signs[]={{recon::noCompany,"","MOTIVE",recon::watchAlert,0xFC70}};
 const recon::NameWatchEntry names[]={{"MADE UP DASH","DASH CAM"}};
-const recon::Watchlist list{makers,4,nullptr,0,names,1};
-const uint8_t families[]={lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras};
+const recon::Watchlist list{makers,5,signs,1,names,1};
+const uint8_t families[]={lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras,lookout::family::Cameras};
 S truck(unsigned n,int dbm=-60,uint8_t maker=0x5E,const char* name="") {return S{{0x02,0x00,maker,0x10,uint8_t(n>>8),uint8_t(n)},name,6,20,1,int8_t(dbm)};}
 struct Board {
     lookout::NetworkTracker wifi;lookout::DeviceTracker ble;skateboard::Input input;K* app=nullptr;uint32_t base,now=0;
@@ -113,7 +114,7 @@ struct Board {
         for(auto* one:{&wifi})one->watch(&list),one->alertAgainAfter(2);
         ble.watch(&list);ble.alertAgainAfter(2);
         lookout::LookoutFeeds feeds{};feeds.watchlist=&list;feeds.networks=&wifi.store();feeds.networkPins=&wifi.pins();
-        feeds.devices=&ble.store();feeds.devicePins=&ble.pins();feeds.families=families;feeds.familyCount=5;
+        feeds.devices=&ble.store();feeds.devicePins=&ble.pins();feeds.families=families;feeds.familyCount=7;
         app=new K(input,size,feeds);assert(app->valid());
         K::Power power{};power.battery=100;power.external=true;app->power(power,at(0));app->tick(at(0));
         if(manages)app->onTold([](void* self,const nl::Alert& a){static_cast<Board*>(self)->saidOn.push_back(a);},this);
@@ -152,6 +153,76 @@ std::string field(const A& page,const char* label) {
 }
 nl::Alert telling(const S& s,uint16_t number) {
     nl::Alert a;a.number=number;a.level=nl::AlertHigh;a.radio=nl::AlertWifi;a.entry=1;std::memcpy(a.address,s.bssid,6);a.signal=s.signal;a.channel=s.channel;return a;
+}
+
+// Two makers on one road, by the rule alone: packs, times, counts and what is acknowledged are each maker's own.
+void apart(uint32_t base) {
+    G g;const auto t=[&](uint32_t ms){return uint32_t(base+ms);};
+    assert(g.heard(At(1).a,t(0),true,0)==N::First);g.told(0);
+    assert(g.heard(At(101).a,t(4*minute),true,1)==N::First && g.now(0)!=g.now(1));g.told(1);
+    assert(g.heard(At(2).a,t(5*minute),true,0)==N::Joined && g.heard(At(102).a,t(5*minute),true,1)==N::Joined);
+    assert(g.count(g.now(0))==2 && g.count(g.now(1))==2 && g.opens()==2);
+    g.see(g.now(0),true);assert(g.seen(g.now(0)) && !g.seen(g.now(1)));
+    // The first maker's ten minutes end, and the other's go on.
+    g.tick(t(10*minute));assert(!g.open(0) && g.open(1));
+    assert(g.heard(At(103).a,t(11*minute),true,1)==N::Joined && g.heard(At(3).a,t(11*minute),true,0)==N::First);g.told(0);
+    g.tick(t(14*minute));assert(g.open(0) && !g.open(1));
+    // The holder's own, alone in its pack, ends that pack and not the other maker's.
+    G own;own.heard(At(1).a,t(0),true,0);own.told(0);own.heard(At(101).a,t(0),true,1);own.told(1);own.leave(At(101).a);
+    assert(own.open(0) && !own.open(1) && own.count(own.now(0))==1 && own.heard(At(102).a,t(9),true,1)==N::First);
+    // Older packs are one line for each maker, and nothing is lost between them.
+    G p;for(unsigned n=0;n<10;++n) {
+        const uint32_t at=t(n*11*minute);const uint8_t who=n&1;p.tick(at);
+        assert(p.heard(At(200+100*who+n).a,at,true,who)==N::First);p.told(who);p.heard(At(250+100*who+n).a,at,true,who);if(who)p.see(p.now(who),true);
+    }
+    assert(p.count(G::Older)==4 && p.count(G::Older+1)==4 && !p.seen(G::Older) && p.seen(G::Older+1) && !p.pack(G::Older+1));
+    assert(p.line(At(200).a,t(0),0)==G::Older && p.line(At(301).a,t(0),1)==G::Older+1);
+    p.see(G::Older,true);unsigned total=0;for(uint8_t l=1;l<G::lines;++l)total+=p.count(l);assert(total==20 && p.seen(G::Older));
+}
+// And through the pages: one notice and one line for each, by an address or by Bluetooth, and by a manager's telling.
+void twoMakers(uint32_t base) {
+    auto* b=new Board(base);
+    for(unsigned n=1;n<=5;++n)b->hear(n*2000,{truck(n)});
+    for(unsigned n=1;n<=3;++n)b->hear(10000+n*2000,{truck(n,-60,0x63)});
+    assert(b->posted==(Rows{"SAMSARA|HIGH ALERT","MOTIVE|HIGH ALERT"}) && b->app->alertsTold()==2 && b->app->alerts().unseen()==2);
+    {auto r=b->rows();std::sort(r.begin(),r.end());assert(r==(Rows{"MOTIVE x3","SAMSARA x5"}));}
+    lookout::DeviceTracker::Sighting radio{{0xC2,0,0,0,0,7},"",true,recon::noCompany,-55};radio.service=0xFC70;
+    b->tick(18000);assert(b->ble.pass(&radio,1,b->at(18000)));b->tick(18000);b->tick(18500);
+    assert(b->posted.size()==2 && b->app->alerts().unseen()==2);
+    {auto r=b->rows();std::sort(r.begin(),r.end());assert(r==(Rows{"MOTIVE x4","SAMSARA x5"}));}
+    // One of each new in one table, ten minutes on: a bar for each, and those after them join.
+    b->hear(15*minute,{truck(50),truck(50,-60,0x63)});assert(b->posted.size()==4);
+    b->hear(15*minute+20000,{truck(51)});b->hear(15*minute+40000,{truck(51,-60,0x63)});
+    assert(b->posted.size()==4 && b->app->alertsTold()==4 && b->notices("SAMSARA|HIGH ALERT")==2 && b->notices("MOTIVE|HIGH ALERT")==2);
+    delete b;
+    auto* c=new Board(base);auto one=telling(truck(1,-60,0x63),1);one.entry=5;auto two=telling(truck(2,-60,0x63),3);two.entry=5;
+    assert(c->took(telling(truck(1),2),1000) && c->took(one,2000) && c->took(two,3000));
+    assert(c->posted==(Rows{"SAMSARA|HIGH ALERT","MOTIVE|HIGH ALERT"}));
+    {auto r=c->rows();std::sort(r.begin(),r.end());assert(r==(Rows{"MOTIVE x2","SAMSARA"}));}
+    delete c;
+    // Both first in one table and then only those two, in either order: neither is left untold for its ten minutes.
+    for(int order=0;order<2;++order) {
+        auto* d=new Board(base);const S one=truck(1),other=truck(1,-60,0x63);
+        for(uint32_t s=1;s<540;s+=2)d->hear(s*1000,order?std::vector<S>{other,one}:std::vector<S>{one,other});
+        assert(d->posted.size()==2 && d->notices("SAMSARA|HIGH ALERT")==1 && d->notices("MOTIVE|HIGH ALERT")==1);delete d;
+        // Beside police gear in one table it is that which is told, and each maker's next truck after it.
+        auto* e=new Board(base);e->hear(1000,{one,truck(1,-70,0x5F),other});assert(e->posted==Rows{"AXON|HIGH ALERT"});
+        e->hear(3000,{truck(2),truck(2,-60,0x63)});assert(e->posted.size()==3 && e->notices("MOTIVE|HIGH ALERT")==1);delete e;
+    }
+    // Police gear waits behind neither maker's bar: at once with only theirs up, and as soon as without them behind another's.
+    for(const bool behind:{false,true}) {
+        uint32_t front[2]{};
+        for(int with=0;with<2;++with) {
+            auto* d=new Board(base);d->app->perform(K::BarNearby);
+            for(uint32_t ms=1000;ms<40000 && !front[with];ms+=250) {
+                if(ms==1000 && behind)d->hear(ms,{truck(1,-50,0x60)});else if(ms==2000 && with)d->hear(ms,{truck(1)});else if(ms==3000 && with)d->hear(ms,{truck(1,-50,0x63)});
+                else if(ms==5000)d->hear(ms,{truck(1,-50,0x5F)});else d->tick(ms);
+                if(!d->app->notices().empty() && !std::strcmp(d->app->notices().front().title,"AXON"))front[with]=ms;
+            }
+            assert(with==0 || (behind?d->notices("MOTIVE|HIGH ALERT")==1:d->app->notices().size()==1));delete d;
+        }
+        assert(front[0] && front[0]==front[1] && (behind || front[1]==5000));
+    }
 }
 
 // Fourteen trucks in as many tables: one notice, one sound, one line; everything else as it was.
@@ -557,9 +628,11 @@ void scope() {
 }
 int main() {
     assert(trucks::grouped("SAMSARA") && !trucks::grouped("AXON") && !trucks::grouped("SAMSARA 2") && !trucks::grouped("") && !trucks::grouped(nullptr));
-    static_assert(trucks::stayMinutes==LOOKOUT_TRACKER_MINUTES && sizeof(trucks::labels)/sizeof(trucks::labels[0])==1);
+    static_assert(trucks::stayMinutes==LOOKOUT_TRACKER_MINUTES && trucks::makers==2);
+    assert(trucks::grouped("MOTIVE") && trucks::maker("SAMSARA")==0 && trucks::maker("MOTIVE")==1);
     for(const uint32_t base:{0u,0xFFFFF000u,0x7FFFF000u,uint32_t(0u-40*minute)}){alone(base);convoy(base);packs(base);police(base);queue(base);ridesAlong(base);ackLate(base);stay(base);lot(base);comesBack(base);earshot(base);relayed(base);saidOnce(base);rowRenewed(base);for(const uint32_t later:{0u,20u,60u})bothHear(base,later);}   // The clock going round, and past its middle.
     for(const auto size:{skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}})presses(size);
+    for(const uint32_t base:{0u,0xFFFFF000u,0x7FFFF000u,uint32_t(0u-40*minute)}){apart(base);twoMakers(base);}
     settings();scope();tapBetween();
     std::printf("truck group: fourteen trucks one notice and one line, a stay told again by itself, every other maker as before, ACK held, a new alert and line after ten minutes, the manager's told once, TELL ME, the clock going round; police gear never behind a truck\n");
 }

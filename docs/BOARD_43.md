@@ -3,7 +3,7 @@
 The big screen for the car or the desk: a Waveshare ESP32-S31-Touch-LCD-4.3C, 800 by 480. It runs the radio nodes, shows
 Lookout's pages with room to read them, and draws your drive on a map.
 
-![HOME, DRIVE on a map, NODES and RADAR](releases/v0.6.1/board-sheet.png)
+![HOME, DRIVE on a map, NODES and RADAR](releases/v0.8.0/board-sheet.png)
 
 Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
@@ -20,7 +20,7 @@ It works beside a Lookout handheld and does not replace one. It has no GPS: wher
 | A place, a recording, the map following you | A Lookout handheld with a GPS fix, NODES + PHONE, SHARE POSITION on, close by |
 | Fuel-pump skimmers' radios and other Bluetooth Classic devices | An [ESP32-S31-Zero node](ZERO_NODE.md) |
 | Recordings, logs, updates by card | A microSD card |
-| Makers' names, the map | Files you put on that card: [names](#makers-names), [maps](#maps) |
+| Makers' names, the map | Files you put on that card: [names](#makers-names), [maps](MAPS.md) |
 
 With no node on for ten seconds, the board scans Wi-Fi itself and Home says 2.4 ONLY. It has no 5 GHz, and it stops as soon as a node
 joins or a handheld hands over what it scans. A recording's Wi-Fi rows still need a handheld with a fix close by, for the place.
@@ -86,42 +86,16 @@ not need the file. More: [Vendor names from the card](VENDOR_NAMES.md).
 
 ## Maps
 
-The map is a file of small square pictures on the card, like tiles on a floor. The board works out where you are and lays down the
-tiles for that spot. It has no internet map to fall back on: no tiles for a place, no map there. Your way is still drawn, with nothing under it.
+The map under your drive is a file you make once on a computer and put on this board's card, in its `maps` folder. The same file works in
+the handheld, on the handheld's own card. [How to make one](MAPS.md)
 
-None comes with Lookout, because everybody drives somewhere else. You make your own once, on a computer, free:
+SETTINGS, ABOUT lists the maps it found. Zoomed out on a drive too long for the map, the page asks for FOLLOW. Past the map's
+edge it says NO MAP PACK COVERS THIS PLACE, and your way is not drawn until you are back on the map.
 
-1. **Get the map's data.** Download your state or country as an `.osm.pbf` file from
-   [Geofabrik](https://download.geofabrik.de/). It is OpenStreetMap's data, which anyone may use if they say whose it is; the
-   board's page does.
-2. **Pick your area.** Four numbers, in degrees: its south, west, north and east edges. On
-   [openstreetmap.org](https://www.openstreetmap.org/export), Export shows them for what is on the screen.
-3. **Set up the tool, once.** It needs the cairo library: `brew install cairo pkg-config` on a Mac,
-   `sudo apt install python3-venv libcairo2-dev pkg-config` on Ubuntu. Then, in a copy of this repository:
+## Mapped plate readers
 
-   ```sh
-   python3 -m venv build/map-tools
-   . build/map-tools/bin/activate
-   python3 -m pip install numpy pycairo
-   ```
-
-4. **Make the map.** The board needs v0.7.0 or later to read it. With the card in the computer:
-
-   ```sh
-   python3 tools/make_map.py illinois-latest.osm.pbf "CHICAGO" --box 41.80 -87.75 41.95 -87.58 --card /Volumes/CARD
-   ```
-
-   Put your own file, map name, four numbers and card in place of these. It draws the map, puts it on the card as
-   `maps/chicago.map` and reads it back. A state's file takes a few minutes, and while it draws it needs about thirty times the
-   map's room on the computer: a wide map of 10,187 squares came to 51 MB, and to 1.3 GB on the way.
-5. **Eject the card**, put it in the board, and restart the board.
-
-A map made before as a folder still works where it is; if the card has the same place as a file too, the file is used. To make one file of it:
-`python3 tools/map_pack.py pack chicago`, then put `chicago.map` in the card's `maps` folder and take the old folder off.
-
-SETTINGS, ABOUT lists the maps it found, up to sixteen. If DRIVE says NO MAP ON THE CARD, the map is in the wrong place: it belongs in the
-card's `maps` folder. If it
-says NO MAP PACK COVERS THIS PLACE, you are outside the area you picked.
+The map can also mark where volunteers have put plate readers on OpenStreetMap. That is one more file for the card:
+[what a mark means, and how to make the file](MAPS.md#plate-readers-on-the-map). This board needs v0.8.0 or later to show it.
 
 ## Updates
 
