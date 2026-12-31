@@ -12,6 +12,7 @@ shares its time between hearing it and sweeping the channels itself.
 - **SKIMMER?**, HIGH: a Classic device whose address is one of those found on fuel-pump skimmers, and which says nothing of what it is.
 - **BT SERIAL**, MED: a Classic device still wearing a serial module's factory name, such as HC-05.
 - Anything on the watch list, by its address or its name.
+- What a drone says of itself over Bluetooth, for [its alert's page](DETECTION_COVERAGE.md#a-drones-page), from build 3112 on.
 
 **SKIMMER? is a question, not proof.** Speed signs, scales, weather sensors, car code readers and hobby projects use the same modules. If a
 pump gives you one, pay inside or go elsewhere, and tell the station. Nothing told does not mean the pump is clean: many skimmers use

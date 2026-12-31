@@ -17,6 +17,9 @@ if [ -f previews/handheld_map_preview.cpp ]; then
   make handheld-map-preview
   (cd build/handheld-map && ../handheld-map-preview "$maps")
   png -i build/handheld-map/release-portrait-map-chicago.ppm "$out/drive-map.png"
+  # A mapped camera told, and a saved drive with its marks: over the made-up town, as made-up cameras have no place on a real map.
+  png -i build/handheld-map/release-portrait-mapped-ahead.ppm "$out/mapped-alpr.png"
+  png -i build/handheld-map/release-portrait-map-saved-track-cameras.ppm "$out/saved-drive-map.png"
 fi
 # The 4.3" board's pages, where its preview is (it is not in the public copy): HOME, DRIVE, NODES and RADAR.
 if [ -f previews/manager_preview.cpp ]; then

@@ -28,8 +28,8 @@ public:
 private:
     uint32_t heldAt_=0,upAt_=0;bool said_=false,leaving_=false;
 };
-// More than this out of the cell and it is what feeds the board. With the cable in, as much as 39 mA out was read
-// (2026-12-28); what the board draws from the cell alone with its radios off is not measured.
+// More than this out of the cell and it is what feeds the board. With the cable in, as much as 39 mA out was
+// read; what the board draws from the cell alone with its radios off is not measured.
 inline constexpr int16_t cellFeedsUnderMa=-45;
 constexpr bool cableIn(int16_t milliamps) {return milliamps>=cellFeedsUnderMa;}
 }

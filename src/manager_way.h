@@ -37,18 +37,19 @@ public:
     }
     // Whose map it is is said under the scale for `creditMs` from when the map is first seen after a
     // start, and from then on the board's ABOUT page says it.
-    static constexpr uint32_t creditMs=6000;               // Five seconds and the tick it is counted by.
+    void rest() override {resting_=stale_=true;}
+    static constexpr uint32_t creditMs=MapTrail::creditMs;
     bool moved(uint32_t nowMs) override {
         if(credit_==Waiting && painted_){credit_=Showing;creditAt_=nowMs;}
         else if(credit_==Showing && nowMs-creditAt_>=creditMs){credit_=Said;map_.credited(false);stale_=true;}
         if(cameras_ && cameras_->due(nowMs))stale_=true;       // A card that refused them is asked again.
         if(maps_ && maps_->came(nowMs))stale_=true;            // Squares that draw themselves: more of the map is there.
         if(!stale_)return false;
-        stale_=false;map_.end(end_,endWay_);
+        stale_=resting_=false;map_.end(end_,endWay_);
         if(route_ && room_.w>0 && room_.h>0)map_.place(room_,scale_,*route_,maps_,following_?MapTrail::View::Following:MapTrail::View::Whole);
-        // The first mark of a list, at a start or long after: what the marks are is said for as long again, from when it is seen.
+        // The first mark of a list, or of another kind in it, at a start or long after: what the marks are is said for as long again, from when it is seen.
         // Only one painted with a mark there counts as said (paint()): marks may come and go while another page is open.
-        if(credit_!=Waiting && cameras_ && map_.noted() && std::strcmp(cameras_->date(),readersSaid_))sayAgain();
+        if(credit_!=Waiting && cameras_ && map_.noted() && (std::strcmp(cameras_->date(),readersSaid_) || map_.kindsMarked()&~kindsSaid_))sayAgain();
         // The way has come onto somebody else's map: that is said under the scale too, as the first was.
         if(map_.mapped() && credit_==Said && std::strcmp(map_.credit(),creditSaid_))sayAgain();
         if(map_.mapped())std::snprintf(creditSaid_,sizeof creditSaid_,"%s",map_.credit());
@@ -56,9 +57,13 @@ public:
     }
     void paint(skateboard::Painter& p,const skateboard::Theme& t) const override {
         if(room_.w<=0 || room_.h<=0)return;
-        if(map_.mapped()) {
+        if(resting_)p.fill(room_,t.background);                // The one frame before it is placed again.
+        else if(map_.mapped()) {
             map_.paint(p,t);painted_=true;
-            if(credit_!=Said && cameras_ && map_.noted())std::snprintf(readersSaid_,sizeof readersSaid_,"%s",cameras_->date());
+            if(credit_!=Said && cameras_ && map_.noted()) {
+                if(std::strcmp(cameras_->date(),readersSaid_))kindsSaid_=0;
+                kindsSaid_|=map_.kindsMarked();std::snprintf(readersSaid_,sizeof readersSaid_,"%s",cameras_->date());
+            }
         }
         else {
             // No map, and why, in plain words: the way is not drawn without one.
@@ -101,13 +106,13 @@ private:
         if(grows<0)r.y-=r.h;
         p.text(r,first,color,1);p.text({r.x,r.y+r.h,r.w,r.h},line+cut+1,color,1);
     }
-    skateboard::Rect follow() const {return {room_.x+6,room_.y+overDrop(room_)+6,overColumn(scale_),overHigh(scale_)};}
+    skateboard::Rect follow() const {return overButton(room_,scale_);}
     // This is called whatever page is open: not painted since, so the time begins when DRIVE is next on the glass.
     void sayAgain() {credit_=Waiting;painted_=false;map_.credited(true);}
     enum Credit : uint8_t {Waiting,Showing,Said};
-    Credit credit_=Waiting;uint32_t creditAt_=0;mutable bool painted_=false;mutable char readersSaid_[11]{};char creditSaid_[40]{};const char* holding_=nullptr;
+    Credit credit_=Waiting;uint32_t creditAt_=0;mutable bool painted_=false;mutable char readersSaid_[11]{};mutable uint8_t kindsSaid_=0;char creditSaid_[40]{};const char* holding_=nullptr;
     const drives::Route* route_=nullptr;Squares* maps_=nullptr;MappedCameras* cameras_=nullptr;MapTrail map_;
     std::array<skateboard::Rect,MapTrail::mostParts> parts_{};std::size_t partCount_=0;
-    skateboard::Rect room_{};int scale_=1;bool button_,following_=false,stale_=false;
+    skateboard::Rect room_{};int scale_=1;bool button_,following_=false,stale_=false,resting_=false;
 };
 }

@@ -38,5 +38,15 @@ int main() {
         charge.rate({200,200});if(!save(charge,size,o,"charge-mode"))return 1;
         charge.rate({200,400});if(!save(charge,size,o,"charge-mode-not-set"))return 1;
     }
+    // ALERTS at its end, with the holder's own watch names: read whole, with lines that could not be read, and with no card. The 4.3" board's size too.
+    using lookout::ownwatch::Shown;
+    static constexpr const char* names[]={"mylist","mylist-unread","mylist-nocard"};
+    const Shown own[]={{Shown::There,false,{4,0,0,0x4F2A,false}},{Shown::There,false,{12,3,0,0x91C0,false}},{Shown::NoCard,false,{}}};
+    for(const auto size:{skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}})for(int i=0;i<3;++i) {
+        skateboard::Input input;A app(input,size);app.open(A::Alerts);app.ownList(own[i]);
+        const auto box=app.scrollViewport();const auto g=input.generation();const skateboard::Point from{box.x+box.w/2,box.y+box.h-4},to{from.x,from.y-600};
+        app.dispatch({skateboard::PointerPhase::Down,from,g},true);app.perform(app.dispatch({skateboard::PointerPhase::Move,to,g},true));
+        if(app.scrollOffset()!=app.scrollLimit() || !save(app,size,size.width==800?"wide":size.width>size.height?"landscape":"portrait",names[i]))return 1;
+    }
     std::puts("Wrote settings-*.ppm");
 }

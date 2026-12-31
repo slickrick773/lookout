@@ -2,7 +2,7 @@
 # are had from external memory; the build's three largest fixed things are had from it at start (manager.cpp).
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
-# Room for Bluetooth and the sound beside the burst's quarter (read in ESP-IDF 6.1's esp_wifi Kconfig; on no board).
+# Room for Bluetooth and the sound beside the burst's quarter (read in ESP-IDF 6.1's esp_wifi Kconfig).
 # CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP raises Wi-Fi's fixed receive buffers from 10 to 16, of about 1.6 KB each in internal memory: back to
 # the 10 the build without the switch has. Its help asks for as many as the receive window when frames are taken
 # in blocks, and with that option the window may not be under 16: so blocks are not taken here. They are only

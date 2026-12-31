@@ -92,7 +92,7 @@ def run():
     header = (root / "src" / "card_put.h").read_text()
     for name in card_send.ALLOWED:
         assert f'"{name}"' in header, name
-    assert len(re.findall(r'\{"[a-z0-9_.]+",(?:vendorsMost|imageMost|boardMost|descriptionMost|textMost)\}', header)) == len(card_send.ALLOWED)
+    assert len(re.findall(r'\{"[a-z0-9_.]+",(?:vendorsMost|imageMost|boardMost|descriptionMost|watchMost|textMost)\}', header)) == len(card_send.ALLOWED)
     assert "imageMost=3264u*1024u" in header and "descriptionMost=1023" in header and "vendorsMost=8u*1024u*1024u" in header
     assert f"pieceUsual={card_send.PIECE}" in header and f"pieceMost={card_send.PIECE_MOST}" in header
     longest = card_send.frame(b"d %d %s" % (card_send.VENDORS_MOST - 1, b"A" * 200))

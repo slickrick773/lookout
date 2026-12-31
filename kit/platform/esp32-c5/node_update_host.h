@@ -13,6 +13,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <atomic>
+#include <chrono>
 #include <esp_wifi.h>
 #include <lwip/sockets.h>
 #include "wifi_ram.h"
@@ -59,7 +60,7 @@ public:
         const timeval patience{10,0};
         setsockopt(client,SOL_SOCKET,SO_SNDTIMEO,&patience,sizeof patience);setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,&patience,sizeof patience);
         Served result=Served::NotAsked;
-        if(asked(client)) {
+        if(asked(client,10,nullptr)) {
             char head[96];
             const int length=snprintf(head,sizeof head,"HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lu\r\n\r\n",static_cast<unsigned long>(size));
             result=sendAll(client,reinterpret_cast<const uint8_t*>(head),static_cast<size_t>(length))?Served::Whole:Served::Cut;
@@ -72,7 +73,7 @@ public:
         }
         ::shutdown(client,SHUT_WR);
         // Let the node read to the end before the connection goes.
-        if(result==Served::Whole){uint8_t rest;const timeval brief{2,0};setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,&brief,sizeof brief);while(::recv(client,&rest,1,0)>0){}}
+        if(result==Served::Whole){uint8_t rest;const timeval brief{2,0};setsockopt(client,SOL_SOCKET,SO_RCVTIMEO,&brief,sizeof brief);const auto until=Clock::now()+std::chrono::seconds(5);while(ready(client,until,nullptr) && ::recv(client,&rest,1,0)>0){}}
         ::close(client);
         return result;
     }
@@ -87,12 +88,25 @@ private:
         }
         return true;
     }
-    // The request's opening lines up to the empty line: true if it asks for something with GET.
-    static bool asked(int socket) {
+    // Whether a byte is there to read before `until`; not if `stop` is set meanwhile. A reader that waits a while for each byte
+    // can be held for hours by somebody who sends one now and then, so the whole of it has a limit.
+    using Clock=std::chrono::steady_clock;
+    static bool ready(int socket,Clock::time_point until,const std::atomic<bool>* stop) {
+        while(!(stop && stop->load()) && Clock::now()<until) {
+            fd_set waiting;FD_ZERO(&waiting);FD_SET(socket,&waiting);
+            timeval slice{};slice.tv_usec=200000;
+            const int n=::select(socket+1,&waiting,nullptr,nullptr,&slice);
+            if(n)return n>0;
+        }
+        return false;
+    }
+    // The request's opening lines up to the empty line: true if it asks for something with GET, all of it within `seconds`.
+    static bool asked(int socket,uint32_t seconds,const std::atomic<bool>* stop) {
+        const auto until=Clock::now()+std::chrono::seconds(seconds);
         char first[4]{};size_t got=0;uint32_t tail=0;
         for(size_t n=0;n<1024;++n) {
             char c;
-            if(::recv(socket,&c,1,0)!=1)return false;
+            if(!ready(socket,until,stop) || ::recv(socket,&c,1,0)!=1)return false;
             if(got<sizeof first)first[got++]=c;
             tail=tail<<8|static_cast<uint8_t>(c);
             if(tail==0x0D0A0D0Au)return !memcmp(first,"GET ",4);

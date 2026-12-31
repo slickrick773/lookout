@@ -90,10 +90,10 @@ protected:
     void build() override {
         title("UPDATE");rowLines(skateboard::denseListRows);
         if(!view_.running) {
-            const cardholds::Fleet nodes=cardholds::fleet(live_,liveCount_,holds_.newest());
+            const cardholds::Fleet nodes=cardholds::fleet(live_,liveCount_,holds_.newest(),holds_.s31());
             if(holds_.looked && nodes.nodes) {
                 // The nodes that are live, by build, and under it how they stand against the card's image.
-                cardholds::fleetText(liveText_,sizeof liveText_,nodes);cardholds::olderText(underText_,sizeof underText_,nodes,holds_.newest());
+                cardholds::fleetText(liveText_,sizeof liveText_,nodes);cardholds::olderText(underText_,sizeof underText_,nodes,holds_.newest(),holds_.s31());
                 small(row("NODES",liveText_),underText_);
             } else small(row("NODES",text("BUILD %u AND UP",nodeupdate::firstBuild)),"OLDER ONES BY USB");
             if(!holds_.looked)small(row("IMAGES","FIRMWARE OR CARD"),"THE LATER BUILD OF EACH");

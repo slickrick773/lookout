@@ -43,6 +43,7 @@ struct Candidate {
     bool live=false;
     bool bluetooth=false;                      // It has the Bluetooth role: never lent.
     bool busy=false;                           // An image is on offer to it or being fetched: never lent.
+    bool stranger=false;                       // This board has a key and that node has not said it: not told what is being found.
     bool heardTarget=false;                    // It was the one that last handed over what is being found: it is in reach of it.
     int8_t signal=0;                           // Its last Hello as the board heard it; 0: not known.
     bool handheld=false;                       // A handheld working as a node (hand_over.h): asked only when no node can be, and none need be left sweeping for it.
@@ -59,7 +60,7 @@ inline std::size_t pick(const Candidate* nodes,std::size_t count,uint8_t channel
     const auto loud=[](int8_t s){return s<0?int(s):-128;};
     for(std::size_t i=0;i<count;++i) {
         const Candidate& n=nodes[i];
-        if(!n.live || n.bluetooth || n.busy || n.build<build || !link::radioCovers(n.radio,channel))continue;
+        if(!n.live || n.bluetooth || n.busy || n.stranger || n.build<build || !link::radioCovers(n.radio,channel))continue;
         if(skip && !std::memcmp(n.id,skip,3))continue;
         if(!n.handheld && !spare)continue;
         if(best!=none && n.handheld!=nodes[best].handheld){if(!n.handheld)best=i;continue;}
@@ -169,8 +170,8 @@ public:
         if(state_==State::GivingBack)return false;
         if(heardAny_ && head.sequence==sequence_){++counts_.again;return false;}
         // A frame numbered before the last one came late (a retry that lost its place): its readings are
-        // taken, and it neither counts as thousands missed nor moves the number back. Seen once on the desk,
-        // 2026-12-27: missed went from 1 to 65,355 in one step.
+        // taken, and it neither counts as thousands missed nor moves the number back. Without this
+        // missed once went from 1 to 65,355 in one step.
         const bool late=heardAny_ && static_cast<uint16_t>(head.sequence-sequence_)>=0x8000u;
         if(late)++counts_.again;
         else {
@@ -212,8 +213,8 @@ public:
         if(limits_.mostMs && age(now,wantedAt_)>=limits_.mostMs){back(now,End::TimedOut);return;}
         if(state_==State::Asking){if(age(now,askedAt_)>=limits_.askMs)finish(End::NodeSilent);return;}
         // The node's words are stamped in the radio's task and this is asked from the loop, with a time read a
-        // moment earlier: a word heard since then is not four thousand million milliseconds old. (Seen on the
-        // desk, 2026-12-27: a node handing rows over twice a second called silent, and another asked.)
+        // moment earlier: a word heard since then is not four thousand million milliseconds old. (Without this
+        // a node handing rows over twice a second was called silent, and another asked.)
         const uint32_t quiet=age(now,heardAt_);
         if(quiet>=limits_.silentMs){finish(End::NodeSilent);return;}
         if(state_==State::Lent && quiet>=limits_.staleMs)state_=State::Stale;

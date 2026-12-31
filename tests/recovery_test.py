@@ -30,10 +30,10 @@ class Recovery(unittest.TestCase):
 struct {void println(const char*){} template<class... A>void printf(const char*,A...){} } Serial;
 struct {bool active=true,bluetooth=true;}plan;
 unsigned millis(){return 40000;}
-int lock,portMAX_DELAY,LOOKOUT_NODE_BLE_WINDOW;
+int lock,portMAX_DELAY,LOOKOUT_NODE_BLE_WINDOW,LOOKOUT_NODE_BLE_EVERY_REPORT;
 void xSemaphoreTake(int,int){} void xSemaphoreGive(int){}
 namespace c5 {
-struct BleScanConfig{bool active;unsigned seconds,window;};
+struct BleScanConfig{bool active;unsigned seconds,window;bool everyReport;};
 struct BleScan{
  enum class Health{Running,NoMemory,NoHost,Starting,NotStarted};
  inline static Health h=Health::NoMemory;

@@ -4,7 +4,7 @@
 The HackRF's side is the file `hackrf_sweep` writes, taken at the same place and time as a
 handheld with NODES on. `tools/spectrum_sweep.py` runs it with the settings below and reads
 the handheld's serial line beside it. One band at a time, for they want different gains
-(desk runs on a HackRF Pro with a dual-band antenna, 2026-12-11):
+(desk runs on a HackRF Pro with a dual-band antenna):
 
     5 GHz    hackrf_sweep -f 5150:5900 -w 1000000 -a 1 -l 40 -g 32 -r sweep.csv
     2.4 GHz  hackrf_sweep -f 2400:2500 -w 1000000 -a 0 -l 16 -g 16 -r sweep.csv

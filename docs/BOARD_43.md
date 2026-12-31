@@ -40,14 +40,15 @@ It takes a few minutes. The page saves the board's first 64 KB to your downloads
 
 1. Card in, power on.
 2. On the board: **NODES** is already on when it is new (SETTINGS, NODES + PHONE). Nodes with no board yet join as they call in, up to 32 of them.
-3. On the handheld: **SHARE POSITION** on, TAKE ALL off. It then works as one of the board's nodes: it hands over the networks, Wi-Fi devices and
+3. On the handheld: SETTINGS, NODES + PHONE. Turn on **SHARE POSITION**, and **NODES** under FLEET. Both are off on a new handheld, and it needs both. Leave
+   TAKE ALL off. It then works as one of the board's nodes: it hands over the networks, Wi-Fi devices and
    Bluetooth devices it hears, and is counted on the board's NODES page. Your other nodes go to the board.
 4. If the handheld runs your nodes now and you want the board to: **TAKE ALL** on the board. Leave it off on the handheld.
 
 5. **Pair your boards**, so that only they can read and command each other: [how](PAIR_YOUR_BOARDS.md).
 
 **It talks by radio, and until it is paired anyone can read it.** The board says each alert out loud for the handhelds beside it, with the address
-and name of what it found; SEND ALERTS, on the PAIRING page, switches that off. Unpaired, it follows a handheld with SHARE POSITION on that it hears, whosever it is, so near other people's Lookouts its REC could ask
+and name of what it found, and what a drone it found broadcasts about itself; SEND ALERTS, on the PAIRING page, switches that off. Unpaired, it follows a handheld with SHARE POSITION on that it hears, whosever it is, so near other people's Lookouts its REC could ask
 somebody else's handheld to record. [What it sends](../DISCLAIMER.md#what-it-sends).
 
 A handheld unheard for thirty seconds drops off the count, and comes back by itself. With the board gone for
@@ -55,22 +56,24 @@ half a minute, the handheld runs the nodes again.
 
 ## What is different from the handheld
 
-- **DRIVE.** The way you drove on a map, if the card has one. REC asks the handheld to record, and the board records with it:
+- **DRIVE.** The way you drove on a map, if the card has one ([more](#the-line-the-flag-and-the-bar)). REC asks the handheld to record, and the board records with it:
   each keeps its own file on its own card. Without a handheld's place, the board records no networks
   and no devices. Alerts are still written to its log, with no place.
 - **SPECTRUM.** 2.4 GHz from the board's own radio. For 5 GHz it borrows one node while the page is open and gives it back
   after. The phone link pauses while the page is open.
-- **FIND.** 2.4 GHz with the board's own radio, 5 GHz through a borrowed node. Signal only: no bearing.
+- **FIND.** 2.4 GHz with the board's own radio, 5 GHz through a borrowed node. A Bluetooth device is followed by the board's own
+  Bluetooth, as on the handheld: one that only a node can hear says NOT HEARD. Signal only: no bearing.
 - **RADAR.** How near, not which way.
 - **CAPTURE.** What is on channel 1 only, where the board and its nodes meet. Management and data frames, as on the handheld.
-- **Air alerts.** An evil twin is told from what the nodes hear, on any channel. A deauth flood
+- **Air alerts.** An evil twin is told from what the nodes hear, the open network and the locked one on any channels. A deauth flood
   and a Pwnagotchi are told from what the C5 nodes hear, on any channel, from node build 30 on, and from what the board itself hears on
   channel 1. With a handheld as its node, what the handheld hears of them on other channels is told here too, its row saying HAND.
 - **Battery percent.** It is worked out for a 1,000 mAh battery, the one sold with the board. With another size it will be off.
 - **CHARGE MODE.** Hold BOOT for three seconds, then let go. The board restarts to a battery page alone, radios off, and the screen goes
   dark after fifteen seconds; a tap lights it. BACK TO LOOKOUT, or a press of BOOT, brings Lookout back. Stop a recording first. The board
   charges in ordinary use too.
-- **ROTATION**, **SHARE POSITION** and the **Chameleon Ultra** are the handheld's alone and not offered here. The screen is always wide.
+- **ROTATION**, **BATTERY** (the size of the battery), **SHARE POSITION** and the **Chameleon Ultra** are the handheld's alone and not offered here.
+  The screen is always wide.
 
 Everything else is the handheld's own pages.
 
@@ -92,10 +95,29 @@ the handheld, on the handheld's own card. [How to make one](MAPS.md)
 SETTINGS, ABOUT lists the maps it found. Zoomed out on a drive too long for the map, the page asks for FOLLOW. Past the map's
 edge it says NO MAP PACK COVERS THIS PLACE, and your way is not drawn until you are back on the map.
 
-## Mapped plate readers
+## Mapped cameras
 
-The map can also mark where volunteers have put plate readers on OpenStreetMap. That is one more file for the card:
-[what a mark means, and how to make the file](MAPS.md#plate-readers-on-the-map). This board needs v0.8.0 or later to show it.
+The map can also mark where volunteers have put plate readers, police cameras and city cameras on OpenStreetMap. That is one more file for the card:
+[what a mark means, and how to make the file](MAPS.md#cameras-on-the-map). This board needs v0.8.0 or later for the plate readers and v0.9.0
+for the police and city cameras.
+
+From v0.9.0 a bar tells you when one is just ahead: MAPPED ALPR for a plate reader, MAPPED CITY CAM for a police or city camera. It plays the
+handheld's notes too, and goes by where the handheld says it is.
+[When it tells you, and how to switch it off](MAPS.md#told-before-you-pass-a-camera).
+
+## The line, the flag and the bar
+
+This board has no GPS. What DRIVE shows, and the bar for a mapped camera, go by where the handheld says it is, by radio, and the board hears only
+part of that.
+
+- **The flag** stands where the handheld was last heard while it recorded. If the last part of a drive was not heard, the line and the flag stop short of
+  the end. The drive the handheld saved on its own card is not cut short.
+- The line and the flag stay until the handheld is about 500 feet from where it was first heard after the drive.
+- A new recording takes the flag away. The old line stays until the new one has its first GPS place.
+- With nothing recorded it draws a line too, where the handheld shows only you.
+- **The dot** can also mean that the handheld has not been heard for thirty seconds.
+- **The bar** can come later than the handheld's, and just after a turn it can miss a reader or tell of one on the road you left. With no handheld near, or
+  one with no GPS fix or with NODES or SHARE POSITION off, it tells nothing.
 
 ## Updates
 
@@ -123,7 +145,7 @@ FILES, DRIVES, tap the drive, SEND. The keys file is the handheld's, on this boa
 | What you see | What it is |
 | --- | --- |
 | No 5 GHz networks, Home says 2.4 ONLY | No node has joined and no handheld is handing over its scan: the board is scanning for itself. Look at NODES, and at SHARE POSITION on the handheld. |
-| NO HANDHELD HEARD | SHARE POSITION is off on the handheld, or it is too far away. |
+| NO HANDHELD HEARD | NODES or SHARE POSITION is off on the handheld, or it is too far away. |
 | REC does not start | No handheld with a fix is heard. With more than one on, the board takes one that has a fix. |
 | HANDHELD NOT PAIRED | A handheld near it has no key, or not yours: [pair it](PAIR_YOUR_BOARDS.md#a-new-handheld-when-your-boards-are-already-paired). |
 | The handheld is not heard after pairing | Only one of the two has the key, or their six digits differ. Look at PAIRING on both. |

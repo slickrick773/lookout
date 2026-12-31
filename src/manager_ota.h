@@ -11,7 +11,7 @@
 // What is decided here: whether a description reads and is this board's; whether its build is later than the
 // one running; whether an update may begin now; where an update stands, from the check to the restart; and
 // whether an image started for the first time is kept or given up. The firmware's half is
-// firmware/s31_43c_manager/main/manager_ota_run.h. Desk-built: on no board.
+// firmware/s31_43c_manager/main/manager_ota_run.h.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>

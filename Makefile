@@ -9,7 +9,7 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra $(if $(filter 1,$(STRICT)),-Werror)
 SKATEBOARD ?= kit
 KIT = $(addprefix $(SKATEBOARD)/src/,core.cpp presentation.cpp views.cpp catalog_views.cpp canvas.cpp font5x7.cpp skateboard.cpp)
 INCLUDES = -I$(SKATEBOARD)/include -Isrc
-TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts air_followup air_kept pairing pairing_app node_comings truck_group
+TESTS = recon sections settings upload_settings node_update_app board_update_app card_holds charge window strip detector journal spectrum direction alert_trail crew home_buttons glossary radar radar_hop scan_pace_auto air_alerts twin_watch air_followup air_kept pairing pairing_app node_comings truck_group own_watch own_clients own_rule
 # The crew pad's test holds the codes as they are typed, and is not in the public copy.
 ifeq ($(wildcard tests/crew_test.cpp),)
 TESTS := $(filter-out crew,$(TESTS))
@@ -143,6 +143,16 @@ alert-facts-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/alert_facts_test.cpp -o build/alert-facts-test
 	./build/alert-facts-test
 
+.PHONY: drone-relay-test
+test: drone-relay-test
+drone-relay-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/drone_relay_test.cpp -o build/drone-relay-test
+	./build/drone-relay-test
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/drone_sayer_test.cpp -o build/drone-sayer-test
+	./build/drone-sayer-test
+	@python3 tests/drone_wiring_test.py
+
 .PHONY: node-productive-test
 test: node-productive-test
 node-productive-test:
@@ -217,6 +227,14 @@ gpx-track-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/gpx_track_test.cpp -o build/gpx-track-test
 	python3 tests/gpx_track_test.py
+
+# The 3.5" handheld's external memory, every piece of it at once, and the source read for pieces not counted.
+.PHONY: external-memory-test
+test: external-memory-test
+external-memory-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/external_memory_test.cpp -o build/external-memory-test
+	./build/external-memory-test
 
 .PHONY: ride-capacity-test
 test: ride-capacity-test
@@ -310,6 +328,24 @@ manager-cameras-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/manager_cameras_test.cpp -o build/manager-cameras-test
 	./build/manager-cameras-test
+# Passing a mapped plate reader or city camera (src/reader_ahead.h) and its bar (src/mapped_bar.h): when, once, and behind anything heard.
+.PHONY: reader-ahead-test
+test: reader-ahead-test
+reader-ahead-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/reader_ahead_test.cpp -o build/reader-ahead-test
+	./build/reader-ahead-test
+# The handheld's own part of it and of its maps, as it is written, over files in memory for a card. The chip's unpacking header is an
+# empty one here: the test has a stand-in for what it holds. What holds the makers' names and what reads a saved drive are cut out of
+# main.cpp as they stand there, each from its own first line to the line that begins what comes after it.
+.PHONY: handheld-maps-test
+test: handheld-maps-test
+handheld-maps-test:
+	@mkdir -p build/handheld-sdk && : > build/handheld-sdk/miniz.h
+	sed -n '/^namespace vendorLookup {$$/,/^\/\/ FILES: /p' firmware/ws_c5_35/src/main.cpp > build/handheld-sdk/makers_names.h
+	sed -n '/^namespace drivefacts {$$/,/^static void task(void\*) {$$/p' firmware/ws_c5_35/src/main.cpp | sed '$$d' > build/handheld-sdk/saved_drive.h
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ibuild/handheld-sdk $(KIT) tests/handheld_maps_test.cpp -o build/handheld-maps-test
+	./build/handheld-maps-test
 
 .PHONY: manager-watch-test
 test: manager-watch-test
@@ -381,6 +417,14 @@ pairing-preview:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/pairing_preview.cpp -o build/pairing-preview
 	cd build/pairing-renders && ../pairing-preview
 endif
+# An alert's DETAILS with what it says of earlier drives, at the three sizes: build/met-before-renders/*.ppm.
+ifneq ($(wildcard previews/met_before_preview.cpp),)
+.PHONY: met-before-preview
+met-before-preview:
+	@mkdir -p build/met-before-renders
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/met_before_preview.cpp -o build/met-before-preview
+	cd build/met-before-renders && ../met-before-preview
+endif
 # BOARD UPDATE at 800 by 480 as the application shows it, from made-up builds: build/board-update-renders/*.ppm.
 ifneq ($(wildcard previews/board_update_preview.cpp),)
 .PHONY: board-update-preview
@@ -416,6 +460,14 @@ way-heading-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/way_heading_test.cpp -o build/way-heading-test
 	./build/way-heading-test
+.PHONY: ble-follow-test board43-wiring-test
+test: ble-follow-test board43-wiring-test
+ble-follow-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/ble_follow_test.cpp -o build/ble-follow-test
+	./build/ble-follow-test
+board43-wiring-test:
+	@python3 tests/board43_wiring_test.py
 .PHONY: driven-way-test
 test: driven-way-test
 driven-way-test:
@@ -514,6 +566,8 @@ manager-packs-test:
 	python3 tests/map_pack_test.py
 	python3 tests/make_map_test.py
 	python3 tests/make_cameras_test.py
+	python3 tests/map_helper_test.py
+	python3 tests/maps_guide_test.py
 # SPECTRUM on the 4.3" board from sixteen energy readings (src/manager_spectrum.h): its arithmetic and its page.
 .PHONY: manager-spectrum-test
 test: manager-spectrum-test
@@ -789,6 +843,26 @@ manager-row-pace-test:
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/manager_row_pace_test.cpp -o build/manager-row-pace-test
 	./build/manager-row-pace-test
+
+# Which things were told on earlier drives (src/met_before.h), and what an alert's DETAILS says of it.
+.PHONY: met-before-test
+test: met-before-test
+met-before-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/met_before_test.cpp -o build/met-before-test
+	./build/met-before-test
+	python3 tests/met_before_wiring_test.py
+# The 4.3" board's own part of it, as it is written, over a folder for a card. The SDK's headers are empty ones here: the test has
+# stand-ins for what they hold.
+ifneq ($(wildcard firmware/s31_43c_manager/main/manager_met_run.h),)
+.PHONY: met-before-board-test
+test: met-before-board-test
+met-before-board-test:
+	@mkdir -p build/met-board-sdk/freertos
+	@for name in esp_heap_caps freertos/FreeRTOS freertos/semphr; do : > build/met-board-sdk/$$name.h; done
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ibuild/met-board-sdk -Ifirmware/s31_43c_manager/main tests/met_before_board_test.cpp -o build/met-before-board-test
+	./build/met-before-board-test
+endif
 
 # What a saved drive came to (src/drive_summary.h), and the same reader on a computer.
 .PHONY: drive-summary-test read-drive

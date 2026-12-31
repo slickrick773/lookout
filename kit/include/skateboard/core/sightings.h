@@ -1,4 +1,5 @@
 #pragma once
+#include "skateboard/core/own_watch.h"
 #include "skateboard/live_data.h"
 #include <array>
 #include <cstddef>
@@ -110,6 +111,11 @@ struct Watchlist {
     const WatchEntry* entries=nullptr;std::size_t count=0;
     const BleWatchEntry* ble=nullptr;std::size_t bleCount=0;
     const NameWatchEntry* names=nullptr;std::size_t nameCount=0;
+    // The holder's own list (own_watch.h), or null. All of it has one number, the one after every entry above:
+    // MY LIST, an alert at once. It goes before any other match, a HIGH too, since he asked for it by name.
+    const OwnWatch* own=nullptr;
+    uint16_t ownNumber() const {return own?static_cast<uint16_t>(count+bleCount+nameCount+1):0;}
+    bool isOwn(uint16_t watch) const {return own && watch==ownNumber();}
     // What a row's `watch` holds: address entries are numbered from one, BLE entries after
     // them, network-name entries after those. Two bytes, so the three lists together may hold
     // `most` entries; an entry past that is never matched.
@@ -128,6 +134,7 @@ struct Watchlist {
     }
     uint8_t tier(uint16_t watch) const {
         const uint8_t none=watchCorroborate;
+        if(isOwn(watch))return watchAlert;
         return !watch?none:watch<=count?entries[watch-1].tier:watch-count<=bleCount?ble[watch-count-1].tier:
                watch-count-bleCount<=nameCount?names[watch-count-bleCount-1].tier:none;
     }
@@ -136,6 +143,7 @@ struct Watchlist {
     bool stronger(uint16_t candidate,uint16_t current) const {
         if(!candidate)return false;
         if(!current)return true;
+        if(isOwn(candidate) || isOwn(current))return !isOwn(current);
         auto rank=[](uint8_t level){return level==watchAlert?3:level==watchWarn?2:1;};
         return rank(tier(candidate))>rank(tier(current));
     }
@@ -176,6 +184,7 @@ struct Watchlist {
         return best;
     }
     const char* label(uint16_t watch) const {
+        if(isOwn(watch))return OwnWatch::label;
         return !watch?"":watch<=count?entries[watch-1].label:watch-count<=bleCount?ble[watch-count-1].label:
                watch-count-bleCount<=nameCount?names[watch-count-bleCount-1].label:"";
     }

@@ -5,11 +5,11 @@ They have been watching you for years. Lookout watches back.
 A handheld that listens to Wi-Fi (2.4 and 5 GHz) and Bluetooth and tells you when a plate reader, camera, tracker or drone it knows is near.
 It says what matched and why. A match is a reason to look, not proof.
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Get v0.8.0](../../releases/latest) · [Release notes](docs/releases/v0.8.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Get v0.9.0](../../releases/latest) · [Release notes](docs/releases/v0.9.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
-<img src="docs/releases/v0.3.0/home.png" width="45%" alt="Home: a plate reader heard nearby, and what else is around">
-<img src="docs/releases/v0.3.0/alert.png" width="45%" alt="The alert: a plate reader, how strong, and that its maker's address gave it away">
+<img src="docs/releases/v0.3.0/home.png" width="30%" alt="Home: a plate reader heard nearby, and what else is around">
+<img src="docs/releases/v0.3.0/alert.png" width="30%" alt="The alert: a plate reader, how strong, and that its maker's address gave it away">
 </p>
 <p align="center"><sub>Drawn from the real pages, with made-up devices.</sub></p>
 
@@ -49,7 +49,7 @@ Never pick LARGE for a smaller one: it can overheat. The board cannot tell which
 - Plate readers and their battery packs.
 - Dash, body and action cameras.
 - Trackers that stay near you.
-- Drones, and the place they give up: the pilot, the take-off spot or a fixed point.
+- Drones, and the place they give up: the pilot, the take-off spot or a fixed point. [What a drone's page has](docs/DETECTION_COVERAGE.md#a-drones-page).
 - Gear from makers of police radar, lightbars and gunshot sensors, and police and trade radios. It knows them by their Wi-Fi or Bluetooth: it is
   not a radar detector.
 - Camera glasses, hacker tools, vehicle routers, adult toys.
@@ -63,12 +63,12 @@ Switch any family off.
 ## On the handheld
 
 <p align="center">
-<img src="docs/releases/v0.3.0/find.png" width="45%" alt="FIND: one device's signal, and the way to turn after one turn with a directional antenna">
-<img src="docs/releases/v0.3.0/radar.png" width="45%" alt="RADAR: every device on one scope">
+<img src="docs/releases/v0.3.0/find.png" width="30%" alt="FIND: one device's signal, and the way to turn after one turn with a directional antenna">
+<img src="docs/releases/v0.3.0/radar.png" width="30%" alt="RADAR: every device on one scope">
 </p>
 <p align="center">
-<img src="docs/releases/v0.3.0/spectrum.png" width="45%" alt="SPECTRUM: a Wi-Fi band as the radio hears it">
-<img src="docs/releases/v0.8.0/drive-map.png" width="45%" alt="DRIVE on a map: a recording under way, and an arrow where you are">
+<img src="docs/releases/v0.3.0/spectrum.png" width="30%" alt="SPECTRUM: a Wi-Fi band as the radio hears it">
+<img src="docs/releases/v0.8.0/drive-map.png" width="30%" alt="DRIVE on a map: a recording under way, and an arrow where you are">
 </p>
 <p align="center"><sub>FIND, RADAR, SPECTRUM and DRIVE. FIND is shown after a turn with a directional antenna, DRIVE with a map on the card.
 The drive is made up; the map is downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
@@ -78,6 +78,9 @@ The drive is made up; the map is downtown Chicago, © <a href="https://www.opens
 - HIGH, MED or LOW, alerts first and the rest under them. ACK takes one off HOME; ALERTS still lists it, marked SEEN.
 - **ALERT BEEP** says it out loud. Switch it off in SETTINGS, SOUND.
 - **MINE** marks a device as yours: it stops raising alerts.
+- **Your own watch names.** Write names to watch for in a small text file on the card, and Lookout alerts on those too. [How](docs/WATCH_NAMES.md).
+- **EARLIER.** An alert's DETAILS says on how many earlier drives the same thing was told, and when last.
+  [What it keeps, and how to wipe it](docs/DETECTION_COVERAGE.md#heard-on-earlier-drives).
 
 **Looking around**
 
@@ -92,11 +95,12 @@ The drive is made up; the map is downtown Chicago, © <a href="https://www.opens
 **Recording**
 
 - **REC** writes the drive to the card, GPS track and all, in the format of WiGLE, a public map of wireless networks. POI marks a spot. A saved
-  drive opens on its numbers and its track, with no map under it.
+  drive opens on its numbers and its track, over the map if the card has one there.
 - **MAP.** With a map file on the card, DRIVE shows your drive on it as you go. FOLLOW keeps you in the middle. An arrow is you moving, a dot is
   you stopped, a flag is the end of a finished drive. [Make your map](docs/MAPS.md).
-- **Mapped plate readers.** One more file marks on that map the ones OpenStreetMap volunteers have mapped. A mark is not something Lookout heard
-  and makes no sound, and no mark does not mean no reader.
+- **Mapped cameras.** One more file marks on that map the plate readers, police cameras and city cameras OpenStreetMap volunteers have
+  mapped. About ten seconds before one, an outlined bar says so: from the map, not heard. Two falling notes for a plate
+  reader, one short note for a police or city camera. No mark, or no word, does not mean no camera. [How](docs/MAPS.md#cameras-on-the-map).
 - **AUTO REC** starts by itself at the first GPS fix. Off until you ask.
 - **CAPTURE** writes a file for Wireshark. Off until you ask.
 - **Uploads.** Sends your drives to WiGLE, WarDrift and WDG Wars, sites that collect them. [Over your own Wi-Fi, only when you say](docs/UPLOADS.md).
@@ -124,7 +128,7 @@ A board without it says NOT PAIRED. [How to pair](docs/PAIR_YOUR_BOARDS.md).
 
 A node only listens until its handheld says otherwise. It does call out for a handheld by radio whenever it has power. [What Lookout sends](DISCLAIMER.md#what-it-sends).
 
-![The optional 4.3" board: HOME, DRIVE on a map, NODES and RADAR](docs/releases/v0.8.0/board-sheet.png)
+<p align="center"><img src="docs/releases/v0.8.0/board-sheet.png" width="62%" alt="The optional 4.3&quot; board: HOME, DRIVE on a map, NODES and RADAR"></p>
 
 <p align="center"><sub>The optional 4.3" board. Desk drawings: the devices and the drive are made up. The map is
 downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
@@ -194,15 +198,20 @@ Built on the [ESP32-C5-BSP](https://github.com/slickrick773/ESP32-C5-BSP) web do
 
 ## How it was checked
 
-- Against Skinwalker: 307 of the 314 rules the list held at v0.1.0 were sent over the air from its handheld and
-  matched here. What has been added to the list since is in
-  [the release notes](../../releases).
-- On rides: up to twelve nodes, about 13,000 networks and 5,000 to 7,000 Bluetooth addresses in eleven to twelve
-  minutes, no card error.
+- **At the desk.** About 170 test programs run on macOS and Ubuntu at every change published here.
+- **On the air.** [Skinwalker](https://github.com/slickrick773/skinwalker) sent 307 of the 314 rules the list held at v0.1.0, and Lookout matched
+  them. PWNAGOTCHI has been sent and told since. That proves the rule, not that every real device sends the sign.
+- **On the road, the handheld.** Twelve nodes and a phone, twenty minutes: 14,934 networks and 8,259 Bluetooth addresses. The phone's own log held
+  all but two of those networks.
+- **On the road, the 4.3" board.** Twenty-five nodes, six hours in one recording: 58,747 networks and 37,922 Bluetooth addresses, with no card
+  error, no restart and no lost row.
+- **Card out, card back.** The handheld's card was pulled on a drive with the map up and put back: the map came back by itself.
+- **Updates without a cable.** The 4.3" board updated twelve nodes over the air in one run. The handheld downloaded a new release over Wi-Fi,
+  installed it and restarted on it.
 
 ## Its other half
 
-<p align="center"><img src="media/skinwalker-boot.png" width="360" alt="Skinwalker's boot screen"></p>
+<p align="center"><img src="media/skinwalker-boot.png" width="240" alt="Skinwalker's boot screen"></p>
 
 [Skinwalker](https://github.com/slickrick773/skinwalker) is the test transmitter built against Lookout. It wears the signals Lookout is meant to catch, so the
 watch list gets proven on the air and not on paper.
@@ -230,12 +239,21 @@ idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # 
 | `kit/` | Skateboard: screens, tables, matching and the radio code for the chip |
 | `tests/` | Desk tests |
 | `web/flasher/` | The flasher page |
-| `tools/` | Scripts for a computer: maps, plate reader marks, makers' names, pairing |
+| `tools/` | Scripts for a computer: maps, camera marks, makers' names, pairing |
 | `docs/` | What each part does |
+
+## Coming next
+
+- One map across a state line.
+- Bluetooth Classic devices in recordings and in FIND, with an ESP32-S31-Zero node.
+- Lookout on Waveshare's 2.8" ESP32-C5 board.
+
+Plans change. Want something else, or to help with one of these? [Open an issue](../../issues).
 
 ## Send a change
 
-Pull requests are welcome, and most of the code runs without a board: [how to send one](CONTRIBUTING.md).
+Pull requests are welcome, and most of the code runs without a board: [how to send one](CONTRIBUTING.md). Found a security hole? [Report it
+privately](SECURITY.md).
 
 ## Disclaimer and licences
 

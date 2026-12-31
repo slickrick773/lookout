@@ -420,7 +420,7 @@ class CardFiles(unittest.TestCase):
         most = {"vendorsMost": 8 << 20, "imageMost": 3264 << 10, "descriptionMost": 1023, "textMost": 64 << 10}
         for name, value in (("vendorsMost", "8u*1024u*1024u"), ("imageMost", "3264u*1024u"), ("descriptionMost", "1023"), ("textMost", "64u*1024u")):
             self.assertIn("%s=%s;" % (name, value), header)
-        self.assertEqual({name: most[limit] for name, limit in re.findall(r'\{"([a-z0-9_.]+)",(\w+)\}', header) if not name.startswith("lookout_board_")}, A.CARD_MOST)
+        self.assertEqual({name: most[limit] for name, limit in re.findall(r'\{"([a-z0-9_.]+)",(\w+)\}', header) if not name.startswith("lookout_board_") and name != "lookout_watch.txt"}, A.CARD_MOST)   # The holder's own names: in no pack.
 
     def test_a_handheld_pack_carries_the_card_files(self):
         folder, nodes = self.pack()

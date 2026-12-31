@@ -2,7 +2,7 @@
 // Which Bluetooth Classic devices a node asks for their name, and the names it has been given. Plain C++, so the desk
 // can run it; the radio's part is firmware/s31_zero_node.
 //
-// By the owner's ruling (2026-12-28) every device that answers an inquiry without its whole name is asked, whatever it
+// Every device that answers an inquiry without its whole name is asked, whatever it
 // says it is: a module of Bluetooth 2.0 cannot put its name in its answer. Asking is a short contact with that one
 // device. Each is asked until it has said its name, three times at the most, and left alone after that until it has
 // gone unheard for ten minutes. A name given is put on that device's later answers.

@@ -25,7 +25,7 @@ public:
     // Heard round the circle: in `needSectors` of its parts at least, with no stretch of more than `gapMost` parts
     // together unheard. (It was 14 parts anywhere. A network the radio comes round to every two seconds is heard
     // in every other part of a quick turn, all the way round, and that says as much as 14 in a row; half a turn
-    // still says nothing. Seen on a handheld, 2026-12-18: 49 devices of 290 stopped at 8 to 13 parts.)
+    // still says nothing. Of 290 devices, 49 had stopped at 8 to 13 parts.)
     static constexpr int needSectors=10,gapMost=4,needSwingDb=4;
     static constexpr float showWithin=22,keepWithin=30;  // Degrees, one standard error.
     static constexpr uint32_t halfLifeMs=20000,goneMs=60000,silentMs=600,stillMs=3000;
@@ -59,11 +59,11 @@ public:
     // Call often with the way faced now: something heard several times a second that stops being
     // heard is hidden from here, not gone, and that is worth as much as a weak reading.
     // Silence is five of its usual gaps with nothing, and never less than `silentMs`: a network heard twice a
-    // second is not silent at 600 ms (seen on a handheld, 2026-12-18: the gaps were written down and the mark sat a
+    // second is not silent at 600 ms (the gaps were written down and the mark sat a
     // quarter turn off).
     // `listening` is false while the radio was away and could not have heard it (Wi-Fi's turn, for a
     // Bluetooth device): only time spent listening counts as silence, or every such turn would be
-    // written down as a weak reading (seen on a handheld, 2026-12-17: gaps of 2 to 3 s at the PARKED pace, now LINGER).
+    // written down as a weak reading (gaps of 2 to 3 s with SCAN PLAN at LINGER).
     void silence(float degrees,uint32_t ms,bool listening=true) {
         const uint32_t step=std::min<uint32_t>(300,ms-tickMs_);tickMs_=ms;
         hold(degrees,ms,step);

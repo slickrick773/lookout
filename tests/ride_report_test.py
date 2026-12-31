@@ -1,7 +1,7 @@
 """The ride report on a made-up card: made-up names, locally administered addresses."""
 from pathlib import Path
 import importlib.util
-import io
+import os,io
 import sys
 import tempfile
 sys.dont_write_bytecode=True
@@ -87,6 +87,13 @@ with tempfile.TemporaryDirectory(prefix='lookout-ride-report-test-') as temp:
     assert figures(together,'2.4 GHz channel 1')==['0','0'] and figures(together,'2.4 GHz channel 11')==['1','1']   # Strongest over both drives.
     assert figures(together,'All')==['5','3'] and 'In both 2, only Lookout 3, only the phone 1, either 6.' in together
     assert 'Phone rows outside every drive\'s time: 1 ' in text
+    # After DELETE OLD LOGS the numbers begin again below the file that was open then: the date says which is newest, and the report says so.
+    stale=home/'Logs/Channels/lookout_channels_047.csv';stale.write_text(chans.replace(',10,40',',999,40'));os.utime(stale,(1,1))
+    out=io.StringIO();ride.report(card,wanted=[2],phone=phone,out=out);text2=out.getvalue()
+    assert 'channels file: lookout_channels_001.csv' in text2 and 'taken by its date; lookout_channels_047.csv has a higher number' in text2,text2
+    out=io.StringIO();ride.report(card,wanted=[2],channels=stale,out=out);assert 'channels file: lookout_channels_047.csv' in out.getvalue() and 'taken by its date' not in out.getvalue()
+    os.utime(stale,(2**31,2**31));out=io.StringIO();ride.report(card,wanted=[2],out=out);assert 'channels file: lookout_channels_047.csv' in out.getvalue() and 'taken by its date' not in out.getvalue()
+    stale.unlink()
     # Named drives, no phone; each channel on its own; and a drive that is not there.
     out=io.StringIO();ride.report(home,wanted=[2],each=True,out=out);alone=out.getvalue()
     assert 'Phone' not in alone.split('Matched')[0] and figures(alone.split('Channel ')[1],'36')==['60','60.0','%','120','2.00']
@@ -131,4 +138,25 @@ with tempfile.TemporaryDirectory(prefix='lookout-ride-report-test-') as temp:
     assert lines[3:5]==[['TESTTOY','BLE','corroborate','2','2'],['TESTMARK','BLE','corroborate','1','1']]
     assert 'Told to the owner (warn or alert): 3 addresses, 1.8 a minute; marked only: 2.' in part
     out=io.StringIO();ride.report(card,wanted=[2],matches=home/'Logs/Alerts/skateboard_matches_001.csv',out=out);assert 'Matches: none in this stretch.' in out.getvalue()
+    # Names heard both open and locked: how many, how many by one maker, how many open from two addresses within ten minutes.
+    def net(address,name,when,auth):return '%s,%s,%s,2030-01-02 %s,6,0,-60,0,0,0,0,,,WIFI\n'%(address,name,auth,when)
+    lock,free='[WPA2-PSK-CCMP][ESS]','[ESS]';a,b='02:00:5e:00:00:%02x','06:00:5e:00:00:%02x'
+    names=HEAD+net(a%1,'TESTPAIR','10:00:00',free)+net(b%1,'TESTPAIR','10:20:00',lock)                                   # Two makers', heard apart.
+    names+=net(a%2,'TESTMAKER','10:00:00',free)+net(a%3,'TESTMAKER','10:00:01',lock)+net(b%2,'TESTMAKER','10:00:02',lock)   # One of its locked ones is the open one's maker's.
+    names+=net(a%4,'TESTTOWN','10:00:00',free)+net(a%5,'TESTTOWN','10:09:59',free)+net(b%4,'TESTTOWN','10:00:01','[WEP][ESS]')              # Two open within ten minutes.
+    names+=net(a%6,'TESTLATE','10:00:00',free)+net(a%7,'TESTLATE','10:10:00',free)+net(b%6,'TESTLATE','10:00:01','[WPA3-SAE][ESS]')        # Ten minutes apart: not shared.
+    names+=net(a%8,'TESTBOTH','10:00:00',free)+net(a%9,'TESTBOTH','10:01:00',free)+net(a%10,'TESTBOTH','10:00:01',lock)                   # One maker's, and shared: counted in each.
+    names+=net(a%11,'TESTSELF','10:00:00',free)+net(a%11,'TESTSELF','10:01:00',lock)                                     # One address both ways is not two networks.
+    names+=net(a%12,'','10:00:00',free)+net(b%12,'','10:00:01',lock)+net(a%13,'TESTOPEN','10:00:00',free)+net(b%14,'TESTLOCK','10:00:00',lock)
+    # A damaged address, open or locked, is no network of a name, and does not stop the report.
+    for spoiled in ('02:00:5e:0','zz:00:5e:00:00:20','','02:00:5e:00:00:20:21'):names+=net(spoiled,'TESTSPOILED','10:00:00',free)+net(b%15,'TESTSPOILED','10:00:01',lock)+net(a%16,'TESTTORN','10:00:00',free)+net(spoiled,'TESTTORN','10:00:01',lock)
+    assert ride.same_maker('02:00:5e','00:00:5e') and not ride.same_maker('02:00:5e','06:00:5e') and not ride.same_maker('02:00:5e','02:01:5e')   # Prefixes alone.
+    (home/'Drives/Drive 004').mkdir();(home/'Drives/Drive 004/Sightings.csv').write_text(names)
+    out=io.StringIO();ride.report(card,wanted=[4],out=out);text=out.getvalue()
+    assert 'Network names heard both open and locked: 5; of them by the same maker 2, open from two addresses within ten minutes 2.' in text
+    for secret in ('TEST','00:5e'):assert secret not in text,secret
+    # Drives together: a name open in one and locked in another is heard both ways.
+    (home/'Drives/Drive 005').mkdir();(home/'Drives/Drive 005/Sightings.csv').write_text(HEAD+net(b%13,'TESTOPEN','11:00:00',lock))
+    out=io.StringIO();ride.report(card,wanted=[4,5],out=out);text=out.getvalue().split('== All 2 drives together')
+    assert 'both open and locked: 0;' in text[0] and 'both open and locked: 6; of them by the same maker 2,' in text[1]
 print('ride report: counts only; drives chosen by the phone\'s time, matched to recordings by length; restarts counted from nought')

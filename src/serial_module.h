@@ -1,6 +1,6 @@
 #pragma once
 // Whether a Bluetooth Classic device wears the name a serial module leaves its factory with. Plain C++, so the desk
-// can run it. A medium, by the owner's ruling (2026-12-28): such a module is a hobby part as often as anything else,
+// can run it. A medium: such a module is a hobby part as often as anything else,
 // and of the 64 card skimmers in the Bluetana study (USENIX Security 2019) 36 still had their module's own name.
 //
 // The names, each where it was read: HC-05 and HC-06 and RNBT- with four figures, that study; RN42- with four figures

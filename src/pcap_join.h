@@ -5,7 +5,7 @@
 namespace lookout::pcap {
 // The card's writer moves bytes, not records: when a file is lost it starts another and
 // writes again from the last sync, wherever in a record that fell. A capture file that began
-// part-way through a record would not read in Wireshark (the pull of 2026-12-06: the second
+// part-way through a record would not read in Wireshark (after one pull the second
 // file began with the last 22 bytes of a frame). So this follows the records as they pass and
 // keeps the start of the one a sync falls inside; a new file is given that start first and so
 // begins on a whole record. The file that was lost may end in a cut record, and what it kept

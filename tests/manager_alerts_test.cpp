@@ -3,9 +3,11 @@
 // a dimmed screen, and what a drone says of itself from a frame the board's own radio heard. One board at the
 // desk, wired as the firmware wires its own, with what nodes hand over going in by the node link's own frames.
 // Made-up names, locally administered addresses and a made-up place within a degree of 0,0 throughout.
+#include "drone_relay.h"
 #include "device_tracker.h"
 #include "lookout_app.h"
 #include "manager_alerts.h"
+#include "twin_room.h"
 #include "manager_solo.h"
 #include "manager_feed.h"
 #include "network_tracker.h"
@@ -92,7 +94,7 @@ struct Board {
         p.gps=hand.any() && hand.sinceMs(ms)<Heard::otherFreshMs;p.fix=here.fix?1:0;p.latitude=here.latitude;p.longitude=here.longitude;
         app->power(p,ms);app->tick(ms);
         lamp.after(app->dimAfterMs());
-        if(wake.step(app->notices().posted()))lamp.wake(ms);
+        if(wake.step(app->noticesTold()))lamp.wake(ms);
     }
     void run(uint32_t until) {for(;next<=until;next+=100)step(next);}
     // What a node hands over, by the link's own frames.
@@ -235,10 +237,10 @@ int main() {
         Heard hand;nl::PositionNow p;p.marks=nl::HasFix;p.latitudeE7=nl::degreesE7(north);p.longitudeE7=nl::degreesE7(-east);
         const auto lines=[&](uint32_t handAt,uint32_t foundAt) {
             assert(hand.take(handEnd,p,handAt));at.set(alerts::placeOf(hand,foundAt));
-            Findings air{[]{return at.now();}};
-            const uint8_t locked[6]{0x02,0,0x5E,0,1,1},open[6]{0x02,0,0x5E,0,1,2};
+            WatchedAir air{[]{return at.now();}};
+            const uint8_t locked[6]{0x06,0,0x5E,0,1,1},open[6]{0x02,0,0x5E,0,1,2};
             const Net nets[]={{"BENCH NET",locked,false},{"BENCH NET",open,true}};const int8_t dbm[]={-60,-70};const uint8_t ch[]={1,6};
-            air.networks(nets,2,dbm,ch,foundAt);air.networks(nets,2,dbm,ch,foundAt+Findings::holdMs);
+            air.networks(nets,2,dbm,ch,foundAt);air.networks(nets,2,dbm,ch,foundAt+lookout::airalert::TwinWatch::holdMs);
             uint8_t kick[26]{0xC0,0};std::memset(kick+4,0xFF,6);std::memcpy(kick+10,locked,6);std::memcpy(kick+16,locked,6);
             for(int i=0;i<30;++i)air.frame(kick,sizeof kick,-50,1,foundAt+static_cast<uint32_t>(i)*20);
             std::vector<std::string> out;
@@ -367,8 +369,8 @@ int main() {
         assert(b.told()==2 && b.wake.wakes()==wakes+2 && !b.lamp.dimmed(312000));
         alerts::NoticeWake one;assert(!one.step(0) && one.step(3) && !one.step(3) && one.step(4) && one.wakes()==2);
     }
-    {   // What a drone says of itself. A node hands over the network and that it broadcasts Remote ID, which is
-        // all a node says of it: told at once, and its page has no more. Its beacon heard whole by the board's own
+    {   // What a drone says of itself. A node hands over the network and that it broadcasts Remote ID, which was
+        // all a node said of it before build 31: told at once, and its page has no more. Its beacon heard whole by the board's own
         // radio adds what it says, as far off and which way from where the handheld followed is.
         Store store;Board b(store);
         b.run(1000);b.position(north,east);b.network(drone,"MADE UP UAS",recon::networkRemoteId);b.run(2000);
@@ -400,6 +402,21 @@ int main() {
                 assert(list.give(0,self,[&](const uint8_t* f,std::size_t n){assert(own.feed->take(f,n,0));})==1);own.run(t);
             }
             assert(own.told()==1 && own.app->alerts().count()==1);own.openFirst();assert(own.field("MATCHED")=="ITS BROADCAST" && own.field("FLIGHT")=="IN THE AIR");
+        }
+        // Heard by a node alone, from build 31 on: the node hands on what the drone said, and the page is as if the board had
+        // heard it. The frame raises no alert by itself, and none a second time.
+        {
+            Store its;Board far(its);far.run(1000);far.position(north,east);
+            lookout::DroneRelay relay;heardBy=nullptr;static lookout::DroneRelay* at;at=&relay;
+            const auto was=skateboard::core::remoteIdHeard();
+            skateboard::core::remoteIdHeard()=[](const uint8_t address[6],const uint8_t* messages,std::size_t size){at->heard(address,messages,size,1500);};
+            assert(alerts::droneFrame(says.data(),says.size()) && relay.messages()==4);skateboard::core::remoteIdHeard()=was;
+            const uint8_t self[3]={0xAB,0,1};uint8_t frame[nl::maxFrame];
+            relay.visit(frame,sizeof frame,0,self,2000,[&](const uint8_t* f,std::size_t n){assert(lookout::takeDrone(*far.drones,f,n,2000,lookout::DroneFrom::Node));far.feed->take(f,n,0);return true;});
+            far.run(4000);assert(relay.handed()==1 && far.told()==0 && far.app->alerts().count()==0);
+            far.position(north,east);far.network(drone,"MADE UP UAS",recon::networkRemoteId);far.run(6000);
+            assert(far.told()==1 && far.app->alerts().count()==1);far.openFirst();
+            assert(far.field("FLIGHT")=="IN THE AIR" && far.field("DRONE IS")=="0.7 MI N" && far.field("PILOT IS")=="180 FT E");
         }
         // The board as it was: the same frames, and the page has none of it.
         Store other;Board was(other,true,false);

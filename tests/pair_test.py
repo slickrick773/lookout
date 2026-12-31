@@ -41,6 +41,9 @@ def boards(*each):
     return [pair.Board(f"port{i}", FakePort(*e.split()), again=0.5) for i, e in enumerate(each)]
 
 
+sent = []       # How often each board of the last run was handed a key.
+
+
 def run(those, work=pair.pair, **more):
     said = []
     more = {"seconds": 3, **({"wait": 3, "pause": 0.05} if work is pair.pair else {}), **more}
@@ -54,6 +57,7 @@ def run(those, work=pair.pair, **more):
             for i in range(0, 57):
                 assert key[i:i + 8].decode() not in text
                 assert not any(key[i:i + 8] in p.heard for p in made)
+    sent[:] = [bytes(port.sent).count(b"PAIR,TAKE,") for port in made]
     for port in made:
         port.process.kill()
         port.process.wait()
@@ -82,9 +86,10 @@ assert not good and "Two boards" in text and those[2].state == "open", text
 good, text, _ = run(boards("manager --key --give", "node --refuse-writes", "node", "node --die-at-line 2", "node --die-at-line 1"))
 assert not good and "port1: node, NOT PAIRED: it could not save the key" in text and "port3: node, NOT PAIRED: the port closed" in text, text
 assert "1 port did not answer" in text and "1 of 3 paired." in text, text
-# A board with another key is given this one; one that has it already is left alone.
+# A board with another key is given this one; one that has it already is given it again, and so is the giver.
 good, text, those = run(boards("manager --key --give", "handheld --key", "node --key"))
 assert good and "2 of 2 paired." in text, text
+assert all(sent), sent
 # FORGET is a node's; a board with a screen keeps its key.
 good, text, those = run(boards("manager --key", "node --key", "node"), pair.forget)
 assert good and "2 of 2 nodes have no key now." in text and those[0].state == "locked", text

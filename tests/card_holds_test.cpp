@@ -76,6 +76,9 @@ int main() {
         // The latest image there is what the nodes are set beside; one that is not whole does not count.
         assert(card(21,20,1).newest()==21 && card(0,20,1).newest()==20 && card(0,0,1).newest()==0);
         h=card(21,0,1);h.image[1]={ch::File::NotTheSame,30};assert(h.newest()==21);
+        // The Zero's image is numbered apart, and says nothing of a C5 board's.
+        assert(!h.s31());h.image[2]={ch::File::There,3112};assert(h.newest()==21 && h.s31()==3112);
+        h.image[2].state=ch::File::NotTheSame;assert(!h.s31());h.image[2]={};
         // The S31's row only when the card holds something for it.
         assert(ch::shown(h,0) && ch::shown(h,1) && !ch::shown(h,2));
         h.image[2]={ch::File::There,3101};assert(ch::shown(h,2));h.card=false;assert(!ch::shown(h,2));
@@ -84,10 +87,10 @@ int main() {
     // ---- The live nodes' builds, and how they stand against the card's.
     {
         char text[28],under[40];
-        auto say=[&](const uint16_t* builds,std::size_t count,uint16_t cardBuild) {
-            const auto f=ch::fleet(builds,count,cardBuild);ch::fleetText(text,sizeof text,f);ch::olderText(under,sizeof under,f,cardBuild);return f;
+        auto say=[&](const uint16_t* builds,std::size_t count,uint16_t cardC5,uint16_t cardS31=0) {
+            const auto f=ch::fleet(builds,count,cardC5,cardS31);ch::fleetText(text,sizeof text,f);ch::olderText(under,sizeof under,f,cardC5,cardS31);return f;
         };
-        say(nullptr,0,21);assert(!std::strcmp(text,"NONE HEARD") && !std::strcmp(under,"NONE OLDER THAN THE CARD'S 21"));
+        say(nullptr,0,21);assert(!std::strcmp(text,"NONE HEARD"));                            // The page has no such line then.
         const uint16_t twelve[12]={20,20,20,20,20,20,20,20,20,20,20,20};
         auto f=say(twelve,12,21);assert(f.nodes==12 && f.kinds==1 && f.older==12 && !f.needUsb);
         assert(!std::strcmp(text,"12 ON 20") && !std::strcmp(under,"12 OLDER THAN THE CARD'S 21"));
@@ -101,10 +104,28 @@ int main() {
         assert(!std::strcmp(text,"6 ON 9 TO 21") && !std::strcmp(under,"5 OLDER THAN 21, 2 NEED USB"));
         // The most a handheld takes, at the largest numbers: every word still whole.
         uint16_t many[32];for(std::size_t i=0;i<32;++i)many[i]=static_cast<uint16_t>(i&1?65534:10);
-        f=say(many,32,65535);assert(f.nodes==32 && f.older==32 && f.needUsb==16);
-        assert(!std::strcmp(text,"32 ON 10 TO 65534") && !std::strcmp(under,"32 OLDER THAN 65535, 16 NEED USB"));
+        f=say(many,32,3100,65535);assert(f.nodes==32 && f.older==32 && f.olderS31==16 && f.needUsb==16);
+        assert(!std::strcmp(text,"32 ON 10 TO 65534") && !std::strcmp(under,"32 OLDER, 16 NEED USB"));
         for(std::size_t i=0;i<32;++i)many[i]=static_cast<uint16_t>(65000+i);
-        say(many,32,65535);assert(!std::strcmp(text,"32 ON 65000-65031") && !std::strcmp(under,"32 OLDER THAN THE CARD'S 65535"));
+        say(many,32,3100,65535);assert(!std::strcmp(text,"32 ON 65000-65031") && !std::strcmp(under,"32 OLDER THAN THE CARD'S 65535"));
+        for(std::size_t i=0;i<32;++i)many[i]=static_cast<uint16_t>(i&1?3099:10);
+        say(many,32,3100);assert(!std::strcmp(under,"32 OLDER THAN 3100, 16 NEED USB"));
+
+        // A release's card holds all three images, and the Zero's number is always the greatest: each kind is set beside its own.
+        const uint16_t c5[12]={31,31,31,31,31,31,31,31,31,31,31,31};
+        f=say(c5,12,31,3112);assert(f.c5==12 && !f.s31 && !f.older && !std::strcmp(text,"12 ON 31") && !std::strcmp(under,"NONE OLDER THAN THE CARD'S 31"));
+        const uint16_t before[12]={30,30,30,30,30,30,30,30,30,30,30,30};
+        f=say(before,12,31,3112);assert(f.older==12 && !f.olderS31 && !std::strcmp(under,"12 OLDER THAN THE CARD'S 31"));
+        const uint16_t with[13]={31,31,31,31,31,31,31,31,31,31,31,31,3111};
+        f=say(with,13,31,3112);assert(f.c5==12 && f.s31==1 && f.older==1 && f.olderS31==1);     // The Zero alone is behind.
+        assert(!std::strcmp(text,"12 ON 31, 1 ON 3111") || !std::strcmp(text,"13 ON 31 TO 3111"));assert(!std::strcmp(under,"1 OLDER THAN THE CARD'S 3112"));
+        const uint16_t level[3]={31,3112,31};f=say(level,3,31,3112);assert(!f.older && !std::strcmp(under,"NONE OLDER THAN THE CARD'S"));
+        const uint16_t c5Behind[3]={30,3112,31};say(c5Behind,3,31,3112);assert(!std::strcmp(under,"1 OLDER THAN THE CARD'S 31"));
+        const uint16_t all[3]={30,3111,30};f=say(all,3,31,3112);assert(f.older==3 && f.olderS31==1 && !std::strcmp(under,"3 OLDER THAN THE CARD'S"));
+        const uint16_t zero[1]={3111};say(zero,1,31,3112);assert(!std::strcmp(under,"1 OLDER THAN THE CARD'S 3112"));
+        say(zero,1,31,0);assert(!std::strcmp(under,"NO IMAGE FOR THEM ON THE CARD"));           // C5 images alone, and no C5 board heard.
+        say(c5,12,0,3112);assert(!std::strcmp(under,"NO IMAGE FOR THEM ON THE CARD"));
+        const uint16_t edge[2]={nodeupdate::firstS31Build-1,nodeupdate::firstS31Build};f=say(edge,2,31,3112);assert(f.c5==1 && f.s31==1);
     }
     // ---- The pages, in both ways up.
     for(Size whole:{Size{480,320},Size{320,480}}) {
@@ -143,12 +164,18 @@ int main() {
         ch::Holds out;out.looked=true;app.card(out);assert(value("IMAGES")=="NO CARD" && value("XIAO IMAGE")=="(no such row)");painted();
         // Every word at its longest still fits the row.
         uint16_t many[32];for(std::size_t i=0;i<32;++i)many[i]=static_cast<uint16_t>(i&1?65534:10);
-        ch::Holds most=card(65535,65535,1);most.image[1]={ch::File::NotTheSame,65535};most.image[2]={ch::File::There,65535};
+        ch::Holds most=card(3100,3100,1);most.image[1]={ch::File::NotTheSame,65535};most.image[2]={ch::File::There,65535};
         app.live(many,32);app.card(most);
-        assert(value("NODES")=="32 ON 10 TO 65534" && under("NODES")=="32 OLDER THAN 65535, 16 NEED USB" && value("DONGLE IMAGE")=="NOT THE SAME" && value("S31 IMAGE")=="BUILD 65535");
+        assert(value("NODES")=="32 ON 10 TO 65534" && under("NODES")=="32 OLDER, 16 NEED USB" && value("DONGLE IMAGE")=="NOT THE SAME" && value("S31 IMAGE")=="BUILD 65535");
         painted();
         for(std::size_t i=0;i<32;++i)many[i]=static_cast<uint16_t>(65000+i);
-        app.live(many,32);assert(value("NODES")=="32 ON 65000-65031");painted();
+        app.live(many,32);assert(value("NODES")=="32 ON 65000-65031" && under("NODES")=="32 OLDER THAN THE CARD'S 65535");painted();
+        for(std::size_t i=0;i<32;++i)many[i]=static_cast<uint16_t>(i&1?3099:10);
+        app.live(many,32);assert(under("NODES")=="32 OLDER THAN 3100, 16 NEED USB");painted();
+        // The release's three images on the card, and twelve C5 nodes just updated: none is called older.
+        ch::Holds pack=card(31,31,58401);pack.image[2]={ch::File::There,3112};uint16_t now31[12];for(auto& b:now31)b=31;
+        app.card(pack);app.live(now31,12);assert(value("NODES")=="12 ON 31" && under("NODES")=="NONE OLDER THAN THE CARD'S 31" && value("S31 IMAGE")=="BUILD 3112");painted();
+        app.card(card(31,0,1));for(auto& b:now31)b=3111;app.live(now31,12);assert(under("NODES")=="NO IMAGE FOR THEM ON THE CARD");painted();
         // START and a recording are as before; once started the page is the update's own.
         app.perform(SectionApp::Primary);assert(app.wantsStart()==1);
         NodeUpdateApp::View view;view.running=true;app.view(view);

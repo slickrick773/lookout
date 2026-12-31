@@ -89,6 +89,11 @@ public:
         mapThere_=there;sampled_=false;rebuild();
         return first() && way_ && choice_;                     // The map comes or goes, or with CHANNELS chosen its MAP button does.
     }
+    // The card has a map and the board no memory for it now: said where its MAP button would be, until there is.
+    bool mapNoRoom(bool none) {                                // True if the page that shows is another now.
+        const bool was=lacksRoom();
+        mapNoRoom_=none;return first() && was!=lacksRoom();
+    }
     // The map is what the page shows, or would if DRIVE were open: a board that has little to spare draws and reads for it only then.
     bool mapShown() const {return first() && over();}          // Not under a question.
     // The size of the page's text, which is chosen in SETTINGS: what is touched over the way is then where it is drawn.
@@ -379,9 +384,16 @@ private:
                 p.label({body.x+2+word,y-distanceH,7*6*t.textScale,distanceH},wifidwell::label(live.pace),live.paceAuto?t.success:t.text,Align::Left,t.textScale);
             }
             p.fill({body.x,y,body.w,1},t.border);
-            const int beside=app_.offers()?action.x-mapButton(size).rect.x:0;      // MAP stands beside the other button's place, whether or not there is one now.
+            const int beside=app_.offers() || app_.lacksRoom()?action.x-mapButton(size).rect.x:0;   // MAP stands beside the other button's place, whether or not there is one now.
             p.label({body.x+2,y+1,body.w-action.w-beside-5,action.h},"NETWORKS BY CH",t.text,Align::Left,t.textScale);
             if(app_.offers())mapButton(size).paint(p,t);
+            else if(app_.lacksRoom()) {                        // Two small lines in its place, of nine letters each.
+                static constexpr const char* words="NO MEMORY FOR A MAP";
+                const Rect at=mapButton(size).rect;
+                char first[10];std::snprintf(first,sizeof first,"%.9s",words);
+                p.label({at.x,at.y+at.h/2-9,at.w,7},first,t.warning,Align::Center,1);
+                p.label({at.x,at.y+at.h/2+2,at.w,7},words+10,t.warning,Align::Center,1);
+            }
             if(app_.secondary_)secondary(size).paint(p,t);
             // Each band on its own scale, so a quiet 5 GHz still shows; four networks at least,
             // so one network on one channel is not a full bar.
@@ -518,6 +530,7 @@ private:
     // The way, when it is what the page shows; and whether the channels page has the button that shows it.
     DriveWay* over() const {return way_ && (!choice_ || (mapThere_ && !channels_))?way_:nullptr;}
     bool offers() const {return way_ && choice_ && mapThere_;}
+    bool lacksRoom() const {return way_ && choice_ && !mapThere_ && mapNoRoom_;}
     bool opensFiles() const {return current_==Saved && (csv()>=0 || track()>=0) && wayStatus_[0];}
     // The way's own button. Any tap here starts the input afresh; where the way is the only page it is done again with the next report.
     bool wayActs(skateboard::Action action) {
@@ -525,7 +538,7 @@ private:
         inputChanged_=inputChanged_ || !choice_;
         return true;
     }
-    DriveWay* way_=nullptr;bool choice_=false,mapThere_=false,channels_=false;int overText_=1;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
+    DriveWay* way_=nullptr;bool choice_=false,mapThere_=false,mapNoRoom_=false,channels_=false;int overText_=1;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
     Networks source_=nullptr;const void* context_=nullptr;
     std::array<int,recon::lowChannels.size()> low_{};
     std::array<int,ReconApp::surveyHighChannels.size()> high_{};

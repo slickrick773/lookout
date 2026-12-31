@@ -13,9 +13,8 @@
 //
 // WHERE IT DIFFERS FROM THE HANDHELD. The board has no GPS: a tag's places are the followed handheld's, up
 // to ten seconds old, and with no handheld heard, or one with no fix, a tag is told by the clock alone. A
-// drone's own words come only from this board's Wi-Fi radio, which sits on the meeting channel: Skateboard's
-// Bluetooth listener for this chip keeps the service's number and drops its message, and a node hands over
-// no more than that a network broadcasts one.
+// drone's own words come from this board's Wi-Fi radio, which sits on the meeting channel, from its Bluetooth, and
+// from its nodes (manager_drone_run.h).
 //
 // The list is kept under the handheld's own name for it ("mine", beside "settings"). It is this board's own:
 // a handheld's list is not read and not written.
@@ -42,7 +41,7 @@ static std::atomic<uint32_t> droneFrames{0};               // The radio's task c
 static uint32_t tagsAsked=0,tagsAlong=0;
 static const lookout::NetworkTracker* wifiList=nullptr;static const lookout::DeviceTracker* bleList=nullptr;static const lookout::ProbeTracker* askingList=nullptr;
 
-// In the loop's task, inside a pass: a tag on the list heard before its minutes are up.
+// In the loop's task, inside a pass or asked by the pages: a tag on the list heard before its minutes are up.
 static bool cameAlong(void*,const lookout::recon::DeviceRow& row) {
     if(!places || !followed)return false;
     ++tagsAsked;
@@ -60,11 +59,11 @@ static void begin(lookout::LookoutFeeds& feeds,lookout::NetworkTracker& wifi,loo
     wifi.alertAgainAfter(rules::againMinutes);ble.alertAgainAfter(rules::againMinutes);
     if(probers)probers->alertAgainAfter(rules::againMinutes);
     wifiList=&wifi;bleList=&ble;askingList=probers;followed=&hand;
-    if((places=make<lookout::TagPlaces>())){feeds.tagPlaces=places;ble.onStaying(cameAlong,nullptr);}
+    if((places=make<lookout::TagPlaces>())){feeds.tagPlaces=places;feeds.cameAlong=cameAlong;ble.onStaying(cameAlong,nullptr);}
     if((drones=make<lookout::DroneFacts>())) {
         feeds.drones=drones;
-        // Whoever reads a drone's broadcast on this board hands it here: this board's Wi-Fi today (frame, below).
-        skateboard::core::remoteIdHeard()=[](const uint8_t address[6],const uint8_t* messages,std::size_t size){drones->heard(address,messages,size);};
+        // Whoever reads a drone's broadcast on this board hands it here: its Wi-Fi (frame, below) and its Bluetooth.
+        skateboard::core::remoteIdHeard()=[](const uint8_t address[6],const uint8_t* messages,std::size_t size){drones->heard(address,messages,size,millis());};
     }
 }
 // In the radio's task: quick, nothing waited for, nothing printed. True for a drone's broadcast, which the list is
@@ -115,7 +114,7 @@ static void line(const lookout::LookoutApp& app) {
     if(askingList)raised+=askingList->alerted()+askingList->warned();
     std::printf("S31ALERTS,again_min=%u,raised=%lu,told=%lu,warned=%lu,notices=%lu,notice_wakes=%lu,mine=%u,mine_state=%u,tags_asked=%lu,tags_along=%lu,place=%d,"
                 "drone_frames=%lu,drone_read=%lu,drone_missed=%lu\n",static_cast<unsigned>(rules::againMinutes),(unsigned long)raised,(unsigned long)app.alertsTold(),
-                (unsigned long)app.warnsTold(),(unsigned long)app.notices().posted(),(unsigned long)notices.wakes(),static_cast<unsigned>(app.alerts().mine().count()),
+                (unsigned long)app.warnsTold(),(unsigned long)app.noticesTold(),(unsigned long)notices.wakes(),static_cast<unsigned>(app.alerts().mine().count()),
                 static_cast<unsigned>(mineKeep.state()),(unsigned long)tagsAsked,(unsigned long)tagsAlong,followed && rules::placeOf(*followed,millis()).fix,
                 (unsigned long)droneFrames.load(std::memory_order_relaxed),(unsigned long)(drones?drones->count():0),(unsigned long)(drones?drones->missed():0));
 }

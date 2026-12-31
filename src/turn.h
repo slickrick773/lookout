@@ -2,7 +2,7 @@
 // How far the handheld has been turned, from its gyro, about the line the accelerometer says is
 // up: right however it is held, with no need to know the sensor's axes. Pure. One task feeds it
 // (firmware/ws_c5_35/src/turn_run.h) fast enough that no part of a turn falls between two looks:
-// the SWEEP parked on 2026-12-01 looked once a screen draw, and left out gaps and the gyro's drift.
+// a look once a screen draw leaves out gaps and the gyro's drift.
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -1,4 +1,4 @@
-// Plate readers as mapped: the card's list and its index, what is kept of it for the map shown, and the marks.
+// Plate readers, and police and city cameras, as mapped, and spots not confirmed: the card's list and its index, what is kept of it for the map shown, and the marks.
 // Made-up places, all within a degree of nought, and made-up squares.
 #include "manager_cameras.h"
 #include "skateboard/presentation.h"
@@ -23,30 +23,43 @@ std::string words(std::size_t cells,std::size_t cameras,const char* first="looko
     std::string s=std::string(first)+"\nsource-date="+date+"\narea=MADE-UP COUNTY, ELSEWHERE\ncredit=(C) MADE-UP CONTRIBUTORS\ncells="+std::to_string(cells)+"\ncameras="+std::to_string(cameras)+"\n";
     s.resize(512,'\n');return s;
 }
-// The file as the contract has it: header, index, records.
-std::vector<uint8_t> file(std::vector<Place> places) {
+// The file as the contract has it: header, index, records; and, given any others, a second index and their records from the next whole block on.
+std::vector<uint8_t> file(std::vector<Place> places,std::vector<Place> others={}) {
     const auto key=[](const Place& p) {return (p.y>>20)<<12|p.x>>20;};
-    std::sort(places.begin(),places.end(),[&](const Place& a,const Place& b) {return std::make_tuple(key(a),a.y,a.x,a.kind)<std::make_tuple(key(b),b.y,b.x,b.kind);});
-    std::map<uint32_t,std::pair<uint32_t,uint32_t>> cells;
-    for(uint32_t i=0;i<places.size();++i){auto& c=cells.try_emplace(key(places[i]),i,0).first->second;++c.second;}
-    const auto head=words(cells.size(),places.size());std::vector<uint8_t> all(head.begin(),head.end());
-    for(const auto& c:cells){put(all,c.first);put(all,c.second.first);put(all,c.second.second);}
-    while(all.size()%512)all.push_back(0);
-    for(const auto& p:places) {
-        put(all,p.x);put(all,p.y);all.push_back(p.kind);all.push_back(static_cast<uint8_t>(p.looks.size()));
-        for(std::size_t i=0;i<5;++i)all.push_back(i<p.looks.size()?p.looks[i]:255);
-        all.push_back(0);
+    std::vector<uint8_t> all(512);std::size_t squares[2]{};
+    const auto part=[&](std::vector<Place>& these,std::size_t& cellCount) {
+        std::sort(these.begin(),these.end(),[&](const Place& a,const Place& b) {return std::make_tuple(key(a),a.y,a.x,a.kind)<std::make_tuple(key(b),b.y,b.x,b.kind);});
+        std::map<uint32_t,std::pair<uint32_t,uint32_t>> cells;
+        for(uint32_t i=0;i<these.size();++i){auto& c=cells.try_emplace(key(these[i]),i,0).first->second;++c.second;}
+        for(const auto& c:cells){put(all,c.first);put(all,c.second.first);put(all,c.second.second);}
+        while(all.size()%512)all.push_back(0);
+        for(const auto& p:these) {
+            put(all,p.x);put(all,p.y);all.push_back(p.kind);all.push_back(static_cast<uint8_t>(p.looks.size()));
+            for(std::size_t i=0;i<5;++i)all.push_back(i<p.looks.size()?p.looks[i]:255);
+            all.push_back(0);
+        }
+        cellCount=cells.size();
+    };
+    part(places,squares[0]);
+    auto head=words(squares[0],places.size());
+    if(!others.empty()) {
+        while(all.size()%512)all.push_back(0);
+        part(others,squares[1]);
+        const auto police=std::count_if(others.begin(),others.end(),[](const Place& p) {return p.kind==2;});
+        head.resize(head.find_last_not_of('\n')+2);
+        head+="other-cells="+std::to_string(squares[1])+"\npolice="+std::to_string(police)+"\nunconfirmed="+std::to_string(others.size()-static_cast<std::size_t>(police))+"\n";head.resize(512,'\n');
     }
+    std::copy(head.begin(),head.end(),all.begin());
     return all;
 }
 // A card: whether every read was inside the file and of whole blocks, how many, and after how many it is pulled.
 struct Card {
-    std::vector<uint8_t> file;unsigned reads=0,begins=0,open=0;long pulledAfter=-1;
+    std::vector<uint8_t> file;unsigned reads=0,begins=0,open=0;long pulledAfter=-1;uint64_t bad=UINT64_MAX;   // From `bad` on it cannot be read.
     bool begin() {++begins;if(pulledAfter==0)return false;++open;return true;}
     void end() {--open;}
     bool read(uint64_t offset,void* into,std::size_t bytes) {
         assert(open==1 && offset%512==0 && bytes && bytes<=512 && offset+bytes<=file.size() && (bytes==512 || offset+bytes==file.size()));
-        if(pulledAfter>=0 && !pulledAfter)return false;
+        if((pulledAfter>=0 && !pulledAfter) || offset>=bad)return false;
         if(pulledAfter>0)--pulledAfter;
         ++reads;std::memcpy(into,file.data()+offset,bytes);return true;
     }
@@ -55,7 +68,7 @@ struct Card {
 struct Kept {
     static constexpr std::size_t guard=8;
     std::vector<MappedCamera> memory;std::vector<uint8_t> block;std::size_t room;CameraCache<Card> cache;
-    explicit Kept(Card& card,std::size_t count=2048):memory(count+2*guard),block(512+2*guard,0xA5),room(count),cache(card,memory.data()+guard,count,block.data()+guard) {
+    explicit Kept(Card& card,std::size_t count=2048,uint8_t zoom=cam::zoom):memory(count+2*guard),block(512+2*guard,0xA5),room(count),cache(card,memory.data()+guard,count,block.data()+guard,zoom) {
         for(auto& c:memory){c.at={0xA5A5A5A5u,0x5A5A5A5Au};c.bearings=77;}
     }
     bool whole() const {
@@ -92,6 +105,12 @@ struct List final : MappedCameras {                         // Cameras straight 
     bool any() const override {return there;}
     bool whole() const override {return all_;}
     bool due(uint32_t) override {return false;}
+    bool wanted=true,othersAll=true;uint32_t policeThere=0,spotsThere=0;
+    uint32_t police() const override {return policeThere;}
+    uint32_t unconfirmed() const override {return spotsThere;}
+    void others(bool on) override {wanted=on;}
+    bool othersWhole() const override {return othersAll;}
+    void other(uint8_t kind,double north,double east) {add(north,east);all.back().kind=kind;++(kind==MappedCamera::Police?policeThere:spotsThere);}
     void add(double north,double east,std::initializer_list<int> degrees={}) {
         MappedCamera c;c.at=squares::share(north,east);for(const int d:degrees)c.bearing[c.bearings++]=static_cast<uint8_t>(d/2);all.push_back(c);
     }
@@ -414,5 +433,188 @@ int main() {
         assert(card.reads==reads);
         kept.cache.forget();way.changed();assert(way.moved(60000) && !way.map().markCount());
     }
-    std::printf("manager cameras: the card's list and its index by halving, squares kept while they are wanted, a card pulled, a list written over, and the marks: one a pole, its ways from zoom 14, none under 12, clipped, and nothing drawn otherwise without them\n");
+    {   // A second part, of police or city cameras and spots not confirmed: its head, and what ABOUT says of it.
+        auto f=file({{in(2047),in(2047)}},{{in(2047,9),in(2047),2},{in(2047,8),in(2047),3},{in(2050),in(2047),2}});cam::Header h;
+        const auto read=[&](const std::vector<uint8_t>& bytes) {return cam::parse(reinterpret_cast<const char*>(bytes.data()),512,bytes.size(),h);};
+        assert(read(f)==cam::Read::Good && h.cells==1 && h.cameras==1 && h.otherCells==2 && h.police==2 && h.unconfirmed==1 && h.others()==3);
+        assert(h.readers().end()==1024+16 && h.second().at==1536 && h.end()==2048+3*16 && h.end()==f.size() && h.readersAlone().end()==1024+16 && !h.readersAlone().others());
+        f.pop_back();assert(read(f)==cam::Read::Short && !h.any);f.push_back(0);
+        const auto as=[&](const char* was,const char* is) {auto g=f;const std::string head(g.begin(),g.begin()+512);const auto at=head.find(was);assert(at!=std::string::npos && std::strlen(was)==std::strlen(is));std::copy(is,is+std::strlen(is),g.begin()+static_cast<long>(at));return read(g);};
+        assert(as("police=2","police=x")==cam::Read::Lacking && as("police=2","polize=2")==cam::Read::Lacking && as("other-cells=2","other-cells=9")==cam::Read::Lacking && as("police=2","police=9")==cam::Read::Short);
+        assert(as("other-cells=2","other-cells=0")==cam::Read::Lacking && as("police=2","police=2")==cam::Read::Good);
+        cam::Words w;Packs::Line out[8];const Packs::Line lines[]={{"MAP","(C) MADE-UP CONTRIBUTORS",""},{"PACK 1","MADE-UP TOWN","Z11-16"}};
+        h.police=1547;h.unconfirmed=182;
+        assert(cam::about(h,w,"",lines,2,out,8)==4 && !std::strcmp(out[1].label,"PLATE READERS") && !std::strcmp(out[2].label,"POLICE/CITY CAMERAS") && !std::strcmp(out[2].value,"1,547 MAPPED") && !std::strcmp(out[2].hint,"+ 182 SPOTS NOT CONFIRMED") && !std::strcmp(out[3].label,"PACK 1"));
+        h.unconfirmed=1;cam::words(h,w);assert(!std::strcmp(w.spots,"+ 1 SPOT NOT CONFIRMED"));
+        h.unconfirmed=0;assert(cam::about(h,w,"",lines,2,out,8)==4 && !out[2].hint[0]);h.police=0;assert(cam::about(h,w,"",lines,2,out,8)==3);
+        assert(cam::about(h,w,"",nullptr,0,out,8)<=cam::aboutMost);
+    }
+    {   // Every kind from its own part and no other; none of the others unless they are wanted, and then not a block of them read.
+        std::vector<Place> readers,others;
+        for(uint32_t row=2040;row<2056;++row)for(uint32_t column=2030;column<2066;++column) {
+            if((row+column)%3)for(uint32_t i=0;i<1+column%3;++i)readers.push_back({in(column,1000+i),in(row,1000+i)});
+            if((row*column)%4)for(uint32_t i=0;i<1+row%4;++i)others.push_back({in(column,2000+i),in(row,2000+i),static_cast<uint8_t>(2+i%2),{7}});
+        }
+        others.push_back({in(2047,1),in(2047,1),1});readers.push_back({in(2047,1),in(2047,1),2});readers.push_back({in(2047,2),in(2047,2),3});others.push_back({in(2047,2),in(2047,2),9});   // Of the wrong part, and not known: passed by.
+        Card card;card.file=file(readers,others);Kept kept(card);assert(kept.load(card)==cam::Read::Good && kept.cache.police()>100 && kept.cache.unconfirmed()>100);
+        const auto count=[&](const std::vector<Place>& of,uint8_t kind,uint32_t west,uint32_t north,uint32_t east,uint32_t south) {
+            std::size_t n=0;for(const auto& p:of)n+=p.kind==kind && p.x>>20>=west && p.x>>20<=east && p.y>>20>=north && p.y>>20<=south;return n;};
+        std::mt19937 dice(5);
+        for(int i=0;i<400;++i) {
+            const uint32_t west=2028+dice()%38,north=2038+dice()%18,east=west+dice()%4,south=north+dice()%4;const bool wanted=i%3;kept.cache.others(wanted);
+            const MappedCamera* c=nullptr;const std::size_t n=kept.under(in(west),in(north),in(east),in(south),&c);std::size_t got[4]{};uint8_t last=1;
+            for(std::size_t k=0;k<n;++k){assert(c[k].kind>=1 && c[k].kind<=3 && (last==1 || c[k].kind!=1));last=c[k].kind;++got[c[k].kind];assert(c[k].bearings==(c[k].kind>1));}
+            assert(c && got[1]==count(readers,1,west,north,east,south) && got[2]==(wanted?count(others,2,west,north,east,south):0) && got[3]==(wanted?count(others,3,west,north,east,south):0));
+            assert(kept.cache.whole() && kept.cache.othersWhole() && kept.whole() && !card.open);
+        }
+        // The plate readers not wanted, or the spots not confirmed: none of them is given, the rest are as they were, and it is no want of anything.
+        for(const bool plates:{false,true})for(const bool spots:{false,true}) {
+            kept.cache.others(true);kept.cache.kinds(plates,spots);const MappedCamera* c=nullptr;const std::size_t n=kept.under(in(2044),in(2044),in(2047),in(2046),&c);std::size_t got[4]{};for(std::size_t k=0;k<n;++k)++got[c[k].kind];
+            assert(got[1]==(plates?count(readers,1,2044,2044,2047,2046):0) && got[2]==count(others,2,2044,2044,2047,2046) && got[3]==(spots?count(others,3,2044,2044,2047,2046):0) && got[2]);
+            assert(kept.cache.whole() && kept.cache.othersWhole() && !kept.cache.crowded());
+        }
+        kept.cache.kinds(true,true);
+        // Wanted or not is another asking: read again only when it changes, and fewer blocks without them.
+        kept.cache.forget();kept.load(card);kept.cache.others(false);const auto ask=[&] {return kept.under(in(2044),in(2044),in(2046),in(2046));};
+        unsigned was=card.reads;const std::size_t alone=ask();const unsigned few=card.reads-was;was=card.reads;ask();assert(card.reads==was);
+        kept.cache.others(true);assert(ask()>alone && card.reads-was>few);was=card.reads;ask();assert(card.reads==was);
+        // Pulled after any number of reads: in the plate readers' part nothing is kept, and in the other they are, and it is said that some are not there.
+        kept.cache.forget();kept.load(card);kept.cache.others(false);was=card.reads;ask();const unsigned first=card.reads-was;kept.cache.forget();kept.load(card);kept.cache.others(true);was=card.reads;ask();const unsigned takes=card.reads-was;
+        for(long after=0;after<static_cast<long>(takes);++after){
+            Kept k(card);k.load(card);card.pulledAfter=after;const bool readersIn=after>=static_cast<long>(first);
+            assert(k.under(in(2044),in(2044),in(2046),in(2046))==(readersIn?alone:0) && k.cache.whole()==readersIn && !k.cache.othersWhole() && !card.open && k.whole());card.pulledAfter=-1;
+        }
+        {   // The second part cannot be read: the plate readers stay, wherever the map goes. It is asked for again after five seconds, ten, twenty, and that part alone.
+            Kept k(card);k.load(card);cam::Header h;cam::parse(reinterpret_cast<const char*>(card.file.data()),512,card.file.size(),h);card.bad=h.second().at;
+            const auto look=[&](uint32_t at,std::size_t many) {const MappedCamera* c=nullptr;const std::size_t n=k.under(in(at),in(at),in(at+2),in(at+2),&c);assert(c && n==many && k.cache.whole() && k.whole() && !card.open);for(std::size_t i=0;i<n;++i)assert(c[i].kind==1);};
+            uint32_t now=1000;k.cache.due(now);look(2044,alone);assert(!k.cache.othersWhole() && k.cache.failures()==1);
+            unsigned begun=card.begins,failed=1;
+            for(const uint32_t wait:{5000u,10000u,20000u}) {
+                assert(!k.cache.due(now+wait-1));look(2044,alone);assert(card.begins==begun && k.cache.failures()==failed);
+                if(wait==10000)card.pulledAfter=0;assert(k.cache.due(now+=wait) && !k.cache.due(now));look(2044,alone);card.pulledAfter=-1;assert(card.begins==++begun && k.cache.failures()==++failed && !k.cache.othersWhole());
+            }
+            k.cache.others(false);const std::size_t there=k.under(in(2047),in(2047),in(2049),in(2049));assert(there>10 && k.cache.othersWhole());k.cache.others(true);   // Not wanted: nothing is owed.
+            look(2047,there);assert(k.cache.failures()==failed && !k.cache.othersWhole());   // Another part while it waits: the readers alone are read.
+            card.bad=UINT64_MAX;look(2047,there);assert(k.cache.due(now+=40000));const unsigned before=card.reads;
+            assert(k.under(in(2047),in(2047),in(2049),in(2049))>there && k.cache.othersWhole() && k.cache.whole());const unsigned again=card.reads-before;
+            Kept fresh(card);fresh.load(card);const unsigned from=card.reads;fresh.under(in(2047),in(2047),in(2049),in(2049));assert(card.reads-from>again);
+            assert(!k.cache.due(now+=99999));                  // Good again: nothing is waited for.
+        }
+    }
+    {   // By finer squares than the index's: all there is in those under the room, and nothing else, whatever corner it lies across.
+        std::vector<Place> readers,others;std::mt19937 dice(29);
+        for(int i=0;i<3000;++i)for(auto* of:{&readers,&others})of->push_back({in(2046)+dice()%(4*oneSquare),in(2046)+dice()%(4*oneSquare),static_cast<uint8_t>(of==&readers?1:2+i%2)});
+        for(auto& p:readers)p.kind=1;
+        Card card;card.file=file(readers,others);
+        for(const uint8_t zoom:{uint8_t{13},uint8_t{14},uint8_t{16}}) {
+            Kept kept(card,900,zoom);kept.load(card);const unsigned down=32u-zoom;
+            for(int i=0;i<300;++i) {
+                const uint32_t w=in(2046)+dice()%(3*oneSquare),n=in(2046)+dice()%(3*oneSquare),e=w+dice()%(oneSquare/2),s=n+dice()%(oneSquare/2);const bool wanted=i%2;kept.cache.others(wanted);
+                const auto there=[&](const std::vector<Place>& of) {return static_cast<std::size_t>(std::count_if(of.begin(),of.end(),[&](const Place& p) {return p.x>>down>=w>>down && p.x>>down<=e>>down && p.y>>down>=n>>down && p.y>>down<=s>>down;}));};
+                const MappedCamera* c=nullptr;const std::size_t got=kept.under(w,n,e,s,&c),want=there(readers)+(wanted?there(others):0);
+                assert(c && got==want && kept.cache.whole() && kept.cache.othersWhole() && !kept.cache.crowded() && kept.whole());
+            }
+        }
+        // More there than the room holds: said as that, and no write outside it.
+        Kept few(card,20,14);few.load(card);assert(few.under(in(2047),in(2047),in(2048),in(2048))==20 && few.cache.crowded() && !few.cache.whole() && few.cache.leftOut()>20 && few.whole());
+    }
+    {   // The room, by the densest there is on the list it was sized by: nine squares with 866 plate readers and 598 of the other
+        // kinds, four with 502 and 417. No plate reader is ever left out for another kind, however many of those there are.
+        const auto dense=[&](uint32_t across,std::size_t readers,std::size_t others,std::size_t room) {
+            std::vector<Place> a,b;for(std::size_t i=0;i<readers;++i)a.push_back({in(2047+static_cast<uint32_t>(i)%across,static_cast<uint32_t>(i)*100),in(2047+static_cast<uint32_t>(i)/across%across,static_cast<uint32_t>(i)*90)});
+            for(std::size_t i=0;i<others;++i)b.push_back({in(2047+static_cast<uint32_t>(i)%across,static_cast<uint32_t>(i)*80),in(2047+static_cast<uint32_t>(i)/across%across,static_cast<uint32_t>(i)*70),static_cast<uint8_t>(i%4?2:3)});
+            Card card;card.file=file(a,b);Kept kept(card,room);kept.load(card);const MappedCamera* c=nullptr;
+            const std::size_t n=kept.under(in(2047),in(2047),in(2046+across),in(2046+across),&c),want=std::min(readers,room);
+            for(std::size_t i=0;i<n;++i)assert((c[i].kind==1)==(i<want));
+            assert(n==std::min(room,readers+others) && kept.cache.whole()==(readers<=room) && kept.cache.othersWhole()==(readers+others<=room) && kept.whole());
+            assert(kept.cache.leftOut()==readers-want && kept.cache.othersLeftOut()==others-(n-want));
+        };
+        dense(3,866,598,1024);dense(2,502,417,1024);dense(3,866,598,2048);dense(3,866,5000,1024);dense(3,1024,300,1024);dense(3,1100,300,1024);
+    }
+    {   // A list with two parts written over at random: every read inside the file, no write outside the rooms, no kind that is none.
+        std::vector<Place> a,b;for(uint32_t row=2045;row<2051;++row)for(uint32_t column=2030;column<2066;++column)for(uint32_t i=0;i<1+(row*column)%7;++i){a.push_back({in(column,i*9000),in(row,i*9000),1,{uint8_t(i*20)}});b.push_back({in(column,i*8000),in(row,i*7000),static_cast<uint8_t>(2+i%2)});}
+        const auto good=file(a,b);std::mt19937 dice(17);Card card;unsigned refused=0;std::size_t shown=0;
+        for(int turn=0;turn<4000;++turn) {
+            card.file=good;const std::size_t from=turn%4?512:0;
+            for(unsigned n=1+dice()%(turn%5?12:1500);n;--n)card.file[from+dice()%(turn%4?good.size()-512:512)]=turn%3?static_cast<uint8_t>(dice()):dice()%2?0xFF:0;
+            if(turn%7==0)card.file.resize(dice()%good.size());
+            Kept kept(card,turn%2?2048:100);if(kept.load(card)!=cam::Read::Good){++refused;continue;}
+            for(int ask=0;ask<4;++ask) {
+                const uint32_t x=2028+dice()%40,y=2044+dice()%8;const MappedCamera* c=nullptr;const std::size_t n=kept.under(in(x),in(y),in(x+dice()%6),in(y+dice()%5),&c);
+                assert(n<=kept.room && c && kept.whole() && !card.open);for(std::size_t i=0;i<n;++i)assert(c[i].kind>=1 && c[i].kind<=3 && c[i].bearings<=5);
+                shown+=n;
+            }
+        }
+        assert(refused>100 && shown>10000);
+    }
+    {   // Each kind's own shape, in one colour: no two of them alike, at every scale and from zoom 13 up, whole whatever the strips.
+        for(const Rect room:rooms)for(const int scale:{1,2,3})for(const int zoom:{13,14,16}) {
+            if(room.w<400 && scale==3)continue;
+            at(zoom);const double off=40*each16*(1<<(16-zoom));const auto& route=stood(0.5,0.5,0.5,0.5);Glass shape[4];int reach=0;
+            const auto cut=[&](const Glass& g) {
+                const auto m=map.mark(0);reach=4*scale+4;Glass one;
+                for(int y=-reach;y<=reach;++y)for(int x=-reach;x<=reach;++x)one.push_back(g[static_cast<std::size_t>(m.y+y)*wide+static_cast<std::size_t>(m.x+x)]);
+                return one;
+            };
+            for(uint8_t kind=1;kind<=4;++kind) {               // 4: a police or city camera on a plate reader's pole.
+                List list;map.cameras(&list);
+                if(kind==1)list.add(0.5+off,0.5+off);else if(kind<4)list.other(kind,0.5+off,0.5+off);
+                else {list.add(0.5+off,0.5+off);list.other(2,0.5+off,0.5+off);}
+                assert(map.place(room,scale,route,&maps) && map.markCount()==1 && map.marked() && list.wanted==(kind>1) && map.markKind(0)==(kind==4?1:kind) && map.markWithPolice(0)==(kind==4));
+                assert(map.kindsMarked()==(kind==4?6:1<<kind));
+                const auto g=draw(map);assert(g==draw(map,32) && g==draw(map,7));shape[kind-1]=cut(g);
+            }
+            for(int a=0;a<4;++a)for(int b=0;b<a;++b){int off_=0;for(std::size_t i=0;i<shape[a].size();++i)off_+=(shape[a][i]==slick.bright)!=(shape[b][i]==slick.bright);assert(off_>=(scale==1?5:12));}
+            // The diamond is hollow and the triangle solid, wide at the top and a point at the foot; the shared pole's diamond has its middle filled.
+            const int side=2*reach+1;const auto of=[&](int kind,int x,int y) {return shape[kind][static_cast<std::size_t>(y+reach)*static_cast<std::size_t>(side)+static_cast<std::size_t>(x+reach)];};
+            const int half=zoom>=14?2*scale+1:scale+2;
+            assert(of(0,0,0)==slick.background && of(1,0,0)==slick.bright && of(3,0,0)==slick.bright && of(1,half/2+1,-half)==slick.bright && of(1,half/2+1,half)!=slick.bright && of(1,0,half)==slick.bright);
+        }
+    }
+    {   // Which mark stands where kinds meet; the plate readers have the marks there are first; and further out than zoom 13 no other kind.
+        at(16);const Rect room=rooms[0];const auto& route=stood(0.5,0.5,0.5,0.5);List list;map.cameras(&list);
+        list.other(3,0.5+60*each16,0.5);list.other(2,0.5+60*each16,0.5+2*each16);list.other(3,0.5-60*each16,0.5);list.add(0.5-60*each16,0.5,{90});list.other(3,0.5,0.5+90*each16);
+        assert(map.place(room,3,route,&maps) && map.markCount()==3 && map.markKind(0)==1 && map.markKind(1)==2 && map.markKind(2)==3 && !map.markWithPolice(0) && map.kindsMarked()==14);
+        // 110 m apart they are one mark at zoom 13, the reader's with its middle filled, and a spot there has none; from zoom 16 each has its own. The guide says so.
+        for(const int zoom:{13,16})for(const uint8_t kind:{uint8_t{2},uint8_t{3}}) {
+            at(zoom);list.all.clear();list.add(0.5002,0.5002);list.other(kind,0.5002,0.5002+110*360/40075016.7);
+            assert(map.place(room,2,route,&maps) && map.markCount()==(zoom==13?1u:2u) && map.markWithPolice(0)==(zoom==13 && kind==2));
+        }
+        at(16);
+        list.all.clear();for(int y=0;y<26;++y)for(int x=0;x<20;++x){list.other(2,0.5+(y-13)*16*each16,0.5+(x-24)*16*each16);list.add(0.5+(y-13)*16*each16,0.5+(x+2)*16*each16);}
+        assert(map.place(room,1,route,&maps) && map.markCount()==MapTrail::mostMarks);std::size_t readers=0;for(std::size_t i=0;i<map.markCount();++i)readers+=map.markKind(i)==1;
+        assert(readers==512 && map.marksOver()==528);
+        for(const int zoom:{12,13}) {
+            at(zoom);list.all.clear();list.add(0.52,0.5);list.other(2,0.5,0.52);list.other(3,0.48,0.5);
+            assert(map.place(room,3,route,&maps) && list.wanted==(zoom==13) && map.markCount()==(zoom==13?3u:1u));
+        }
+    }
+    {   // What is said at the foot is true of what is marked, whole at every size: one kind, two, a spot nobody has confirmed, too far out, some left out.
+        for(const Rect room:rooms)for(const int scale:{1,2,3}) {
+            const auto& route=stood(0.5,0.5,0.5,0.5);List list;map.cameras(&list);
+            const auto says=[&](bool credited) {map.credited(credited);assert(map.place(room,scale,route,&maps));Words w;map.paint(w,slick);assert(!w.cut);std::string note;for(const auto& one:w.said)if(one.find("MAPPED")!=std::string::npos || one.find("SHOWN")!=std::string::npos || one.find("CONFIRMED")!=std::string::npos){assert(note.empty());note=one;}assert(note.size()<=41);return note;};   // 41 letters are what the handheld has between its buttons on its side.
+            const auto have=[&](bool reader,bool police,bool spot) {list.all.clear();list.policeThere=list.spotsThere=0;if(reader)list.add(0.5002,0.5002);if(police)list.other(2,0.5002,0.4998);if(spot)list.other(3,0.4999,0.5003);};
+            at(16);
+            have(true,false,false);assert(says(true)=="PLATE READERS AS MAPPED 2026-12-20" && says(false).empty());
+            have(false,true,false);assert(says(true)=="POLICE/CITY CAMERAS AS MAPPED 2026-12-20" && says(false).empty());
+            have(true,true,false);assert(says(true)=="READERS, POLICE/CITY MAPPED 2026-12-20");
+            have(false,false,true);assert(says(true)=="? A CAMERA BOUGHT, NOT CONFIRMED" && says(false).empty());
+            have(true,false,true);assert(says(true)=="CAMERAS MAPPED 2026-12-20, ? UNCONFIRMED");have(true,true,true);assert(says(true)=="CAMERAS MAPPED 2026-12-20, ? UNCONFIRMED");
+            list.othersAll=false;assert(says(false)=="SOME POLICE/CITY CAMERAS NOT SHOWN");list.all_=false;assert(says(false)=="SOME CAMERAS NOT SHOWN");list.othersAll=true;assert(says(false)=="SOME PLATE READERS NOT SHOWN");
+            list.all_=true;list.othersAll=false;have(true,false,true);assert(says(false)=="SOME UNCONFIRMED SPOTS NOT SHOWN");list.othersAll=true;
+            at(12);have(true,true,true);assert(says(true)=="PLATE READERS AS MAPPED 2026-12-20" && says(false)=="POLICE/CITY CAMERAS NOT SHOWN SO FAR OUT");have(true,false,true);assert(says(false)=="UNCONFIRMED SPOTS NOT SHOWN THIS FAR OUT");
+            at(11);assert(says(false)=="CAMERAS NOT SHOWN THIS FAR OUT");have(true,false,false);assert(says(false)=="PLATE READERS NOT SHOWN THIS FAR OUT");
+        }
+        map.credited(true);
+    }
+    {   // Another kind's first mark, long after the first of the plate readers was said: it is said again, once.
+        at(16);List list;list.add(0.5003,0.5003);list.policeThere=1;Way way;const auto& start=stood(0.5,0.5,0.5,0.5);way.from(&start,&maps);way.cameras(&list);way.room(rooms[0],3);
+        const auto said=[&](const char* what) {Words w;way.paint(w,slick);return w.has(what);};constexpr const char* one="PLATE READERS AS MAPPED 2026-12-20";constexpr const char* both="READERS, POLICE/CITY MAPPED 2026-12-20";
+        uint32_t now=1000;for(int i=0;i<4;++i){way.changed();way.moved(now+=1000);assert(said(one));}
+        for(int i=0;i<20;++i){way.changed();way.moved(now+=1000);said(one);}assert(!said(one));
+        list.other(2,0.5003,0.4997);way.changed();way.moved(now+=1000);assert(said(both));
+        for(int i=0;i<20;++i){way.changed();way.moved(now+=1000);said(both);}assert(!said(both) && !said(one));
+        list.all.pop_back();for(int i=0;i<9;++i){way.changed();way.moved(now+=1000);assert(!said(one));}
+    }
+    std::printf("manager cameras: the card's list and its index by halving, squares kept while they are wanted, a card pulled, a list written over, and the marks: one a pole, its ways from zoom 14, none under 12, police or city cameras and spots not confirmed in shapes of their own from 13 and never in a plate reader's place, clipped, and nothing drawn otherwise without them\n");
 }

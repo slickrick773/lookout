@@ -16,10 +16,16 @@
 //
 // And a radio node to its own board, of a run of frames that throw clients off, or a Pwnagotchi's beacon (fromRun).
 //
+// A match with the holder's own list (own_watch.h) has no number the other board would know: it goes as OwnWatch::onLink,
+// which is on no list, at a level of its own (HisLevel), which a board from before that leaves alone: told there as a manager's alert it
+// took the bar from that board's own. One that Lookout's own list raises as well goes
+// by its entry there, with a mark that it is his too (OnHisList), so that it has the place on the other board that it has without.
+//
 // Pure: frames in and out. No radio, no clock, no allocation. One caller at a time for each class: the board
 // keeps its tasks apart.
 #include "air_alerts.h"
 #include "skateboard/core/node_link.h"
+#include "skateboard/core/own_watch.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -37,6 +43,14 @@ inline uint16_t airRule(const char* word) {
 inline const char* airWord(uint16_t rule) {
     return rule==Pwnagotchi?airalert::pwnagotchiWord:rule==EvilTwin?airalert::twinWord:rule==DeauthFlood?airalert::floodWord:rule==Skimmer?skimmer::word:rule==SerialModule?serialmodule::word:nullptr;
 }
+// Marks of the product's own, beside the kit's (link::AlertMark), on an alert that is on the holder's own list too: that it is, and
+// that Lookout's own list tells it as a MED. Its level in the frame is his, HIGH.
+enum HisMark : uint8_t {OnHisList=0x80,MedOnLookouts=0x40};
+// The level of one that is on his list alone, HIGH where it is known.
+inline constexpr uint8_t HisLevel=4;
+inline bool hisAlone(const link::Alert& a) {return !(a.marks&link::AlertOffList) && a.entry==skateboard::core::OwnWatch::onLink;}
+inline bool ofHis(const link::Alert& a) {return hisAlone(a) || (!(a.marks&link::AlertOffList) && (a.marks&OnHisList));}
+inline uint8_t levelOfHis(const link::Alert& a) {return a.entry==skateboard::core::OwnWatch::onLink?0:a.marks&MedOnLookouts?1:2;}   // 0: on his list alone.
 // Which radio heard it, in the words a row and the card's log already use. Null: one with no meaning yet.
 inline const char* radioWord(uint8_t radio) {
     return radio==link::AlertWifi?"WIFI":radio==link::AlertBluetooth?"BLE":radio==link::AlertWifiClient?"WIFI CLIENT":nullptr;
@@ -123,18 +137,22 @@ public:
     explicit Teller(uint16_t first=0):number_(first) {}
     // A new alert, said from the next frame on. Its number is given here, whatever it came with. With every
     // place taken, the one said most gives way: it has had the most chances to be heard. Of two said as
-    // often, the one told first.
+    // often, the one told first. But one that is on the holder's list alone gives way before any of Lookout's own, and takes the
+    // place of none: with every place Lookout's it is not said on. One line of his can meet a street of networks.
     uint16_t tell(link::Alert alert,uint32_t nowMs) {
         std::size_t at=most;
         for(std::size_t i=0;i<most;++i)if(!slots_[i].left){at=i;break;}
         if(at==most) {
             at=0;
-            for(std::size_t i=1;i<most;++i)
-                if(slots_[i].left<slots_[at].left || (slots_[i].left==slots_[at].left &&
-                   static_cast<uint16_t>(number_-slots_[i].alert.number)>static_cast<uint16_t>(number_-slots_[at].alert.number)))at=i;
+            const auto older=[this](const Slot& a,const Slot& b){return static_cast<uint16_t>(number_-a.alert.number)>static_cast<uint16_t>(number_-b.alert.number);};
+            for(std::size_t i=1;i<most;++i) {
+                const Slot &a=slots_[i],&b=slots_[at];const bool his=hisAlone(a.alert);
+                if(his!=hisAlone(b.alert)?his:a.left!=b.left?a.left<b.left:older(a,b))at=i;
+            }
             ++gaveWay_;
         }
         alert.number=number_++;
+        if(slots_[at].left && hisAlone(alert) && !hisAlone(slots_[at].alert)){++told_;return alert.number;}
         slots_[at].alert=alert;slots_[at].toldMs=nowMs;slots_[at].left=sayings;
         ++told_;
         return alert.number;
@@ -142,10 +160,11 @@ public:
     // The frame to send now, written into `out`: its length, or 0 when none is due or nothing is unfinished.
     // `own` is the end of this board's address and `list` the sum of its list. The least said go first, then
     // the higher level, then the newer; one that does not fit beside those has the next frame.
+    // What is on the holder's list alone has the room that is left, and a frame of nothing else holds off none with one of Lookout's own.
     std::size_t step(uint8_t* out,std::size_t room,uint8_t network,const uint8_t own[3],uint16_t list,uint32_t nowMs) {
         lastCount_=0;
-        if(begun_ && nowMs-lastMs_<everyMs)return 0;
-        if(!unfinished())return 0;
+        bool lookouts=false;for(const Slot& s:slots_)lookouts|=s.left && !hisAlone(s.alert);
+        if(lookouts?begun_ && nowMs-lastMs_<everyMs:!unfinished() || (begun_ && nowMs-lastMs_<everyMs) || (begunHis_ && nowMs-lastHisMs_<everyMs))return 0;
         link::AlertsWriter writer(out,room);
         if(!writer.begin(network,own,list,sequence_))return 0;
         bool tried[most]{};
@@ -161,7 +180,8 @@ public:
             last_[lastCount_++]=static_cast<uint8_t>(best);--slots_[best].left;++said_;
         }
         if(!writer.count())return 0;
-        begun_=true;lastMs_=nowMs;++sequence_;++frames_;
+        if(lookouts){begun_=true;lastMs_=nowMs;}else {begunHis_=true;lastHisMs_=nowMs;}
+        ++sequence_;++frames_;
         return writer.size();
     }
     // The radio did not take the frame step() just made: its sayings do not count, and are said again.
@@ -185,13 +205,16 @@ public:
 private:
     struct Slot {link::Alert alert;uint32_t toldMs=0;uint8_t left=0;};
     static bool before(const Slot& a,const Slot& b,uint32_t nowMs) {
+        if(hisAlone(a.alert)!=hisAlone(b.alert))return hisAlone(b.alert);
         if(a.left!=b.left)return a.left>b.left;
-        if(a.alert.level!=b.alert.level)return a.alert.level>b.alert.level;
-        return nowMs-a.toldMs<nowMs-b.toldMs;
+        const auto level=[](const link::Alert& of){return ofHis(of)?levelOfHis(of):of.level;};      // By Lookout's own list, on his as well or not.
+        if(level(a.alert)!=level(b.alert))return level(a.alert)>level(b.alert);
+        if(a.toldMs!=b.toldMs)return nowMs-a.toldMs<nowMs-b.toldMs;
+        return static_cast<int16_t>(a.alert.number-b.alert.number)<0;                               // Told together: in that order, whatever place each has.
     }
     Slot slots_[most];
     uint8_t last_[most]{};std::size_t lastCount_=0;
-    uint16_t number_,sequence_=0;uint32_t lastMs_=0;bool begun_=false;
+    uint16_t number_,sequence_=0;uint32_t lastMs_=0,lastHisMs_=0;bool begun_=false,begunHis_=false;
     uint32_t told_=0,frames_=0,said_=0,refused_=0,gaveWay_=0;
 };
 
@@ -200,7 +223,9 @@ private:
 // take() and next() apart.
 class Heard {
 public:
-    static constexpr std::size_t remembered=32;    // Alerts lately taken, known again by sender and number.
+    // Alerts lately taken, known again by sender and number; and as many of those on the holder's list alone, apart: a street of
+    // them made a camera's number forgotten while it was still being said, and it was told again.
+    static constexpr std::size_t remembered=32;
     static constexpr std::size_t waitingMost=8;    // Taken and not yet asked for.
     // A sender says an alert out in well under a minute. After this long its number is forgotten, so a
     // sender started again, or one whose numbers have gone round, is not taken for repeating itself.
@@ -224,8 +249,9 @@ public:
         link::Alert a;
         while(reader.next(a)) {
             if(known(from,a.number,nowMs)){++repeats_;continue;}
-            if(waiting_==waitingMost){++noRoom_;continue;}      // Not remembered, so its next saying is taken.
-            Known& k=known_[knownAt_];knownAt_=(knownAt_+1)%remembered;
+            const bool his=hisAlone(a);
+            if(waiting_==waitingMost && (his || !letGoOfHis())){++noRoom_;continue;}      // Not remembered, so its next saying is taken.
+            Known& k=known_[his][knownAt_[his]];knownAt_[his]=(knownAt_[his]+1)%remembered;
             std::memcpy(k.from,from,3);k.number=a.number;k.atMs=nowMs;k.used=true;
             One& one=queue_[(first_+waiting_++)%waitingMost];
             one.alert=a;one.list=reader.list();std::memcpy(one.from,from,3);
@@ -249,10 +275,22 @@ public:
 private:
     struct Known {uint8_t from[3]{};uint16_t number=0;uint32_t atMs=0;bool used=false;};
     bool known(const uint8_t from[3],uint16_t number,uint32_t nowMs) const {
-        for(const Known& k:known_)if(k.used && k.number==number && !std::memcmp(k.from,from,3) && nowMs-k.atMs<forgetMs)return true;
+        for(const auto& room:known_)for(const Known& k:room)if(k.used && k.number==number && !std::memcmp(k.from,from,3) && nowMs-k.atMs<forgetMs)return true;
         return false;
     }
-    Known known_[remembered];std::size_t knownAt_=0;
+    // One of Lookout's own has come and all the places of what waits are taken: the newest that is only his gives its own up, and is
+    // taken at its next saying.
+    bool letGoOfHis() {
+        for(std::size_t n=waiting_;n--;) {
+            const One& one=queue_[(first_+n)%waitingMost];
+            if(!hisAlone(one.alert))continue;
+            for(Known& k:known_[1])if(k.used && k.number==one.alert.number && !std::memcmp(k.from,one.from,3))k.used=false;
+            for(;n+1<waiting_;++n)queue_[(first_+n)%waitingMost]=queue_[(first_+n+1)%waitingMost];
+            --waiting_;--taken_;++noRoom_;return true;
+        }
+        return false;
+    }
+    Known known_[2][remembered];std::size_t knownAt_[2]{};
     One queue_[waitingMost];std::size_t first_=0,waiting_=0;
     uint8_t lastFrom_[3]{};uint16_t lastSequence_=0;bool sequenced_=false;
     uint32_t frames_=0,taken_=0,repeats_=0,missed_=0,noRoom_=0,bad_=0;

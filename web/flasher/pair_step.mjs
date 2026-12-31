@@ -158,15 +158,17 @@ export class PairStep {
       if (givers.length > 1) return end('two', 'Two boards are giving a key. Press GIVE KEY on one alone. Nothing was changed.');
       key = await giver.key();
       if (!key) return end('nokey', `The key did not come from ${giver.name}: ${giver.problem}. Nothing was changed.`);
-      const others = known.filter(b => b !== giver), need = others.filter(b => b.state !== 'locked' || b.digits !== key.digits);
+      const others = known.filter(b => b !== giver), had = new Set(others.filter(b => b.state === 'locked' && b.digits === key.digits));
       if (!others.length) return end('alone', 'Only the board that gives the key answered. Add the others and press Pair again.');
-      this.say(`Giving the key to ${boards(need.length)}. Its six digits: ${spaced(key.digits)}.`);
+      // One that has it already is given it again: that lifts its start number, which a restored backup takes back (src/pairing.h).
+      this.say(`Giving the key to ${boards(others.length)}. Its six digits: ${spaced(key.digits)}.`);
       // Once begun, every board is let finish: Stop is not looked at between a board taking the key and saying so.
       this.check = () => {};
-      const took = await Promise.all(need.map(b => b.take(key, this.ms)));
-      const missed = need.filter((_, i) => !took[i]), paired = others.length - missed.length;
+      const took = await Promise.all(others.map(b => b.take(key, this.ms)));
+      await giver.take(key, this.ms);                // Its own too. A build from before this says no, and nothing is lost by it.
+      const missed = others.filter((_, i) => !took[i]), paired = others.length - missed.length;
       this.list([`${giver.name}: ${KINDS[giver.kind]}, gave the key, ${spaced(key.digits)}`,
-        ...others.map(b => missed.includes(b) ? `${b.name}: ${KINDS[b.kind]}, NOT PAIRED: ${b.problem}` : b.line()), ...notes]);
+        ...others.map(b => missed.includes(b) ? `${b.name}: ${KINDS[b.kind]}, ${had.has(b) ? 'had the key, NOT GIVEN IT AGAIN' : 'NOT PAIRED'}: ${b.problem}` : b.line()), ...notes]);
       return end(missed.length ? 'some' : 'paired', `${paired} of ${others.length} paired. The six digits on the screen that gave the key should be ${spaced(key.digits)}.`
         + (missed.length ? ' Press Pair again for the rest.' : ''), paired, others.length);
     } catch (why) {

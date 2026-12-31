@@ -2,6 +2,7 @@
 #include "battery_size.h"
 #include "card_holds.h"
 #include "handheld_sections.h"
+#include "own_watch.h"
 #include "time_zone.h"
 #include "skateboard/frame.h"
 #include "skateboard/runtime.h"
@@ -36,8 +37,8 @@ public:
         // TELL ME, and which families of alert are told at all.
         uint8_t alertMinimum=0;bool sound=true,cameras=true,trackers=true,droneId=true,vehicles=true;
         uint8_t volume=60;bool keyClick=true;                 // volume: 0 is muted
-        bool listenOnly=true;                                 // PASSIVE SCAN: both scans only receive, the default since 2026-12-17 by
-                                                              // the owner's word. It says nothing about anything else that sends
+        bool listenOnly=true;                                 // PASSIVE SCAN: both scans only receive, which is
+                                                              // the default. It says nothing about anything else that sends
                                                               // (a phone link, for one). Fewer Bluetooth names are heard this way.
         bool autoRec=false;                                   // Start a recording when the GPS has a fix.
         bool bridge=false;                                    // Show up to a phone as a wardriving node and stream networks to it.
@@ -45,7 +46,7 @@ public:
         BridgeApp bridgeApp=BridgeApp::WarDriveGo;
         bool captureWithRec=false;                            // A capture file for Wireshark beside every recording. Off until asked for: it holds the start of other people's frames (DISCLAIMER.md).
         bool toys=true,gear=true;                             // Two more families of alert: adult toys; radios and tools.
-        uint8_t wifiDwell=wifidwell::Balance;                 // SCAN PLAN: how the scan shares its time (wifi_dwell.h). BALANCE unless chosen (2026-12-23).
+        uint8_t wifiDwell=wifidwell::Balance;                 // SCAN PLAN: how the scan shares its time (wifi_dwell.h). BALANCE unless chosen.
         uint8_t crew=0;                                       // Which of the crew's themes a code has opened, a bit each.
         uint8_t zone=0;                                       // TIME ZONE, by its id in time_zone.h. 0 is UTC.
         uint8_t crewMore=0;                                   // The crew's themes after the first eight, a bit each.
@@ -53,7 +54,9 @@ public:
         bool scanLongStay=false;                              // CUSTOM: the longer stay on 1, 6 and 11.
         bool sharePosition=false;                             // Say where this board is, once a second, on the node link, for a board that shows the ride. Off until asked for: it is not encrypted, and anyone in range who knows the form reads it.
         bool takeAll=false;                                   // TAKE ALL: this board takes a node from a board that is only on (board_standing.h). Off until the owner sets it; nothing without NODES.
-        bool skimmers=true;                                   // SKIMMER SEARCH: a node that has Bluetooth Classic calls out for devices, whatever PASSIVE SCAN is, and one like a skimmer's radio is told. On, by the owner's word (2026-12-28).
+        bool skimmers=true;                                   // SKIMMER SEARCH: a node that has Bluetooth Classic calls out for devices, whatever PASSIVE SCAN is, and one like a skimmer's radio is told. On unless switched off.
+        bool mappedReaders=true;                              // MAPPED ALPR: tell of a plate reader on the card's map as the board comes up to it (reader_ahead.h).
+        bool mappedCityCams=true;                             // MAPPED CITY CAMS: and of a camera the police or a city runs.
         constexpr uint16_t opened() const {return static_cast<uint16_t>(crew|crewMore<<8);}
     };
     // A saved record is believed for its length and no further: a value outside what its row can show is put
@@ -107,6 +110,8 @@ public:
     uint8_t volume() const {return values_.volume;}
     bool keyClick() const {return values_.keyClick;}
     bool sound() const {return values_.sound;}
+    bool mappedReaders() const {return values_.mappedReaders && values_.alertMinimum<2;}   // TELL ME at NOTHING is nothing of these either.
+    bool mappedCityCams() const {return values_.mappedCityCams && values_.alertMinimum<2;}
     bool listenOnly() const {return values_.listenOnly;}
     bool autoRec() const {return values_.autoRec;}
     bool captureWithRec() const {return values_.captureWithRec;}
@@ -166,7 +171,7 @@ public:
     // More for ABOUT, from a board that has it to say (the manager's map packs): a caption, a value and a word
     // under it for each, shown after MAP as they are given. Kept by whoever gives them.
     struct AboutLine {const char* label,*value,*hint;};
-    void aboutLines(const AboutLine* lines,std::size_t count) {aboutLines_=lines;aboutCount_=lines?static_cast<uint8_t>(std::min<std::size_t>(count,9)):0;rebuild();}
+    void aboutLines(const AboutLine* lines,std::size_t count) {aboutLines_=lines;aboutCount_=lines?static_cast<uint8_t>(std::min<std::size_t>(count,10)):0;rebuild();}
     // This board's own addresses, for ABOUT. Shown there and nowhere else: not logged, not recorded.
     // A board that sends nothing on Bluetooth gives no address for it, and ABOUT then says nothing of one.
     void deviceAddress(const uint8_t wifi[6],const uint8_t ble[6]) {
@@ -187,6 +192,15 @@ public:
         for(std::size_t b=0;b<cardholds::boards;++b)cardholds::imageText(cardText_[1+b],sizeof cardText_[1+b],now,b);
         rebuild();
     }
+    // The holder's own watch names (own_watch.h): how many are in use, or why there is none, at the end of ALERTS. A
+    // product that never says has no such row.
+    void ownList(const ownwatch::Shown& now) {
+        if(ownSaid_ && now==own_)return;
+        own_=now;ownSaid_=true;now.value(ownText_,sizeof ownText_);now.hint(ownHint_,sizeof ownHint_);rebuild();
+    }
+    // The board has no memory for MAPPED ALPR and MAPPED CITY CAMS now, though the card has a list and one is on: their rows say so. A product that never
+    // says shows none of it.
+    void mappedNoRoom(bool none) {if(none!=mappedNoRoom_){mappedNoRoom_=none;rebuild();}}
     // A code was typed: the crew's theme `i` joins THEME and is put on. Below nought hides them all again.
     void crew(int i) {
         if(i<0){values_.crew=values_.crewMore=0;if(!themeOpen(values_.theme,0))values_.theme=defaultTheme;}
@@ -334,6 +348,8 @@ private:
             else if(index==5)v.toys=!v.toys;
             else if(index==6)v.gear=!v.gear;
             else if(index==7)v.skimmers=!v.skimmers;
+            else if(index==8)v.mappedReaders=!v.mappedReaders;
+            else if(index==9)v.mappedCityCams=!v.mappedCityCams;
             break;
         case Scanning:
             if(index==0)v.listenOnly=!v.listenOnly;
@@ -439,6 +455,9 @@ private:
             add("ADULT TOYS",K::Toggle,"","TOYS HEARD NEARBY",v.toys);
             add("RADIOS + TOOLS",K::Toggle,"","POLICE RADIOS, FLIPPER",v.gear);
             add("SKIMMER SEARCH",K::Toggle,"","BT CLASSIC NODES CALL OUT",v.skimmers);
+            add("MAPPED ALPR",K::Toggle,"",mappedNoRoom_?"NO MEMORY FOR IT NOW":"FROM THE MAP, NOT HEARD",v.mappedReaders);
+            add("MAPPED CITY CAMS",K::Toggle,"",mappedNoRoom_?"NO MEMORY FOR IT NOW":"FROM THE MAP, NOT HEARD",v.mappedCityCams);
+            if(ownSaid_)add("MY LIST",K::Info,ownText_,ownHint_,false,own_.wrong()?R::Warning:R::Count);
             break;
         case Scanning:
             add("PASSIVE SCAN",K::Toggle,"","LISTEN ONLY, ASK NOTHING",v.listenOnly);
@@ -521,8 +540,9 @@ private:
     skateboard::StatusItem shell_{};skateboard::Action shellAction_=0;
     std::array<std::array<char,12>,4> text_{};
     bool boardUpdate_=false,linkLocked_=false,manages_=false;const char* pairing_=nullptr;
+    ownwatch::Shown own_{};bool ownSaid_=false,mappedNoRoom_=false;char ownText_[20]{},ownHint_[28]{};
     cardholds::Holds holds_{};char cardText_[1+cardholds::boards][20]{};
-    std::array<skateboard::SettingItem,19> items_{};     // ABOUT with all it can say: nine of its own on a board with Bluetooth, nine lines, DEFAULTS.
+    std::array<skateboard::SettingItem,20> items_{};     // ABOUT with all it can say: nine of its own on a board with Bluetooth, ten lines, DEFAULTS.
     std::array<char,12> upload_{};skateboard::Role uploadRole_=skateboard::Role::Text;
     // SETTINGS has nine rows at most; TIME ZONE shows at most twelve at once.
     std::array<skateboard::ListRow,12> rows_{};skateboard::ListModel topModel_{};

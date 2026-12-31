@@ -4,7 +4,7 @@
 // A node works for whoever last sent it an Assign and, until now, kept nothing of that across a restart: it
 // started as anyone's, and the first board to answer its Hello had it. An update ends in a restart, so with two
 // boards in reach that manage, a node updated by one could come up as the other's and never tell the first
-// that it kept its new image (seen on the bench, 2026-12-24). Kept here, in memory the chip holds through a
+// that it kept its new image. Kept here, in memory the chip holds through a
 // restart, the node says its first Hellos to the board it had. Nothing else changes: fifteen visits unanswered
 // and it lets go, as it always has, and power really going leaves nothing here to find.
 //

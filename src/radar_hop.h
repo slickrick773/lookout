@@ -3,7 +3,7 @@
 //
 // A turn places a device by how its strength rises and falls round the circle, so it must be heard in most
 // parts of the circle (src/direction.h). The ordinary scan is on a network's channel about once in a 13 s
-// pass, and a turn of 50 s hears it in four parts at most (measured on a handheld, 2026-12-18: no Wi-Fi network
+// pass, and a turn of 50 s hears it in four parts at most (measured on a handheld: no Wi-Fi network
 // placed). So while RADAR is open and the holder is turning, the radio is borrowed between the scans' channels
 // (Skateboard's radio_guest.h) and goes round only the channels networks have been heard on, staying on each
 // long enough for one beacon. The scans carry on in the gaps, hearing less for as long as the turn lasts.

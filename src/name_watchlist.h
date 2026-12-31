@@ -5,11 +5,11 @@
 // The network names Lookout watches for: what a network calls itself, capitals or not, tried
 // when its address names nothing on the list.
 //
-// Where each comes from (November 13, 2026): they are the names another detector on this board
+// Where each comes from: they are the names another detector on this board
 // watches for, taken as facts and not as code. None has been seen by Lookout on a real device.
-// Each is a high alert all the same, by the owner's ruling of that day: a thing that calls
+// Each is a high alert all the same: a thing that calls
 // itself one of these is to be told as loudly as anything. A short start such as "AB2-" could
-// be somebody's home network: that is the cost of matching by name, and he accepts it.
+// be somebody's home network: that is the cost of matching by name.
 //
 // One the other detector has was left out, by the owner's choice: a deauther's default name,
 // which is also a common joke name for a network.
@@ -33,11 +33,11 @@ inline constexpr recon::NameWatchEntry nameWatchShippedEntries[]={
     // The three air events (PWNAGOTCHI, DEAUTH FLOOD, EVIL TWIN) are NOT names: src/air_alerts.h hands them to
     // the alert list itself, with their own levels, so a real network merely named one of them does not alert.
     // Dash cameras and action cameras, by how the camera names its own network when its owner has
-    // not renamed it (December 5, 2026). Most dash cameras use a general Wi-Fi chip, so their
+    // not renamed it. Most dash cameras use a general Wi-Fi chip, so their
     // address names no camera maker and the name is all there is. These are the makers' default
     // names as commonly reported, plus two general ones cheap dash cameras ship with; not from
-    // a registry, and none checked by us against a camera. Alerts by the owner's ruling of that
-    // day. A renamed camera is not caught, and a network somebody named so is.
+    // a registry, and none checked by us against a camera. Alerts all the
+    // same. A renamed camera is not caught, and a network somebody named so is.
     {"BlackVue","DASH CAM",recon::watchAlert},
     {"VIOFO","DASH CAM",recon::watchAlert},
     {"70mai","DASH CAM",recon::watchAlert},

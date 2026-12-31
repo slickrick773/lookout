@@ -8,10 +8,10 @@
 // each hearing a little less while the page is open; with the page closed nothing here runs.
 //
 // Not beside a phone. A Bluetooth link, or the advertising for one, has the radio booked at set
-// moments, and a turn taken across one stops the board (seen on a handheld, 2026-12-17: twice within
+// moments, and a turn taken across one stops the board (it did within
 // half a minute of the page opening with a phone connected). So the page sweeps only with the
 // phone link down and its advertising off: while it is open the bridge is switched off, which stops
-// the advertising and ends a phone's link (2026-12-18: no waiting on the phone).
+// the advertising and ends a phone's link: there is no waiting on the phone.
 // It sweeps once both are down, and the bridge comes back when the page is left.
 //
 // For the 0.1 ms of a burst the radio shuts everything out of 0x40820000 to 0x40840000. So the

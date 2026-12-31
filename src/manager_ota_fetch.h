@@ -5,7 +5,7 @@
 // build's bundle): the description first, which is small and signed, and only when UPDATE is tapped the image
 // it describes. What is decided here: where the two files are, what is asked of a server, what its answer's
 // first lines say, whether an answer that sends the board elsewhere is followed, and how much is taken.
-// The firmware's half is firmware/s31_43c_manager/main/manager_ota_run.h. Desk-built: on no board.
+// The firmware's half is firmware/s31_43c_manager/main/manager_ota_run.h.
 //
 // Nothing fetched is trusted for being fetched. The description is taken only if it is signed by the key this
 // build carries (manager_ota.h), and the image only if it is the size and the SHA-256 that description says.
@@ -20,7 +20,7 @@ namespace lookout::manager::ota::fetch {
 inline constexpr char releaseAddress[]="https://github.com/slickrick773/lookout/releases/latest/download/";
 
 constexpr std::size_t hostRoom=128,pathRoom=1792,headMost=16384,requestRoom=hostRoom+pathRoom+128;
-// headMost: GitHub's first lines were 5,583 and 5,725 bytes when read (2026-12-27), one line of 4,203 in each; 4,096 refused them.
+// headMost: GitHub's first lines were 5,583 and 5,725 bytes when read, one line of 4,203 in each; 4,096 refused them.
 constexpr unsigned turnsMost=3;                  // Answers that send the board elsewhere, followed for one file.
 constexpr unsigned hostsMost=1;                  // Of those, how many may name another host: the one that holds the files.
 constexpr uint32_t joinMostMs=30000,openMostMs=20000,quietMostMs=20000;   // Joining; a connection made; no byte.

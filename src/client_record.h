@@ -24,7 +24,7 @@ struct ClientRecord {
         char network[18]="",asked[2*sizeof row.name+3]="";
         if(probe) {                                              // Quoted; a quote in the name is doubled.
             std::size_t at=0;asked[at++]='"';
-            for(const char* c=row.name;*c;++c){if(*c=='"')asked[at++]='"';asked[at++]=*c;}
+            for(const char* c=row.name;*c;++c){if(*c=='"')asked[at++]='"';asked[at++]=*c>=32 && *c<127?*c:'_';}
             asked[at++]='"';asked[at]=0;
         } else {
             uint8_t b[6];

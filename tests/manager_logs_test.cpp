@@ -451,6 +451,17 @@ int main() {
         assert(second.finish(20001) && second.counts().nodeLines==1 && second.counts().coverageRows==2);
         const Csv two(slurp(logsAt+"/Coverage/lookout_coverage_001.csv"),CoverageRecord::header);
         assert(two.rows.size()==2 && two.number(1,"nodes_on")==0 && two.number(1,"live_nodes")==0);
+        // DELETE OLD LOGS while a drive is kept and again once it is over: the first start's logs go, and the four
+        // being written stay, the channels file among them, though nothing is written to it outside a drive.
+        const auto openNow=[&](const char* page) {return second.writing(page);};
+        const char* mine[]={"/Scan journals/lookout_journal_001.txt","/Coverage/lookout_coverage_001.csv","/Nodes/lookout_nodes_001.csv","/Channels/lookout_channels_001.csv"};
+        const auto left=[&] {for(const char* each:mine)if(!fs::exists(logsAt+each))return false;return true;};
+        assert(fs::exists(logsAt+"/Channels/lookout_channels_000.csv") && cf::purge(root,openNow)==5 && left());     // The four of the first start, and its match log.
+        assert(!fs::exists(logsAt+"/Channels/lookout_channels_000.csv") && fs::exists(std::string(root)+"/Lookout/Drives/Drive 000/Sightings.csv"));
+        Logs::Board over;over.now=40000;over.recording=false;
+        assert(again.feed->step(40000));
+        second.pass(*again.feed,*again.wifi,*again.ble,again.probers.get(),again.clients.get(),*again.deal,over,unlocked);
+        assert(second.finish(40001) && second.writing("/Lookout/Logs/Channels/lookout_channels_001.csv") && cf::purge(root,openNow)==0 && left());
     }
 
     // --- A card that refuses: nothing is lost while the queue has room, and what was not yet safe is written

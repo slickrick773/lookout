@@ -5,7 +5,7 @@
 // page is src/board_update_app.h: all three tested at the desk. This reads the card, joins the network, writes
 // the flash's other place, checks, makes that place the one to start from and restarts. Included by manager.cpp
 // after manager_update_run.h and manager_upload_run.h, whose words of what the board is doing it reads and
-// whose joining and checked connection it uses. DESK-BUILT: compiled, on no board.
+// whose joining and checked connection it uses.
 //
 // WHAT IS TAKEN. Nothing is written unless the description reads and is this board's, the image fits the
 // flash's other place, and the signature is the key's whose public half this build carries
@@ -124,8 +124,8 @@ static bool sourceWasCard() {
 }
 
 // The cable's side, in the card's task: the word is left for the loop, and nothing waits here.
-// The restart after an update. esp_restart() alone left the glass dark on this board (seen once, 2026-12-27: lit,
-// no picture, the program running, and a reset by the cable brought it back): the screen is driven by the
+// The restart after an update. esp_restart() alone can leave the glass dark on this board (lit, no
+// picture, the program running, until a reset by the cable): the screen is driven by the
 // chip's own display part, which that restart does not bring back to its start. A short deep sleep does more:
 // the chip wakes as from power.
 static void restartWhole() {restart::whole();esp_restart();}

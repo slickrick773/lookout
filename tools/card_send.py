@@ -4,7 +4,7 @@
     python3 tools/card_send.py PORT FILE...
 
 FILE is one of the files the card's top folder holds, under its own name: vendors.bin,
-lookout_node_N.bin, lookout_node_N.upd. The handheld takes a file into a temporary one,
+lookout_node_N.bin, lookout_node_N.upd, lookout_watch.txt. The handheld takes a file into a temporary one,
 reads it back, and gives it its name only when its SHA-256 is the one sent here, so a
 transfer that breaks leaves the card as it was. It refuses while a recording or a node
 update is running and while there is no card. docs/CARD_OVER_USB.md has the protocol;
@@ -13,7 +13,7 @@ src/card_put.h is the handheld's side.
 The port is opened with pyserial's defaults and nothing is done to its control lines.
 Opening it restarts the board, so the first answer is waited for.
 
-Desk-built: tested against the handheld's logic through a made-up port, on no board yet.
+tests/card_send_test.py runs this against the handheld's own logic through a made-up port.
 """
 import argparse
 import base64
@@ -35,6 +35,7 @@ BOARD_MOST = 0x5F0000                   # The 4.3" board's own image and its des
 for _board in (1, 2):                   # 2: the handheld's own.
     ALLOWED[f"lookout_board_{_board}.bin"] = BOARD_MOST
     ALLOWED[f"lookout_board_{_board}.upd"] = DESCRIPTION_MOST
+ALLOWED["lookout_watch.txt"] = 2048     # The holder's own watch names (docs/WATCH_NAMES.md).
 TEXT_MOST = 64 * 1024                   # The card pack's list and its notice.
 ALLOWED["lookout_card.json"] = ALLOWED["vendors_notice.txt"] = TEXT_MOST
 

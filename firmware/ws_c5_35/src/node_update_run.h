@@ -282,7 +282,8 @@ static void step() {
         stage=startWorker()?1:9;
         Serial.printf("NODEUPDATE,start,worker=%d,internal_free=%u\n",stage==1,static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     } else if(stage==1 && checked.load()) {
-        const bool any=found[0].load()==static_cast<uint8_t>(Page::Image::Good) || found[1].load()==static_cast<uint8_t>(Page::Image::Good);
+        const bool any=found[0].load()==static_cast<uint8_t>(Page::Image::Good) || found[1].load()==static_cast<uint8_t>(Page::Image::Good) ||
+                       found[2].load()==static_cast<uint8_t>(Page::Image::Good);
         if(!any)stage=cardThere.load() || packThere.load()?8:7;
         else {
             // From this task, whose stack is in internal memory: starting the access point reaches the flash.

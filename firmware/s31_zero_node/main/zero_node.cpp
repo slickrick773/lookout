@@ -9,7 +9,7 @@
 // Classic: a Classic device says nothing unasked, so there is no listening for one. Told to (SKIMMER SEARCH on the
 // board that manages it), every third pass is an inquiry of five seconds with the low energy scan at half its time
 // beside it. An inquiry transmits, to everyone, with nothing of this board's in it. What answers is handed over: the
-// address, the class, the level, and a name if the answer carried one. By the owner's ruling (2026-12-28) every
+// address, the class, the level, and a name if the answer carried one. Every
 // device that answered without its whole name is then asked for it, one after another (src/classic_names.h): a short
 // contact with that device and nothing more; none is paired or connected with for anything else. Espressif's host
 // would ask by itself after an inquiry that ran its length, for as long as it took, so the inquiry is begun for ten
@@ -24,6 +24,7 @@
 #include <cstring>
 #include <atomic>
 #include <algorithm>
+#include <new>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_wifi.h"
@@ -47,9 +48,11 @@
 #include "skateboard/core/sightings.h"
 #include "skateboard/core/ble_heard.h"
 #include "skateboard/core/classic_heard.h"
+#include "skateboard/core/remote_id.h"
 #include "ble_relay.h"
 #include "card_put.h"
 #include "classic_names.h"
+#include "drone_relay.h"
 #include "node_update_key.h"
 #include "node_update_s31.h"
 #include "node_kept_handheld.h"
@@ -64,7 +67,7 @@ static constexpr uint8_t network = 0;                  // Open: any Lookout hand
 // only an image made for its own board.
 #define S31_NODE_BOARD 3
 #ifndef S31_NODE_BUILD
-#define S31_NODE_BUILD 3111                            // 3108: Bluetooth only, Classic too, and it can be paired. Not a C5 node's number: no C5 image is ever newer.
+#define S31_NODE_BUILD 3113                            // 3113: a frame in the clear is refused by the name in it too, and a fetch has a limit in all. 3112: it hands on what a drone says of itself by Bluetooth (src/drone_relay.h). 3108: Bluetooth only, Classic too, and it can be paired. Not a C5 node's number: no C5 image is ever newer.
 #endif
 #define S31_TEXT_OF(x) #x
 #define S31_TEXT(x) S31_TEXT_OF(x)
@@ -175,6 +178,7 @@ static void field(Sighting &h, size_t at, uint8_t type, const uint8_t *data, siz
         const uint16_t uuid = static_cast<uint16_t>(data[0] | data[1] << 8);
         core::bleService(h, fromData[at], uuid, true);
         if (size >= 3) core::bleServiceData(h, uuid, data[2]);
+        if (uuid == 0xFFFA) core::remoteIdFromService(h.address, data + 2, size - 2);        // What a drone says of itself: to drones::relay.
     } else if ((type == 0x02 || type == 0x03) && size >= 2 && size % 2 == 0) {
         for (size_t n = 0; n < size; n += 2) core::bleService(h, fromData[at], static_cast<uint16_t>(data[n] | data[n + 1] << 8), false);
     } else if ((type == 0x06 || type == 0x07) && size >= 16 && size % 16 == 0) {
@@ -494,6 +498,18 @@ static void boardIs(const uint8_t from[6]) {
     chip::told = false;                               // Another board has not been told how warm the chip is.
     printf("S31NODE,handheld_known=%d,standing=%u\n", haveHandheld, choice.standing());
 }
+// What a drone says of itself, put in by the host's task and handed to the board at the next visit (src/drone_relay.h).
+namespace drones {
+static lookout::DroneRelay *relay = nullptr;          // In external memory. Without it there is none of this, and the rest goes on.
+static void begin() {
+    if (void *room = heap_caps_malloc(sizeof(lookout::DroneRelay), MALLOC_CAP_SPIRAM)) relay = new (room) lookout::DroneRelay;
+    if (relay) skateboard::core::remoteIdHeard() = [](const uint8_t address[6], const uint8_t *messages, size_t size) { relay->heard(address, messages, size, ms()); };
+}
+static void line() {                                  // Counts only.
+    if (relay) printf("S31NODE,drones,messages=%lu,handed=%lu,lost=%lu,old=%lu,missed=%lu\n", (unsigned long)relay->messages(), (unsigned long)relay->handed(),
+                      (unsigned long)relay->lost(), (unsigned long)relay->old(), (unsigned long)relay->missed());
+}
+}
 static void visit() {
     portENTER_CRITICAL(&guard); memcpy(ownBoard, handheld, 6); ownBoardHeld = haveHandheld; portEXIT_CRITICAL(&guard);   // Whose frames this visit's are weighed by.
     assignsNotMine += assignsElse.exchange(0);
@@ -521,6 +537,7 @@ static void visit() {
             lookout::nodekept::forget(keptHandheld);  // Let go: the next to answer has this node, after a restart too.
         }
     }
+    if (!haveHandheld && drones::relay) drones::relay->clear();   // Nobody to hand it to, and the next board is not given old news.
     // To anyone, while it has no board. With one, a visit it misses is not a reason to ask everyone: another
     // board would count this node as its own and deal it a share.
     if (!heard && !haveHandheld) { Radio::send(frame, hello); ++hellosToAll; }
@@ -539,6 +556,7 @@ static void visit() {
             if (size && toHandheld(frame, size, until)) { chip::told = true; chip::toldAt = ms(); ++chip::said; }
         }
     }
+    if (heard && drones::relay) drones::relay->visit(frame, sizeof frame, network, nodeId, ms(), [until](const uint8_t *out, size_t length) { return toHandheld(out, length, until); });
     // Classic devices first: few, and what the alert waits on. What is not acknowledged waits for the next visit.
     static core::ClassicHeard answered[blue::classicMost];
     if (blue::role) {
@@ -637,6 +655,7 @@ extern "C" void app_main(void) {
     if (link && lookout::nodekept::held(keptHandheld, handheld)) startedWithHandheld = haveHandheld = Radio::peer(handheld);
     if (haveHandheld) { choice.kept(handheld); paired::run.worksFor(handheld); } else lookout::nodekept::forget(keptHandheld);
     chip::begin();
+    drones::begin();                                              // Before the radio can hear one.
     const bool bluetooth = blue::begin();
     printf("S31NODE,start,store=%d,wifi=%d,link=%d,bluetooth=%d,meeting_channel=%u,heap=%u,psram_free=%u,reset=%d,kept_handheld=%d,chip_sensor=%d\n", store == ESP_OK, up, link, bluetooth,
            nodelink::reportChannel, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (int)esp_reset_reason(), startedWithHandheld, chip::sensor != nullptr);
@@ -659,6 +678,7 @@ extern "C" void app_main(void) {
         printf("S31NODE,classic,inquiries=%lu,refused=%lu,stuck=%lu,answers=%lu,waiting=%u,sent=%lu,over=%lu,names_asked=%lu,names_said=%lu,names_refused=%lu,names_late=%lu,ask_longest_ms=%lu,no_address=%lu\n", (unsigned long)blue::inquiries, (unsigned long)blue::inquiryRefused,
                (unsigned long)blue::inquiryStuck, (unsigned long)blue::answers, (unsigned)blue::classicKept, (unsigned long)blue::classicSent, (unsigned long)blue::classicOver, (unsigned long)blue::namesAsked, (unsigned long)blue::namesSaid,
                (unsigned long)blue::namesRefused, (unsigned long)blue::namesLate, (unsigned long)blue::askLongest, (unsigned long)blue::noAddress);
+        drones::line();
         { char pair[decltype(paired::run)::lineRoom]; paired::run.line(pair, sizeof pair); printf("NODE_PAIR,%s\n", pair); }
         printf("S31NODE,chip,sensor=%d,celsius=%d,said=%lu,unread=%lu,standing=%u,standings=%lu,looks=%lu,moved=%lu,not_mine=%lu\n", chip::sensor != nullptr, int(chip::last), (unsigned long)chip::said,
                (unsigned long)chip::unread, choice.has() ? choice.standing() : 0xFFu, (unsigned long)standingsHeard.load(), (unsigned long)looksSent, (unsigned long)boardsMoved, (unsigned long)assignsNotMine);

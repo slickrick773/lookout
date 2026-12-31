@@ -107,19 +107,23 @@ private:
         return true;
     }
     // The answer's opening lines, a byte at a time up to the empty line: true for a 200.
-    static bool answered(int socket) {
+    static bool answered(int socket,uint32_t began) {
         char head[16]{};size_t got=0;uint32_t tail=0;
         for(size_t n=0;n<1024;++n) {
             char c;
-            if(::recv(socket,&c,1,0)!=1)return false;
+            if(millis()-began>mostMs || ::recv(socket,&c,1,0)!=1)return false;
             if(got<sizeof head-1)head[got++]=c;
             tail=tail<<8|static_cast<uint8_t>(c);
             if(tail==0x0D0A0D0Au)return !strncmp(head,"HTTP/1.",7) && !strncmp(head+8," 200",4);
         }
         return false;
     }
+    // The longest the whole of a fetch takes. Each read has a wait of its own, and somebody who sends a little now and then
+    // would keep a node from its work for as long as they liked.
+    static constexpr uint32_t mostMs=180000;
     static Step take(const Offer& offer,const esp_partition_t* place,volatile uint32_t& received) {
         using namespace core::nodelink;
+        const uint32_t began=millis();
         const int socket=::socket(AF_INET,SOCK_STREAM,0);
         if(socket<0)return NotFetched;
         const timeval wait{10,0};
@@ -131,13 +135,13 @@ private:
         auto* piece=static_cast<uint8_t*>(malloc(pieceBytes));
         Step step=NotFetched;
         esp_ota_handle_t writing=0;bool begun=false;
-        if(piece && ::connect(socket,reinterpret_cast<const sockaddr*>(&to),sizeof to)==0 && sendAll(socket,request,sizeof request-1) && answered(socket)) {
+        if(piece && ::connect(socket,reinterpret_cast<const sockaddr*>(&to),sizeof to)==0 && sendAll(socket,request,sizeof request-1) && answered(socket,began)) {
             // The place is erased as it is written, so nothing waits on a long erase before the first byte.
             begun=esp_ota_begin(place,OTA_WITH_SEQUENTIAL_WRITES,&writing)==ESP_OK;
             step=begun?NotFetched:NotWritten;
             mbedtls_sha256_context hash;mbedtls_sha256_init(&hash);mbedtls_sha256_starts(&hash,0);
             uint32_t got=0;bool wrote=begun;
-            while(wrote && got<offer.size) {
+            while(wrote && got<offer.size && millis()-began<=mostMs) {
                 const int n=::recv(socket,piece,std::min<uint32_t>(pieceBytes,offer.size-got),0);
                 if(n<=0)break;
                 mbedtls_sha256_update(&hash,piece,static_cast<size_t>(n));

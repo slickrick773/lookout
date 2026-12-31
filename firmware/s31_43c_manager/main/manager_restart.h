@@ -1,7 +1,7 @@
 #pragma once
 // Restarting the 4.3" board so that its glass comes back. A plain restart (esp_restart, a crash, a watchdog of
-// the main part) left the glass lit with no picture, three times of three (2026-12-27); a reset of the whole
-// chip by the low-power watchdog brought the picture back. So the board restarts the whole chip when it means
+// the main part) leaves the glass lit with no picture; a reset of the whole
+// chip by the low-power watchdog brings the picture back. So the board restarts the whole chip when it means
 // to restart, and at its start turns any plain restart it finds itself after into a whole one.
 #include <cstdint>
 #include <cstdio>

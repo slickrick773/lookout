@@ -229,7 +229,7 @@ private:
         }
     }
     // A Wi-Fi network is 20 MHz of nearly one loudness, and its loudest place may be anywhere in that: a network
-    // on channel 6 read "CH 5" when its loudest place lay low in it (seen 2026-12-18). So the channel is read
+    // on channel 6 read "CH 5" when its loudest place lay low in it. So the channel is read
     // at the middle of what lies within 6 of the loudest about it, where that has a network's width. Where a place
     // across the page is as wide as a channel (5 GHz) there is nothing to find the middle of.
     void paintReading(skateboard::Painter& p,const Layout& l,const skateboard::Theme& t) const {

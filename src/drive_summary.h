@@ -30,14 +30,18 @@ public:
     bool ready() const {return slots_!=0;}
     std::size_t count() const {return count_;}
     bool full() const {return full_;}
-    // True when it had not been met before.
-    bool add(const uint8_t address[6],bool bluetooth) {
-        if(!slots_)return false;
+    // The number a thing is known by, never nought. What is kept of earlier drives goes by it too (met_before.h).
+    static uint32_t key(const uint8_t address[6],bool bluetooth) {
         uint32_t h=2166136261u;                                // FNV-1a over the address and the radio.
         for(int i=0;i<6;++i)h=(h^address[i])*16777619u;
         h=(h^(bluetooth?1u:0u))*16777619u;
         h^=h>>15;h*=0x2c1b3c6du;h^=h>>12;                      // Spread it: the slot is taken from the low bits.
-        if(!h)h=1;
+        return h?h:1;
+    }
+    // True when it had not been met before.
+    bool add(const uint8_t address[6],bool bluetooth) {
+        if(!slots_)return false;
+        const uint32_t h=key(address,bluetooth);
         for(std::size_t i=h%slots_,n=0;n<slots_;i=i+1==slots_?0:i+1,++n) {
             if(room_[i]==h)return false;
             if(room_[i])continue;
@@ -182,7 +186,7 @@ private:
         const uint16_t which=toldBy(*list_,h);
         if(!which)return;
         const double north=std::strtod(fields[7],nullptr),east=std::strtod(fields[8],nullptr);
-        if(place(north,east))route_->heard(h,which,north,east,std::max(-128,std::min(127,std::atoi(fields[6]))),fields[3]+11);
+        if(place(north,east))route_->heard(h,which,north,east,std::max(-128,std::min(127,std::atoi(fields[6]))),fields[3]+11,hisAlone(*list_,h,which));
     }
     void point() {
         if(std::strncmp(line_,"<trkpt ",7)) {

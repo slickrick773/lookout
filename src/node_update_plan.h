@@ -19,6 +19,7 @@ constexpr uint16_t firstBuild=11;                  // The first node build that 
 // The numbers a node's firmware is built with (LOOKOUT_NODE_BOARD). 3 is the ESP32-S31-Zero, which is groundwork
 // and not yet a node: its image is looked for and offered as the others are.
 constexpr uint8_t boardXiao=1,boardDongle=2,boardS31=3;
+constexpr uint16_t firstS31Build=3101;             // The ESP32-S31-Zero's builds are numbered from here; the C5 boards' stay below it.
 constexpr std::size_t boardCount=3;
 constexpr uint32_t largestImage=3264u*1024u;       // What a node's flash has room for (its two image places are this size each).
 // The two files for a board, in the card's top folder.
@@ -95,7 +96,7 @@ inline bool parseDescription(const char* text,std::size_t length,Image& out) {
 // holds a lock around every call.
 class Run {
 public:
-    static constexpr std::size_t most=24;
+    static constexpr std::size_t most=32;          // As many as a board takes (lookout::mostNodes): one left out would stay on its old build under ALL DONE.
     enum class State : uint8_t {
         Empty,
         TooOld,          // A build from before nodes could do this: USB.

@@ -56,7 +56,7 @@ int main() {
             // Every switch, one at a time, holding each byte that is not a switch: it comes back as a new
             // board has it, and nothing that sends or records is switched on by damage.
             #define LOOKOUT_SWITCHES(X) X(portrait) X(sound) X(cameras) X(trackers) X(droneId) X(vehicles) X(keyClick) \
-                X(listenOnly) X(autoRec) X(bridge) X(nodes) X(captureWithRec) X(toys) X(gear) X(sharePosition) X(takeAll) X(skimmers)
+                X(listenOnly) X(autoRec) X(bridge) X(nodes) X(captureWithRec) X(toys) X(gear) X(sharePosition) X(takeAll) X(skimmers) X(mappedReaders) X(mappedCityCams)
             for(const int damage:{2,3,0x55,0x80,0xff}) {
                 #define X(name) { storage::Saved hurt{storage::layout,{}}; \
                     std::memset(static_cast<void*>(&hurt.values.name),damage,1); \
@@ -143,7 +143,15 @@ int main() {
             record.layout=15;record.values.skimmers=false;
             assert(storage::decode(&record,storage::layout15Size,decoded) && decoded.nodes && decoded.takeAll && decoded.skimmers && !storage::decode(&record,sizeof record,decoded));
             record.layout=storage::layout;assert(storage::decode(&record,sizeof record,decoded) && decoded.takeAll && !decoded.skimmers);
-            record.values.nodes=nodesWas;record.values.takeAll=false;record.values.skimmers=true;
+            // Layout 16 ended after SKIMMER SEARCH: all of it is kept, and MAPPED ALPR is as on a new board.
+            record.layout=16;record.values.mappedReaders=false;
+            assert(storage::decode(&record,storage::layout16Size,decoded) && decoded.nodes && decoded.takeAll && !decoded.skimmers && decoded.mappedReaders && !storage::decode(&record,sizeof record,decoded));
+            // Layout 17 ended after MAPPED ALPR: all of it is kept, and MAPPED CITY CAMS is as on a new board.
+            record.layout=17;record.values.mappedCityCams=false;
+            assert(storage::decode(&record,storage::layout17Size,decoded) && decoded.takeAll && !decoded.skimmers && !decoded.mappedReaders && decoded.mappedCityCams && !storage::decode(&record,sizeof record,decoded));
+            record.layout=storage::layout;assert(storage::layout==18 && storage::decode(&record,sizeof record,decoded) && !decoded.skimmers && !decoded.mappedReaders && !decoded.mappedCityCams);
+            record.values.mappedReaders=true;assert(storage::decode(&record,sizeof record,decoded) && decoded.mappedReaders && !decoded.mappedCityCams);   // Each by itself.
+            record.values.nodes=nodesWas;record.values.takeAll=false;record.values.skimmers=record.values.mappedReaders=record.values.mappedCityCams=true;
         }
         // A first start: BALANCE, scans that only listen, and no capture beside a recording.
         assert(lookout::SettingsApp::Values{}.wifiDwell==lookout::wifidwell::Balance && !lookout::SettingsApp::Values{}.captureWithRec && lookout::SettingsApp::Values{}.listenOnly);
@@ -236,7 +244,7 @@ int main() {
             for(std::size_t i=0;i<d::order::sweepCount;++i)assert(visits[i]==4u/balance.every[i]);
         }
         // What each costs, as the page says it: EVEN 38 calls and 11.2 s, BALANCE 22 and 6.5 s (both as measured
-        // on the drives of 2026-12-22), LINGER its own 13 s.
+        // on drives), LINGER its own 13 s.
         assert(d::callTwelfths(d::scanFor(d::Even))==38*12 && d::passMs(d::scanFor(d::Even))==11210);
         assert(d::callTwelfths(d::scanFor(d::Balance))==22*12 && d::passMs(d::scanFor(d::Balance))==6490 && d::passMs(d::scanFor(d::Linger))==13000);
         // CUSTOM: a byte, two bits a group. A new board's is BALANCE's; every byte is a plan that visits every channel.
@@ -426,7 +434,7 @@ int main() {
 
         // ALERTS: a toggle flips and says so.
         app.perform(A::Navigate);app.perform(A::PageBase+A::Alerts);settle();
-        assert(app.listModel().count==8 && !std::strcmp(app.listModel().items[4].label,"VEHICLES") && app.values().vehicles && app.listModel().items[4].on);
+        assert(app.listModel().count==10 && !std::strcmp(app.listModel().items[4].label,"VEHICLES") && app.values().vehicles && app.listModel().items[4].on);
         {const uint32_t before=app.revision();app.perform(A::actionFor(4));settle();assert(!app.values().vehicles && !app.listModel().items[4].on && app.revision()==before+1);}
         assert(!std::strcmp(app.listModel().items[5].label,"ADULT TOYS") && !std::strcmp(app.listModel().items[6].label,"RADIOS + TOOLS"));
         app.perform(A::actionFor(5));settle();assert(!app.values().toys && app.values().gear && !app.listModel().items[5].on);
@@ -434,6 +442,25 @@ int main() {
         assert(!std::strcmp(app.listModel().items[7].label,"SKIMMER SEARCH") && app.values().skimmers && app.listModel().items[7].on);   // On, on a new board.
         app.perform(A::actionFor(7));settle();assert(!app.values().skimmers && !app.listModel().items[7].on);
         app.perform(A::actionFor(7));settle();assert(app.values().skimmers);
+        assert(!std::strcmp(app.listModel().items[8].label,"MAPPED ALPR") && !std::strcmp(app.listModel().items[8].hint,"FROM THE MAP, NOT HEARD") && app.listModel().items[8].on && app.mappedReaders());
+        app.perform(A::actionFor(8));settle();assert(!app.values().mappedReaders && !app.mappedReaders() && !app.listModel().items[8].on);
+        app.perform(A::actionFor(8));settle();assert(app.mappedReaders());
+        // The city's cameras have a switch of their own, and neither moves the other.
+        assert(!std::strcmp(app.listModel().items[9].label,"MAPPED CITY CAMS") && !std::strcmp(app.listModel().items[9].hint,"FROM THE MAP, NOT HEARD") && app.listModel().items[9].on && app.mappedCityCams());
+        app.perform(A::actionFor(9));settle();assert(!app.values().mappedCityCams && !app.mappedCityCams() && !app.listModel().items[9].on && app.mappedReaders() && app.listModel().items[8].on);
+        app.perform(A::actionFor(8));settle();assert(!app.mappedReaders() && !app.mappedCityCams());
+        app.perform(A::actionFor(9));settle();assert(app.mappedCityCams() && !app.mappedReaders());app.perform(A::actionFor(8));settle();assert(app.mappedReaders());
+        // TELL ME at HIGH ONLY still tells of one; at NOTHING, nothing.
+        app.perform(A::actionFor(0));settle();assert(app.values().alertMinimum==1 && app.mappedReaders() && app.mappedCityCams());
+        app.perform(A::actionFor(0));settle();assert(app.values().alertMinimum==2 && !app.mappedReaders() && !app.mappedCityCams());
+        app.perform(A::actionFor(0));settle();assert(app.values().alertMinimum==0 && app.mappedReaders() && app.mappedCityCams());
+        // The board that runs the nodes has the same rows, and this one of its own.
+        // The board has no memory for them: both rows say so, whole, and the switches stay as they were set.
+        app.mappedNoRoom(true);settle();assert(!std::strcmp(app.listModel().items[8].hint,"NO MEMORY FOR IT NOW") && app.listModel().items[8].on && !std::strcmp(app.listModel().items[9].hint,"NO MEMORY FOR IT NOW") && app.listModel().items[9].on);
+        {Labels v;app.paint(v,size,app.theme());assert(v.cut==0);}
+        app.mappedNoRoom(false);settle();assert(!std::strcmp(app.listModel().items[8].hint,"FROM THE MAP, NOT HEARD"));
+        app.manages(true);settle();assert(app.listModel().count==10 && !std::strcmp(app.listModel().items[8].label,"MAPPED ALPR") && app.listModel().items[8].on && !std::strcmp(app.listModel().items[9].label,"MAPPED CITY CAMS") && app.listModel().items[9].on);
+        app.perform(A::actionFor(8));settle();assert(!app.mappedReaders());app.perform(A::actionFor(8));settle();assert(app.mappedReaders());app.manages(false);settle();
         app.perform(A::actionFor(4));settle();
         // A long page scrolls by dragging where it does not fit.
         if(app.scrollLimit()>0) {

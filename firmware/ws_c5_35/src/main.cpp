@@ -28,7 +28,10 @@
 #include "air_alerts.h"
 #include "ble_watchlist.h"
 #include "name_watchlist.h"
+#include "card_hidden.h"
 #include "lookout_app.h"
+#include "drone_relay.h"
+#include "old_logs.h"
 #include "find_beep.h"
 #include "scan_pace_auto.h"
 #include "graphics/tft_espi_display.h"
@@ -40,7 +43,7 @@
 // targets, so a touch uses several kilobytes of stack. Measured on the board
 // with the default 8 KB, 1.6 KB was left; give the loop task 16 KB.
 #ifdef SET_LOOP_TASK_STACK_SIZE
-SET_LOOP_TASK_STACK_SIZE(16*1024);   // 8.5 KB used while lists were browsed (2026-12-01): not to be cut without a measure of every page.
+SET_LOOP_TASK_STACK_SIZE(16*1024);   // 8.5 KB used while lists were browsed: not to be cut without a measure of every page.
 #endif
 
 static TFT_eSPI tft;
@@ -63,7 +66,7 @@ constexpr const char* exampleLabel="Handheld";
 #define LOOKOUT_DRAG_GAIN 250                 // Percent: the handheld's lists move two and a half times the finger's travel.
 #endif
 #ifndef LOOKOUT_STRIP_ROWS
-#define LOOKOUT_STRIP_ROWS 8   // The board builds set 16 in platformio.ini: 32 left internal memory dipping to 8 KB (2026-12-01).
+#define LOOKOUT_STRIP_ROWS 8   // The board builds set 16 in platformio.ini: 32 left internal memory dipping to 8 KB.
 #endif
 // NETWORKS from the air. A task of its own visits every channel in turn, hands
 // each pass to the tracker, and the tracker publishes the table the pages read.
@@ -90,7 +93,7 @@ static lookout::NetworkTracker* trackerAt=nullptr;
 #endif
 static constexpr size_t watchShipped=sizeof lookout::watchdata::entries/sizeof lookout::watchdata::entries[0];
 // The lists are read where they lie, in flash. Only the test mode has copies, with a spare entry in each for
-// it to fill in: they took 7 KB of internal memory in every build until 2026-12-17.
+// it to fill in: copies in every build took 7 KB of internal memory.
 #ifdef LOOKOUT_WATCH_TEST
 static lookout::recon::WatchEntry watchEntries[watchShipped+1];
 #endif
@@ -133,7 +136,7 @@ static volatile uint32_t worstLoopUs=0;          // The UI loop's slowest pass s
 #endif
 // Networks from the beacons and probe responses the listener hears, into the same list as the
 // scan's own (Skateboard's WifiScanConfig::beacons): the same rows, rules, alerts and record
-// rows. On since the bench A/B of 2026-12-14. One SNIFF line a pass when on.
+// rows. On unless a build says otherwise. One SNIFF line a pass when on.
 #ifndef LOOKOUT_SNIFF_BEACONS
 #define LOOKOUT_SNIFF_BEACONS 1
 #endif
@@ -225,6 +228,7 @@ static void printTiming(const char* name,const c5::CallbackTiming& t) {
 #include "phone_network_feed.h"
 #include "phone_device_feed.h"
 #include "ride_capacity.h"
+#include "external_memory.h"
 #include "card_loss.h"
 #include "saved_card.h"
 #include "node_diagnostics.h"
@@ -409,9 +413,10 @@ static lookout::airalert::Findings airFound{airLocation};
 static size_t takeDevicesAndAir(void* context,skateboard::core::HeardDevice* room,size_t space) {
     const size_t n=busy::takeDevices(context,room,space);
     static uint32_t told=0;
-    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.twinsHeld()+airFound.twinsDropped()+airFound.logDropped()+airFound.pwnHanded()+airFound.floodsHanded();
-    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,floods_handed=%lu,pwn_handed=%lu,log_dropped=%lu\n",static_cast<unsigned long>(airFound.pwnBeacons()),
-        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.twinsHeld()),static_cast<unsigned long>(airFound.twinsDropped()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.floodsHanded()),static_cast<unsigned long>(airFound.pwnHanded()),static_cast<unsigned long>(airFound.logDropped()));}
+    const uint32_t now=airFound.pwnBeacons()+airFound.floods()+airFound.twinsSeen()+airFound.twinsHeld()+airFound.twinsDropped()+airFound.logDropped()+airFound.pwnHanded()+airFound.floodsHanded()+airFound.twinsPushedOut();
+    if(now!=told){told=now;Serial.printf("AIR,pwnagotchi=%lu,floods=%lu,twins=%lu,twins_held=%lu,twins_dropped=%lu,thrown_off=%lu,floods_handed=%lu,pwn_handed=%lu,log_dropped=%lu,twins_pushed_out=%lu,twin_memory=%d\n",static_cast<unsigned long>(airFound.pwnBeacons()),
+        static_cast<unsigned long>(airFound.floods()),static_cast<unsigned long>(airFound.twinsSeen()),static_cast<unsigned long>(airFound.twinsHeld()),static_cast<unsigned long>(airFound.twinsDropped()),static_cast<unsigned long>(airFound.thrownOff()),static_cast<unsigned long>(airFound.floodsHanded()),static_cast<unsigned long>(airFound.pwnHanded()),static_cast<unsigned long>(airFound.logDropped()),
+        static_cast<unsigned long>(airFound.twinsPushedOut()),airFound.twinsWatched());}
     return n;
 }
 static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t kept) {
@@ -424,6 +429,13 @@ static void airNetworks(const lookout::NetworkTracker::Sighting* heard,size_t ke
     // The names of twins waiting for the card, in the large memory too. Given once, here, before the first twin can be found.
     static char* names=nullptr;
     if(!names && (names=static_cast<char*>(heap_caps_calloc(lookout::airalert::Findings::logCapacity,lookout::airalert::Findings::nameCap,MALLOC_CAP_SPIRAM))))airFound.logNames(names);
+    // And the open networks an evil twin is found among: asked for once. Refused, no twin is told, and the line says so.
+    static bool asked=false;
+    if(!asked) {
+        asked=true;
+        if(auto* room=static_cast<lookout::airalert::TwinWatch::Room*>(heap_caps_calloc(1,sizeof(lookout::airalert::TwinWatch::Room),MALLOC_CAP_SPIRAM)))airFound.twinRoom(room);
+        else Serial.println("AIR,twin_memory=0");
+    }
     const size_t count=kept<most?kept:most;
     for(size_t i=0;i<count;++i){nets[i]={heard[i].name,heard[i].bssid,heard[i].security==0};signals[i]=heard[i].signal;channels[i]=heard[i].channel;}
     airFound.networks(nets,count,signals,channels,millis());
@@ -479,8 +491,12 @@ namespace cardcheck {static void service();}        // Bench only: card_check.h.
 namespace uploadkeys {static void cardService();}   // SETTINGS > UPLOADS: upload_keys.h.
 namespace nodeupdate {static bool takeBootFlag();}   // SETTINGS > NODE UPDATE: node_update_run.h.
 namespace cardholds {static void cardService();}     // What the card holds, for ABOUT and NODE UPDATE: card_holds_run.h.
+namespace ownwatch {static void begin(lookout::recon::Watchlist& to);static void cardService();}   // The holder's own watch names: own_watch_run.h.
 namespace cardput {static void cardService();static void cardGone();}   // The card's small files through the cable: card_put_run.h.
-namespace maprun {static void cardService();static void letGo();static void step();static void recorded(bool on);static void tracked(double north,double east,double metres);   // The map under DRIVE: map_run.h.
+// On how many earlier drives a thing was told: met_before_run.h.
+namespace metbefore {static void begin();static void began();static void told(const uint8_t address[6],bool bluetooth);static void known(const char* started);
+    static void at(double latitude,double longitude);static void ended();static bool owing();static void deleted(const char* path);static void cardService();static bool ask(const uint8_t address[6],bool bluetooth,lookout::met::Found& found);}
+namespace maprun {static void cardService();static void letGo();static void toHeap();static void* forDrive(size_t bytes);static void driveDone(void* at);static void step();static void recorded(bool on);static void tracked(double north,double east,double metres);   // The map under DRIVE: map_run.h.
                   static void reported(bool recording,uint32_t elapsed);static void wrote(uint32_t us);}
 #include "esp32-c5/node_radio.h"
 #include "pairing_run.h"
@@ -867,7 +883,7 @@ static bool startBleScan() {
         c5::BleBridge::pace(15,2);
         // The phone's lines leave the last of the radios' memory alone: a notification takes about
         // 340 bytes of it until the controller has sent it, and a refused Assign or a refused
-        // advertisement is lost where a line to the phone only waits (the bench of 2026-12-13).
+        // advertisement is lost where a line to the phone only waits.
         c5::BleBridge::reserve(phoneReserveBytes);
 
     }
@@ -1078,7 +1094,7 @@ static int reserveDrive() {
 }
 // The buffer of each file opened through the library (the match log, the journal, the capture).
 // Above 4,096 bytes it is placed in external memory; at 512 it was internal, and two of them
-// were the kilobyte whose lack had the radios refused memory (the bench of 2026-12-13).
+// were the kilobyte whose lack had the radios refused memory.
 #ifndef LOOKOUT_FILE_BUFFER_BYTES
 #define LOOKOUT_FILE_BUFFER_BYTES 4608
 #endif
@@ -1161,8 +1177,8 @@ struct Sink : lookout::LogSink {
     virtual bool protectsFile() const {return file && !dead;}
     virtual void cardLetGo(unsigned){}           // Before a shared unmount closes this writer's file; told which writer asked.
     // A writer found the card gone, or a write failed: give the mount up once, for all of them,
-    // before any other sends the card a command. A write can fail with the card still there (the
-    // drives of 2026-11-27: fifteen times, a short write with error 5), so the slot is then asked
+    // before any other sends the card a command. A write can fail with the card still there
+    // (a short write with error 5), so the slot is then asked
     // the short question at once: a card that answers is mounted again straight away, by the
     // writer that called this from its restart; only a silent slot starts the spaced-out retries.
     static void settleLoss() {
@@ -1504,6 +1520,7 @@ static lookout::gpx::Gate trackGate;static uint32_t trackPoints=0;
 static double trackMetres=0,trackLat=0,trackLon=0;
 static void trackStep(const skateboard::gps::Position& p) {
     if(!recording || !trackOwner || !p.fix || !p.dated || !trackGate.worth(p.latitude,p.longitude,millis()))return;
+    ::metbefore::at(p.latitude,p.longitude);                   // Whether or not the card takes the point.
     const lookout::gpx::Point point{p.latitude,p.longitude,p.altitudeM,p.year,p.month,p.day,p.hour,p.minute,p.second,p.satellites,p.hdop};
     char text[176];
     const auto length=lookout::gpx::format(text,sizeof text,point);
@@ -1582,12 +1599,13 @@ static void setRecording(bool on) {
     if(on && ::uploadOnly)return;                          // Started only to send: nothing is recorded.
     const uint32_t beganUs=micros();
     if(on) {
-        if(recClosing || trackClosing)return; // The UI request is polled again after the previous files drain.
+        if(recClosing || trackClosing || ::metbefore::owing())return; // The UI request is polled again after the previous files drain.
         gateBegin();
         if(!recThings)recThings=distinctSet(lookout::drives::Distinct::slots);
         xSemaphoreTake(lock,portMAX_DELAY);
         if(!recTold)recTold=distinctSet(1024);
         if(recTold)recTold->clear();
+        ::metbefore::began();
         xSemaphoreGive(lock);
         recStarted[0]=0;
         recErrorsBefore=recOwner->errors()+(trackOwner?trackOwner->errors():0);
@@ -1606,6 +1624,7 @@ static void setRecording(bool on) {
         ::maprun::recorded(true);
     }
     else {
+        ::metbefore::ended();
         xSemaphoreTake(recLock,portMAX_DELAY);
         recording=false;recEnded=millis();recClosing=true;
         xSemaphoreGive(recLock);
@@ -1686,6 +1705,7 @@ static void driveStep(lookout::LookoutApp& screen,bool canPaint) {
     report.pace=paceInForce.load(std::memory_order_relaxed);report.paceAuto=paceAuto.load(std::memory_order_relaxed);
     if(active && !recStarted[0] && report.dated)
         std::snprintf(recStarted,sizeof recStarted,"%04u-%02u-%02u %02u:%02u",unsigned(position.year)%10000,unsigned(position.month)%100,unsigned(position.day)%100,unsigned(position.hour)%100,unsigned(position.minute)%100);
+    if(active)::metbefore::known(recStarted);
     if(started) {
         report.elapsed=((active?now:recEnded)-recBegan)/1000;
         report.metres=static_cast<uint32_t>(trackMetres);
@@ -1747,6 +1767,7 @@ static void line(const char* radio,uint16_t which,bool alert,const uint8_t* a,co
     xSemaphoreTake(lock,portMAX_DELAY);
     if(owner->append(text,static_cast<size_t>(length)))lines=lines+1;
     if(alert && recording && recTold)recTold->add(a,radio[0]=='B');
+    if(alert && recording && !lookout::met::leftOut(watchlist.label(which)))::metbefore::told(a,radio[0]=='B');
     xSemaphoreGive(lock);
 }
 // What a manager told and this board then told its holder (src/told_alerts.h): a line of the same file, its
@@ -1760,6 +1781,7 @@ static void toldLine(const skateboard::core::nodelink::Alert& alert,uint32_t tol
     if(!length)return;
     xSemaphoreTake(lock,portMAX_DELAY);
     if(recording && recTold)recTold->add(alert.address,alert.radio==skateboard::core::nodelink::AlertBluetooth);
+    if(recording && !lookout::met::leftOut(label))::metbefore::told(alert.address,alert.radio==skateboard::core::nodelink::AlertBluetooth);
     if(owner->append(text,length))lines=lines+1;
     xSemaphoreGive(lock);
 }
@@ -1777,6 +1799,7 @@ static void recordAir() {
         // The drive count describes alerts heard, including one whose card append is refused. A retry sees
         // the same address, and Distinct keeps it to one for this drive.
         if(recTold && lookout::airalert::duringDrive(e.heardAtMs,recBegan,recEnded,recording))recTold->add(e.address,lookout::airalert::byClassic(e.key));
+        if(!lookout::met::leftOut(e.label) && lookout::airalert::duringDrive(e.heardAtMs,recBegan,recEnded,recording))::metbefore::told(e.address,lookout::airalert::byClassic(e.key));
         const bool ok=owner->append(text,length);
         if(ok)lines=lines+1;
         xSemaphoreGive(lock);
@@ -1815,7 +1838,7 @@ static void network(void*,const lookout::recon::NetworkRow& r,uint16_t which) {
     line("WIFI",which,r.hit!=0,r.bssid,r.name,detail,r.signal);
 }
 [[maybe_unused]] static void prober(void*,const lookout::recon::DeviceRow& r,uint16_t which) {
-    line("WIFI CLIENT",which,r.hit!=0,r.address,r.name,"",r.signal);         // The name is the network it asked for.
+    line("WIFI CLIENT",which,r.hit!=0,r.address,r.name,"",r.signal);         // The name is the network it asked for, or the address of the one it is joined to.
 }
 [[maybe_unused]] static void device(void*,const lookout::recon::DeviceRow& r,uint16_t which) {
     char detail[8]="";if(r.company!=lookout::recon::noCompany)std::snprintf(detail,sizeof detail,"0x%04X",r.company);
@@ -1841,25 +1864,35 @@ namespace vendorLookup {
 static QueueHandle_t requests=nullptr,results=nullptr;
 // The makers' file is held whole in external memory, so a name is found without the card. A
 // lookup on the card took about 300 ms with the file opened anew each time, and the display,
-// which shares the card's bus, waited that long (measured, 2026-12-07). The file is read in
+// which shares the card's bus, waited that long. The file is read in
 // small pieces once the card is mounted, a pause between them for the UI loop, and read again
 // after the card has been out. Until it is held, and if it cannot be, a name is looked up on
 // the card as before. Only the card's task touches any of this.
-static uint8_t* held=nullptr;static bool ready=false;
-static uint32_t heldBytes=0,loadedBytes=0,loadAt=0,loadBegan=0,loadCard=UINT32_MAX;static uint8_t loadTries=0;
+// The memory stays when the card goes, and also with a card whose file is missing or cannot be read: the heap would not give
+// the same again from the hole it leaves. All else is reckoned to fit beside it (src/external_memory.h).
+static uint8_t* held=nullptr;static bool ready=false;      // Ready: all of the file of the card that is in is there. Until then no name is taken from it.
+static uint32_t room=0,heldBytes=0,loadedBytes=0,loadAt=0,loadBegan=0,loadCard=UINT32_MAX;static uint8_t loadTries=0;
 static File loading;
-static constexpr uint32_t pieceBytes=8192,pieceEveryMs=20,tryEveryMs=10000,leaveFree=1024*1024;static constexpr uint8_t mostTries=3;
+static constexpr uint32_t pieceBytes=8192,pieceEveryMs=20,tryEveryMs=10000,leaveFree=lookout::memory::makersLeave;static constexpr uint8_t mostTries=3;
 static void cardGone() {if(loading)loading.close();}       // Before the card is let go: no file of ours is left open on it.
-static void drop() {if(held)heap_caps_free(held);held=nullptr;ready=false;heldBytes=loadedBytes=0;}
+static void again() {ready=false;heldBytes=loadedBytes=0;loadTries=0;loadAt=0;}      // The file is another one now.
+static bool roomFor(uint32_t size) {
+    if(size<=room)return true;
+    if(held)heap_caps_free(held);                          // Before the asking, or there would have to be room for both.
+    held=nullptr;room=0;
+    ::maprun::toHeap();
+    if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<size+leaveFree || !(held=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT))))return false;
+    room=size;return true;
+}
 static void failed(uint32_t bytes) {
     if(loading)loading.close();
-    drop();
+    heldBytes=loadedBytes=0;
     Serial.printf("VENDORS,held=0,bytes=%lu,try=%u\n",static_cast<unsigned long>(bytes),static_cast<unsigned>(loadTries));
 }
 static void hold() {
     if(!cardMounted)return;                                // What is held stays while the card is out.
     const uint32_t card=cardGeneration.load();
-    if(card!=loadCard){loadCard=card;if(loading)loading.close();drop();loadTries=0;loadAt=0;}   // The card has been out: its file may have changed.
+    if(card!=loadCard){loadCard=card;if(loading)loading.close();again();}   // The card has been out: its file may have changed.
     if(ready || (!loading && loadTries>=mostTries))return;
     const uint32_t now=millis();
     if(!loading) {
@@ -1869,8 +1902,7 @@ static void hold() {
         // Open for the half minute after a start, when internal memory is at its least: its buffer goes outside too.
         if(loading)loading.setBufferSize(fileBufferBytes);
         const uint32_t size=loading?static_cast<uint32_t>(loading.size()):0;
-        if(size<8 || heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<size+leaveFree ||
-           !(held=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT)))){failed(size);return;}
+        if(size<8 || !roomFor(size)){failed(size);return;}
         heldBytes=size;loadedBytes=0;loadBegan=now;
         return;
     }
@@ -1972,29 +2004,23 @@ static void service() {
     if(removeWanted.load()) {
         char path[116];std::snprintf(path,sizeof path,"%s%s",remove[0]=='/'?"":"/",remove);
         const bool ok=cardMounted && !openNow(path) && SD.remove(path);
-        const char* leaf=std::strrchr(path,'/')+1;
-        if(ok && (!strcmp(leaf,"Sightings.csv") || lookout::FilesApp::isDriveFile(leaf)) && strstr(leaf,".csv")){
-            std::strcpy(path+std::strlen(path)-4,".upl");SD.remove(path);
-        }
+        if(ok)::metbefore::deleted(path);
+        if(ok && lookout::cardfiles::marksOf(path))SD.remove(path);
         Serial.printf("FILES,deleted=%d\n",ok);
         removeWanted.store(false);removed.store(true);
     }
     if(purgeWanted.load()) {
-        // Every alert log and journal that no log has open. Names first, then the deleting: a
-        // folder is not changed while it is being walked. The wardriving files and tracks are left.
+        // Every log of src/old_logs.h that no writer has open. Names first, then the deleting: a
+        // folder is not changed while it is being walked. The wardriving files, tracks and captures are left.
         unsigned gone=0;const uint32_t began=millis();
         if(cardMounted) {
-            // Keep the original purge scope on old cards and in the new log folders.
-            const char* dirs[]={"/","/Lookout/Logs/Alerts","/Lookout/Logs/Scan journals","/Lookout/Logs/Coverage","/Lookout/Logs/Nodes"};
-            for(const char* dir:dirs)for(;;){
+            for(const char* dir:lookout::oldlogs::folders)for(;;){      // The 4.3" board's too: src/old_logs.h.
                 char batch[16][32];size_t held=0;
                 visitFiles([&](const FILINFO& entry){
                     const char* name=entry.fname;
                     if(held==16 || strlen(name)>=sizeof batch[0])return;
-                    const bool log=!strncmp(name,"skateboard_matches_",19) || !strncmp(name,"lookout_journal_",16) ||
-                                   !strncmp(name,"lookout_coverage_",17) || !strncmp(name,"lookout_nodes_",14);
                     char path[112];
-                    if(log && folders::join(path,sizeof path,dir,name) && !openNow(path))std::strcpy(batch[held++],name);
+                    if(lookout::oldlogs::named(name) && folders::join(path,sizeof path,dir,name) && !openNow(path))std::strcpy(batch[held++],name);
                 },dir);
                 unsigned removedNow=0;
                 for(size_t i=0;i<held;++i){
@@ -2024,8 +2050,7 @@ static void service() {
     if(readable) {
         const auto collect=[&](const FILINFO& info) {
             const char* name=info.fname;
-            const size_t n=strlen(name);
-            if(n>=sizeof(lookout::FilesApp::Entry::name) || (n>4 && !strcasecmp(name+n-4,".upl")) || !strcasecmp(name,"lookout_upload.cfg") || !strcasecmp(name,"lookout_upload.tmp") || !strcasecmp(name,"lookout_upload.old"))return;
+            if(strlen(name)>=sizeof(lookout::FilesApp::Entry::name) || lookout::cardfiles::hidden(name))return;
             lookout::FilesApp::Entry e{};
             std::snprintf(e.name,sizeof e.name,"%s",name);
             e.directory=info.fattrib&AM_DIR;e.bytes=e.directory?0:info.fsize;e.modified=modifiedTime(info);
@@ -2073,7 +2098,7 @@ static void service() {
 // library allows only so many open files, and the writers have them.
 namespace drivefacts {
 using Facts=lookout::FilesApp::DriveFacts;
-static constexpr uint32_t pieceBytes=16384,leaveFree=1024*1024;
+static constexpr uint32_t pieceBytes=16384;
 static SemaphoreHandle_t guard=nullptr;
 // Under the guard: the drive the page asks about and which asking it is, what is known of it and
 // for which asking, and a summary waiting to be written with the card it belongs on.
@@ -2086,16 +2111,21 @@ static std::atomic<bool> waiting{false};static int leaveNumber=-1;static uint32_
 // The card task's own.
 static FIL* file=nullptr;static bool fileOpen=false;
 static lookout::drives::Distinct* things=nullptr;static lookout::drives::Reader* reader=nullptr;static char* piece=nullptr;static lookout::drives::Route* route=nullptr;
+// All that one is read with, in one block: the map's room, lent, or as much of its own (maprun::forDrive).
+struct Pieces {
+    alignas(lookout::drives::Distinct) uint8_t things[sizeof(lookout::drives::Distinct)+lookout::drives::Distinct::slots*sizeof(uint32_t)];
+    alignas(lookout::drives::Reader) uint8_t reader[sizeof(lookout::drives::Reader)];
+    alignas(lookout::drives::Route) uint8_t route[sizeof(lookout::drives::Route)];
+    char piece[pieceBytes];
+};
+static Pieces* pieces=nullptr;
 static lookout::drives::Summary own{};          // What the drive's own file says, while its others are read for the way.
-static int reading=-1,part=0;static uint32_t readingFor=0,began=0,pieces=0,longest=0;static uint64_t total=0,done=0;static uint8_t found=0;
+static int reading=-1,part=0;static uint32_t readingFor=0,began=0,piecesRead=0,longest=0;static uint64_t total=0,done=0;static uint8_t found=0;
 static void closeFile() {if(fileOpen){f_close(file);fileOpen=false;}}
 static void drop() {
     closeFile();
-    if(things)heap_caps_free(things);
-    if(reader)heap_caps_free(reader);
-    if(piece)heap_caps_free(piece);
-    if(route)heap_caps_free(route);
     things=nullptr;reader=nullptr;piece=nullptr;route=nullptr;reading=-1;own={};
+    ::maprun::driveDone(pieces);pieces=nullptr;                // Last: from here on it may be the map's again.
 }
 static void tell(uint32_t to,Facts::State state,uint8_t percent=0,const lookout::drives::Summary* summary=nullptr,bool whole=false) {
     xSemaphoreTake(guard,portMAX_DELAY);
@@ -2165,14 +2195,16 @@ static void start(int number,uint32_t to,bool track) {
         else if(result!=FR_NO_FILE && result!=FR_NO_PATH){tell(to,Facts::Failed);return;}
     }
     if(!found){tell(to,Facts::NoFiles);return;}
-    const size_t room=lookout::drives::Distinct::slots*sizeof(uint32_t);
-    if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)>=room+sizeof(lookout::drives::Route)+pieceBytes+leaveFree)things=distinctSet(lookout::drives::Distinct::slots);
-    void* at=things?heap_caps_malloc(sizeof(lookout::drives::Reader),MALLOC_CAP_SPIRAM):nullptr;
-    if(at)route=static_cast<lookout::drives::Route*>(heap_caps_malloc(sizeof(lookout::drives::Route),MALLOC_CAP_SPIRAM));
-    if(at){reader=new(at) lookout::drives::Reader(*things);reader->route(route,&watchlist);reader->clear();}
-    piece=static_cast<char*>(heap_caps_malloc(pieceBytes,MALLOC_CAP_SPIRAM));
-    if(!reader || !piece || !route){drop();tell(to,Facts::Failed);return;}
-    reading=number;readingFor=to;part=0;pieces=longest=0;began=millis();
+    pieces=static_cast<Pieces*>(::maprun::forDrive(sizeof(Pieces)));
+    if(!pieces) {                                              // Not the card's fault, and the drive's own figures stay on the page.
+        const auto known=own;drop();
+        tell(to,Facts::NoMemory,0,&known);return;
+    }
+    using lookout::drives::Distinct;
+    things=new(pieces->things) Distinct(reinterpret_cast<uint32_t*>(pieces->things+sizeof(Distinct)),Distinct::slots);
+    route=reinterpret_cast<lookout::drives::Route*>(pieces->route);piece=pieces->piece;
+    reader=new(pieces->reader) lookout::drives::Reader(*things);reader->route(route,&watchlist);reader->clear();
+    reading=number;readingFor=to;part=0;piecesRead=longest=0;began=millis();
     tell(to,Facts::Reading,0,&own);
 }
 // The figures to show: the drive's own when it left some, or else what has been counted so far.
@@ -2185,7 +2217,7 @@ static void step() {
         if(part==2) {
             const auto sum=reader->summary();const uint32_t to=readingFor;
             Serial.printf("DRIVE,read_bytes=%llu,took_ms=%lu,pieces=%lu,longest_ms=%lu,rows=%lu,points=%lu,passed_over=%lu,networks=%lu,devices=%lu,way_points=%u,marks=%u,psram_free=%u\n",static_cast<unsigned long long>(done),
-                          static_cast<unsigned long>(millis()-began),static_cast<unsigned long>(pieces),static_cast<unsigned long>(longest),static_cast<unsigned long>(reader->rows()),static_cast<unsigned long>(reader->points()),
+                          static_cast<unsigned long>(millis()-began),static_cast<unsigned long>(piecesRead),static_cast<unsigned long>(longest),static_cast<unsigned long>(reader->rows()),static_cast<unsigned long>(reader->points()),
                           static_cast<unsigned long>(reader->strange()),static_cast<unsigned long>(sum.networks),static_cast<unsigned long>(sum.devices),static_cast<unsigned>(route->pointCount),static_cast<unsigned>(route->markCount),static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
             const auto known=figures();tell(to,Facts::Ready,100,&known,true);drop();return;
         }
@@ -2194,7 +2226,7 @@ static void step() {
     }
     const uint32_t at=millis();UINT got=0;
     if(f_read(file,piece,pieceBytes,&got)!=FR_OK){const uint32_t to=readingFor;drop();tell(to,Facts::Failed);return;}
-    longest=std::max(longest,static_cast<uint32_t>(millis()-at));++pieces;done+=got;
+    longest=std::max(longest,static_cast<uint32_t>(millis()-at));++piecesRead;done+=got;
     if(part)reader->sightings(piece,got);else reader->track(piece,got);
     if(got<pieceBytes){closeFile();reader->fileDone();++part;}
     static uint32_t toldAt=0;
@@ -2208,6 +2240,7 @@ static void service() {
     xSemaphoreGive(guard);
     static uint32_t answered=0;
     if(number<0){if(reading>=0)drop();return;}                 // The page has been left.
+    // The loop has handed the map's room over before it asked: the drive is read in it.
     if(to!=answered){answered=to;start(number,to,track);return;}
     if(reading>=0)step();
 }
@@ -2246,6 +2279,7 @@ static void task(void*) {
 #ifdef LOOKOUT_CARD_CHECK
         ::cardcheck::service();
 #endif
+        ::ownwatch::cardService();
         vendorLookup::service();
         if(owner->service(millis()).did==lookout::StorageOwner::Did::Synced) {
             // Only the producer lock is needed here. The sync has already returned.
@@ -2362,6 +2396,7 @@ static void task(void*) {
                 Serial.printf("CARD,short_asked=%lu,short_silent=%lu,short_half=%lu,mounted=%d\n",static_cast<unsigned long>(shortAsked),static_cast<unsigned long>(shortSilent),static_cast<unsigned long>(shortHalf),mountedNow);
             }
         }
+        ::metbefore::cardService();
         ::maprun::cardService();                             // Last: the writers have had their turn.
         ::uploads::cardWait();                               // 50 ms, or sooner when an upload run asks for the card.
     }
@@ -2376,6 +2411,7 @@ static bool begin() {
     vendorLookup::results=xQueueCreate(1,sizeof(lookout::vendor::Result));
     if(!ring || !lock || !cardlist::guard)return false;
     if(!drivefacts::begin())Serial.println("DRIVE,ready=0");
+    ::metbefore::begin();
     SPI.begin(WsC5_35::LCD_SCLK,WsC5_35::LCD_MISO,WsC5_35::LCD_MOSI);
     // Each owner carries an 8 KB working buffer. In external memory, which this chip's card
     // driver can write from directly: three of them in internal memory was 25 KB.
@@ -2452,12 +2488,25 @@ static bool begin() {
 // What is learnt beside the tables, for an alert's page: what drones say of themselves, and whether a tag comes along.
 namespace seen {
 static lookout::DroneFacts* drones=nullptr;static lookout::TagPlaces* places=nullptr;
+static std::atomic<lookout::DroneRelay*> up{nullptr};
 static void begin() {
     if(void* room=heap_caps_aligned_alloc(8,sizeof(lookout::DroneFacts),MALLOC_CAP_SPIRAM))drones=new(room) lookout::DroneFacts;
     if(void* room=heap_caps_aligned_alloc(8,sizeof(lookout::TagPlaces),MALLOC_CAP_SPIRAM))places=new(room) lookout::TagPlaces;
-    if(drones)skateboard::core::remoteIdHeard()=[](const uint8_t address[6],const uint8_t* messages,size_t size){drones->heard(address,messages,size);};
+    if(drones)skateboard::core::remoteIdHeard()=[](const uint8_t address[6],const uint8_t* messages,size_t size){
+        const uint32_t now=millis();
+        drones->heard(address,messages,size,now);
+        if(auto* relay=up.load(std::memory_order_acquire))relay->heard(address,messages,size,now);
+    };
 }
-// On the Bluetooth scan's task, for each tag on the list that a pass hears.
+// In the loop, as this board becomes a node of one that manages and as it stops: what its own radios hear a drone say is kept for that
+// board too (nodes::handDrones), about a kilobyte, made the first time and only if the memory is there. What that board says is not kept.
+static void handUp(bool on) {
+    static lookout::DroneRelay* made=nullptr;
+    if(on && !made)if(void* room=heap_caps_malloc(sizeof(lookout::DroneRelay),MALLOC_CAP_SPIRAM))made=new(room) lookout::DroneRelay(lookout::DroneRelay::handOldMs);
+    if(!on && made)made->clear();
+    up.store(on?made:nullptr,std::memory_order_release);
+}
+// On the Bluetooth scan's task, for each tag on the list that a pass hears; and in the loop, for one on the holder's own list, which the table no longer asks of.
 static bool cameAlong(void*,const lookout::recon::DeviceRow& r) {
     if(!places)return false;
     const skateboard::gps::Position p=place::now();
@@ -2476,6 +2525,7 @@ static bool createLateObjects() {
     memcpy(watchEntries,lookout::watchdata::entries,sizeof lookout::watchdata::entries);
     watchtest::begin();
 #endif
+    ::ownwatch::begin(watchlist);
     trackerAt=new(trackerRoom) lookout::NetworkTracker;trackerAt->watch(&watchlist);trackerAt->alertAgainAfter(LOOKOUT_ALERT_AGAIN_MINUTES);
     lookout::LookoutFeeds feeds{&trackerAt->store(),&trackerAt->pins(),nullptr,nullptr,&watchlist};
     // The family of every entry, in the watchlist's own order: the vetted makers (from the
@@ -2498,7 +2548,7 @@ static bool createLateObjects() {
         probeTrackerAt=new(probeRoom) lookout::ProbeTracker;probeTrackerAt->watch(&watchlist);probeTrackerAt->alertAgainAfter(LOOKOUT_ALERT_AGAIN_MINUTES);
         feeds.probes=&probeTrackerAt->store();
     }
-    // Not tried against the watchlist: a match here raises nothing yet.
+    // Tried against no list as it is made: the pages try the holder's own on it, once a table (src/told_things.h).
     if(void* clientRoom=heap_caps_aligned_alloc(8,sizeof(skateboard::core::ClientTracker),MALLOC_CAP_SPIRAM)) {
         clientTrackerAt=new(clientRoom) skateboard::core::ClientTracker;
         feeds.clients=&clientTrackerAt->store();
@@ -2507,7 +2557,7 @@ static bool createLateObjects() {
     if(!deviceRoom)return false;
     deviceTrackerAt=new(deviceRoom) lookout::DeviceTracker;deviceTrackerAt->watch(&watchlist);deviceTrackerAt->alertAgainAfter(LOOKOUT_ALERT_AGAIN_MINUTES);
     feeds.devices=&deviceTrackerAt->store();feeds.devicePins=&deviceTrackerAt->pins();
-    seen::begin();feeds.drones=seen::drones;feeds.tagPlaces=seen::places;
+    seen::begin();feeds.drones=seen::drones;feeds.tagPlaces=seen::places;feeds.cameAlong=seen::cameAlong;feeds.metBefore=metbefore::ask;
     feeds.air=&airFound;
     deviceTrackerAt->onStaying(seen::cameAlong,nullptr);
     skateboard::core::probeKnown()=lookout::flockProbe;              // Both before any radio starts.
@@ -2724,7 +2774,7 @@ void setup() {
     if(chargeOnly){if(!charge::begin()){delay(300);ESP.restart();}return;}
     // The codec is set up over the bus the GPS shares, so before the GPS task starts reading it:
     // started the other way round, the codec failed to start on eight of ten starts with a
-    // receiver attached (2026-11-27), and the board was silent.
+    // receiver attached, and the board was silent.
     startSound();
     place::begin();
     skateboard::setDragGainPercent(LOOKOUT_DRAG_GAIN);         // A frame takes a tenth of a second; long lists want fewer strokes.
@@ -2758,6 +2808,7 @@ void setup() {
         if(matchlog::capture::ring)theScreen().captureSource(matchlog::capture::status,matchlog::capture::turn,nullptr);
         trackerAt->onMarked(matchlog::network,nullptr);
         if(probeTrackerAt)probeTrackerAt->onMarked(matchlog::prober,nullptr);
+        theScreen().onOwnClient(matchlog::prober,nullptr);           // In the loop, for one of the holder's in CLIENTS: the line takes its turn as any other.
         deviceTrackerAt->onMarked(matchlog::device,nullptr);
     } else {
         // Nothing would carry a recording to the card: the drive is not offered.
@@ -2792,7 +2843,7 @@ void setup() {
     // write errors owe to this board's own transmissions.
     Serial.printf("BENCH,wifi_tx_qdbm=%d,set=%d\n",LOOKOUT_BENCH_WIFI_TX_QDBM,esp_wifi_set_max_tx_power(LOOKOUT_BENCH_WIFI_TX_QDBM)==ESP_OK);
 #endif
-    if(!c5::WifiScan::start(5120))wifiPassFailed.store(true);      // It uses about 3 KB: 4 KB left 956 bytes at its lowest (2026-12-01).
+    if(!c5::WifiScan::start(5120))wifiPassFailed.store(true);      // It uses about 3 KB: 4 KB left 956 bytes at its lowest.
     scansStartedAt=millis()|1;
     memory::step("scan tasks");
 #endif
@@ -3071,6 +3122,7 @@ struct Node {uint8_t id[3];uint32_t at;bool used;link::Status status;int8_t sign
              bool detailed;link::Diagnostics detail;                           // What its last Detail said, if its firmware sends one.
              uint8_t askedChannels;uint16_t askedDwellMs,askedSum;bool askedActive;     // The plan last sent to it.
              bool bluetooth,askedBluetooth,askedClassic;                       // It is to listen for Bluetooth and not Wi-Fi (node_roles.h); and has been told so, and to inquire for Classic devices too.
+             uint32_t apartMs;                                                 // How far apart its last two visits were (src/drone_age.h); the most there is with only one.
              uint8_t radio,board;                                              // What its radio has and which board it is, by its Radio frame; until it sends one, what every node had and no board.
              bool chipSaid;int8_t chipCelsius;                                 // How warm it says its chip is, by its Chip frame (node build 21 on); until it sends one, not said.
              uint32_t frames,rows,rowsNew,rowsRepeat,rowsNoRoom;
@@ -3090,7 +3142,7 @@ static void makeKnown() {
 static lookout::NodeHealth health;
 static portMUX_TYPE guard=portMUX_INITIALIZER_UNLOCKED;
 std::atomic<bool> on{false};static std::atomic<bool> active{false};   // Whether the nodes ask: no, until the setting has been read. Set by the display's task, read in the radio's.
-static std::atomic<uint32_t> hellos{0},reports{0},taken{0},refusedFrames{0},noRoom{0},assigns{0},details{0},tooMany{0},bluetoothFrames{0},classicFrames{0},radios{0},chips{0};
+static std::atomic<uint32_t> hellos{0},reports{0},taken{0},refusedFrames{0},noRoom{0},assigns{0},details{0},tooMany{0},bluetoothFrames{0},classicFrames{0},radios{0},chips{0},droneFrames{0},droneFramesDown{0};
 // This board's standing among boards that manage (NODES: ON or TAKE ALL), and which nodes have been told it
 // (src/board_standing.h). Held under `guard`: set by the loop, asked by the Wi-Fi task at each Hello.
 static lookout::standing::Says says;static std::atomic<uint32_t> standingsSaid{0},lookingHeard{0};
@@ -3315,6 +3367,11 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         }
         return;
     }
+    if(header.kind==link::Drone && asNode.load(std::memory_order_relaxed)) {   // What a drone that board told its holder of has said: for its page here. No other board's.
+        portENTER_CRITICAL(&guard);const bool its=from && !memcmp(from,manager,6);portEXIT_CRITICAL(&guard);
+        if(its && seen::drones)(lookout::takeDrone(*seen::drones,frame,length,millis(),lookout::DroneFrom::Board)?droneFramesDown:refusedFrames).fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
     if(asNode.load(std::memory_order_relaxed)) {    // A node itself: it holds none, and one that takes it for its board is let go, to go to the board that manages.
         if(header.kind==link::Hello)sayStanding(header.node,link::StandingOff);
         return;
@@ -3358,6 +3415,7 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         if(again)known[slot].channels.restarted();
         if(!same){known[slot].frames=known[slot].rows=known[slot].rowsNew=known[slot].rowsRepeat=known[slot].rowsNoRoom=0;known[slot].channels.reset();}   // Another node in this place: its own counts. // Never publish a new/restarted node with its old progress or details.
         known[slot].restarts=static_cast<uint16_t>(same?known[slot].restarts+(again?1:0):0);
+        known[slot].apartMs=same?lookout::DroneAge::apart(known[slot].apartMs,now-known[slot].at):UINT32_MAX;
         memcpy(known[slot].id,header.node,3);known[slot].at=now;known[slot].used=true;known[slot].status=status;known[slot].signal=signal;
         portEXIT_CRITICAL(&guard);
         hellos.fetch_add(1,std::memory_order_relaxed);
@@ -3410,6 +3468,12 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         if(slot==mostNodes || !link::readChip(frame,length,chip)){if(slot!=mostNodes)refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
         if(chip.marks&link::HasTemperature){portENTER_CRITICAL(&guard);known[slot].chipSaid=true;known[slot].chipCelsius=chip.celsius;portEXIT_CRITICAL(&guard);}
         chips.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
+    if(header.kind==link::Drone) {                 // What a drone said, as one of its nodes heard it: for that drone's page, and it raises no alert.
+        if(slot==mostNodes)return;
+        if(seen::drones && !lookout::takeDrone(*seen::drones,frame,length,millis(),lookout::DroneAge::fromNode(known[slot].radio,known[slot].apartMs))){refusedFrames.fetch_add(1,std::memory_order_relaxed);return;}
+        droneFrames.fetch_add(1,std::memory_order_relaxed);
         return;
     }
     if(header.kind==link::Activity) {
@@ -3602,6 +3666,19 @@ static void handAlerts(uint8_t* frame) {
     portENTER_CRITICAL(&guard);if(arrived)handingAlerts->arrived();else handingAlerts->notSent();portEXIT_CRITICAL(&guard);
     if(!arrived)alertFramesLost.fetch_add(1,std::memory_order_relaxed);
 }
+// What this board's own radios heard drones say, likewise to that board alone, which acknowledges (src/drone_relay.h).
+static bool dronesWaiting() {auto* relay=seen::up.load(std::memory_order_acquire);return relay && relay->waiting(millis());}
+static void handDrones(uint8_t* frame) {
+    auto* relay=seen::up.load(std::memory_order_acquire);
+    if(!relay)return;
+    static uint8_t to[6]{};uint8_t board[6];
+    portENTER_CRITICAL(&guard);memcpy(board,manager,6);portEXIT_CRITICAL(&guard);
+    if(memcmp(board,to,6)){c5::NodeRadio::forget(to);memcpy(to,board,6);}
+    if(c5::NodeRadio::peer(to))relay->visit(frame,link::maxFrame,network,ownEnd,millis(),[](const uint8_t* out,size_t length) {
+        for(int i=0;i<3;++i)if(c5::NodeRadio::deliver(to,out,length,25))return true;
+        return false;
+    });
+}
 // What this board's own sweep heard, handed to the board it is a node of (src/hand_over.h). In the scan's task, with the driver back from the pass and no guest let at the radio meanwhile.
 static lookout::handover::Waiting* devicesWaiting=nullptr;     // In external memory, under `guard`.
 // One frame of them now, with the radio at home, for a caller that has it there.
@@ -3634,9 +3711,9 @@ static void handDevices(const lookout::DeviceTracker::Sighting* heard,size_t kep
 static void handOver(const lookout::NetworkTracker::Sighting* heard,size_t kept) {
     if(!asNode.load(std::memory_order_relaxed) || !ownKnown.load(std::memory_order_acquire) || matchlog::finder::channel.load() || count())return;
     const bool sweep=lookout::handover::swept(heard,kept);
-    if(!sweep) {                                               // A pass on the meeting channel: only for the Bluetooth waiting.
+    if(!sweep) {                                               // A pass on the meeting channel: only for what is waiting.
         portENTER_CRITICAL(&guard);const bool any=devicesWaiting && devicesWaiting->count();portEXIT_CRITICAL(&guard);
-        if(!any && !alertsWaiting())return;
+        if(!any && !alertsWaiting() && !dronesWaiting())return;
     }
     static uint8_t* frame=static_cast<uint8_t*>(heap_caps_malloc(link::maxFrame,MALLOC_CAP_SPIRAM));static uint16_t sequence=0;
     if(!frame)return;
@@ -3648,6 +3725,7 @@ static void handOver(const lookout::NetworkTracker::Sighting* heard,size_t kept)
             return ok;
         };
         handAlerts(frame);                                     // First: an alert is worth more than a network.
+        handDrones(frame);
         if(sweep) {
             const auto sent=lookout::handover::give(heard,kept,network,ownEnd,sequence,frame,send);
             ++handedSweeps;handedNetworks+=sent.networks;handedFrames+=sent.frames;handedRefused+=sent.refused;
@@ -3768,6 +3846,7 @@ static void step() {
         if(is && !was){for(Node& n:Every{}){n.used=false;n.bluetooth=false;}health.reset();}      // Its nodes are the other board's now.
         portEXIT_CRITICAL(&guard);
         if(is && !was){bluetoothNodes.store(0);bluenode::clear();}
+        if(is!=was)seen::handUp(is);
         if(is!=was)Serial.printf("NODES,as_node=%d\n",is);
         // With the link locked: whom this one works for, whose nodes it takes, and the asking that lets the two hear each other (src/hand_over.h).
         static uint8_t worksFor[6]{};static bool works=false;static lookout::handover::Ask ask;static uint32_t saidSeen=0;
@@ -3813,6 +3892,8 @@ static void step() {
             Serial.printf("NODES,told,frames=%lu,taken=%lu,repeats=%lu,frames_missed=%lu,no_room=%lu,bad=%lu,shown=%lu,own=%lu\n",frames,taken,repeats,missed,noRoom,bad,
                           static_cast<unsigned long>(toldShown),static_cast<unsigned long>(toldOwn));
         }
+        if(seen::drones)Serial.printf("NODES,drones,frames=%lu,read=%lu,missed=%lu,from_board=%lu\n",static_cast<unsigned long>(droneFrames.load()),static_cast<unsigned long>(seen::drones->count()),static_cast<unsigned long>(seen::drones->missed()),static_cast<unsigned long>(droneFramesDown.load()));
+        if(auto* relay=seen::up.load(std::memory_order_acquire))Serial.printf("NODES,drones_up,messages=%lu,handed=%lu,lost=%lu,old=%lu\n",static_cast<unsigned long>(relay->messages()),static_cast<unsigned long>(relay->handed()),static_cast<unsigned long>(relay->lost()),static_cast<unsigned long>(relay->old()));
         // Each node's own word on itself, by place and never by address: why it last started
         // (the chip's number for the cause), how often since power came on, and how long ago.
         for(size_t i=0;i<mostNodes;++i) {
@@ -3857,9 +3938,11 @@ static void step() {
 #include "upload_keys.h"
 #include "node_update_run.h"
 #include "card_holds_run.h"
+#include "own_watch_run.h"
 #include "self_update_run.h"
 #include "card_put_run.h"
 #include "map_run.h"
+#include "met_before_run.h"
 #include "paired_page_run.h"
 static void matchlog::coveragePass(const c5::WifiPassReport& r) {
     if(!coverageOwner)return;
@@ -3990,7 +4073,7 @@ static void soundStep(bool tapped) {
     const auto& s=theScreen().settings();
     const uint8_t volume=s.volume();
     // What the screen has told: TELL ME, on the settings pages, has already decided what counts.
-    const uint32_t alerts=theScreen().alertsTold(),warns=theScreen().warnsTold(),notices=theScreen().notices().posted();   // A notice arriving, not one leaving.
+    const uint32_t alerts=theScreen().alertsTold(),warns=theScreen().warnsTold(),notices=theScreen().noticesTold();   // A notice arriving, not one leaving.
     if(volumeHeard==0xFF)volumeHeard=volume;
     if(alerts!=alertsHeard) {                            // An alert wins over anything else this turn.
         if(s.sound())c5::ToneOut::play(skateboard::core::alertTone,volume);
@@ -3999,6 +4082,19 @@ static void soundStep(bool tapped) {
     } else if(volume!=volumeHeard)c5::ToneOut::play(skateboard::core::noticeTone,volume);
     else if(notices!=noticesHeard){if(s.sound())c5::ToneOut::play(skateboard::core::noticeTone,volume);}
     else if(tapped && s.keyClick() && !c5::ToneOut::playing())c5::ToneOut::play(skateboard::core::clickTone,volume);
+    // A mapped plate reader just ahead: two notes falling, unlike anything heard; a police or city camera: one short low note. A reader's
+    // go before that one, an alert's own before both, and what is playing is let end.
+    {
+        static uint32_t tonesHeard=0,cityHeard=0,owedAt=0;static skateboard::core::TonePattern owed{};
+        static constexpr skateboard::core::ToneStep falling[]={{1175,120},{0,60},{880,180}},low[]={{880,120}};
+        const uint32_t tones=theScreen().mappedTones(),city=theScreen().mappedCityTones();
+        if(tones!=tonesHeard || city!=cityHeard) {
+            const bool reader=tones!=tonesHeard;tonesHeard=tones;cityHeard=city;owedAt=millis();
+            owed=!s.sound() || !volume?skateboard::core::TonePattern{}:reader?skateboard::core::TonePattern{falling,3}:skateboard::core::TonePattern{low,1};
+        }
+        if(owed.count && millis()-owedAt>=3000)owed={};         // Late, it would be of one already passed.
+        if(owed.count && alerts==alertsHeard && warns==warnsHeard && !c5::ToneOut::playing()){c5::ToneOut::play(owed,volume);owed={};}
+    }
     // HUNT: a beep after a beep, closer together and higher as the hunted thing's level rises.
     // The level is as fresh as the last scan pass, a few seconds for Bluetooth and longer for
     // Wi-Fi, so it follows a walk and not a wave of the hand. SOUND off silences it.
@@ -4189,8 +4285,9 @@ void loop() {
         looptime::report();
     }
     backlight.after(theScreen().dimAfterMs());
-    static uint32_t noticesSeen=0;
-    if(theScreen().notices().posted()!=noticesSeen){noticesSeen=theScreen().notices().posted();backlight.wake(millis());}
+    static uint32_t noticesSeen=0,mappedSeen=0;
+    if(theScreen().noticesTold()!=noticesSeen){noticesSeen=theScreen().noticesTold();backlight.wake(millis());}
+    if(const uint32_t mapped=theScreen().mappedTones()+theScreen().mappedCityTones();mapped!=mappedSeen){mappedSeen=mapped;backlight.wake(millis());}   // A mapped camera just ahead: as often as one may sound, whether or not it does.
     if(!place::taskHandle)place::step();                   // Only if the GPS task could not start.
     looptime::last=micros();
     matchlog::trackStep(place::now());looptime::done(looptime::Track);
@@ -4242,7 +4339,7 @@ void loop() {
     if(!updateOnly && !boardOnly)uploads::step();
     looptime::done(looptime::Uploads);
     if(!boardOnly)nodeupdate::step();
-    selfupdate::step();cardholds::step();looptime::done(looptime::NodeUpdate);
+    selfupdate::step();cardholds::step();ownwatch::step();looptime::done(looptime::NodeUpdate);
     if(!uploadOnly)uploadkeys::step();
     looptime::done(looptime::Keys);
     // FILES: pass on what the page asks for, and hand it the list when the card's task has it.
@@ -4333,3 +4430,21 @@ void loop() {
 #include "spectrum_live.h"
 #include "lent_run.h"
 #include "radar_run.h"
+static_assert(sizeof(matchlog::drivefacts::Pieces)<=sizeof(maprun::Room) && alignof(matchlog::drivefacts::Pieces)<=alignof(maprun::Room));   // A saved drive is read in the map's room.
+// The sizes tests/external_memory_test.cpp adds up, held to what is built: one that no longer fits its figure is put right in
+// src/external_memory.h, and that test then says whether there is still room for it.
+#if !defined(LOOKOUT_MAP_DRIVE_BENCH)
+namespace memorycheck {
+namespace m=lookout::memory;
+static_assert(sizeof(maprun::Room)<=m::mapRoom && sizeof(maprun::Kept)<=m::mapKept && sizeof(maprun::AheadRoom)<=m::readersAhead && sizeof(maprun::Reading)<=m::mapReading && sizeof(FIL)<=m::fatFile);
+static_assert(sizeof(metbefore::Held)<=m::earlierHeld && metbefore::Memory::most*sizeof(lookout::met::Record)<=m::earlierTable);
+static_assert(sizeof(nodes::Node[nodes::mostNodes])<=m::nodeTable && nodes::most*sizeof(nodes::Held)<=m::nodesHeld && nodes::most*sizeof(skateboard::core::nodelink::Network)<=m::nodesFrozen);
+static_assert(bluenode::most*sizeof(bluenode::Heard)<=m::bluetoothFromNodes && sizeof(bluenode::Classics)<=m::classicsFromNodes);
+static_assert(sizeof(spectrumlive::Work)<=m::spectrumWork && radarlive::ringSize*sizeof(radarlive::Heard)<=m::radarRing);
+static_assert(uploads::mostFound*sizeof(uploads::Found)<=m::uploadFound && uploads::ioBytes+uploads::answerBytes+uploads::bodyBytes+sizeof(uploads::up::Cuts)<=m::uploadIo && sizeof(uploads::Secrets)<=m::uploadSecrets);
+static_assert(sizeof(cardput::Work)<=m::cardPut && sizeof(selfupdate::Page)<=m::updatePage && 32*sizeof(TaskStatus_t)<=m::taskList);
+static_assert(matchlog::fileBufferBytes<=m::fileBuffer && std::size(matchlog::Sink::all)<=m::openFiles);
+static_assert(c5::WifiScan::most<=m::networksAPass && sizeof(wifi_ap_record_t)<=m::driverRecord && c5::WifiScan::mostProbers<=m::probersAPass && c5::WifiScan::mostBeacons<=m::beaconsAPass &&
+              c5::WifiScan::mostClients<=m::clientsAPass && c5::WifiScan::mostFromOthers<=m::devicesFromNodes && c5::BleScan::most<=m::bluetoothAPass && busy::mostWaiting<=m::busyWaiting);
+}
+#endif

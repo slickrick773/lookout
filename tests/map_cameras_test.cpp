@@ -35,11 +35,11 @@ std::vector<uint8_t> file(std::vector<Place> places,const char* date="2026-12-20
 }
 cameras::Header headed(const std::vector<uint8_t>& f) {cameras::Header h;assert(cameras::parse(reinterpret_cast<const char*>(f.data()),512,f.size(),h)==cameras::Read::Good);return h;}
 struct Card {
-    std::vector<uint8_t> file;std::atomic<bool> pulled{false};unsigned begins=0,reads=0;int open=0;
+    std::vector<uint8_t> file;std::atomic<bool> pulled{false};unsigned begins=0,reads=0;int open=0;uint64_t bad=UINT64_MAX;
     bool begin() {++begins;if(pulled)return false;++open;return true;}
     void end() {--open;}
     bool read(uint64_t at,void* into,std::size_t bytes) {
-        if(pulled)return false;
+        if(pulled || at>=bad)return false;
         assert(open==1 && at+bytes<=file.size());++reads;std::memcpy(into,file.data()+at,bytes);return true;
     }
 };
@@ -167,7 +167,11 @@ int main(int argc,char** argv) {
     {   // More than there is room for: as many as fit, and it is said.
         Card card;card.file=file(scattered(3000,one));Board b(card,100);b.relay.card(headed(card.file));std::size_t n=0;
         b.relay.under({middle-one/2,middle-one/2},{middle+one/2,middle+one/2},n);b.relay.serve(1);b.relay.under({middle-one/2,middle-one/2},{middle+one/2,middle+one/2},n);
-        assert(n==100 && !b.relay.whole() && b.relay.counts().leftOut==2900);
+        assert(n==100 && !b.relay.whole() && b.relay.crowded() && b.relay.counts().leftOut==2900);
+        // Late or refused is not that.
+        Card good;good.file=file(scattered(50,one));Board c(good,100);c.relay.card(headed(good.file));good.pulled=true;c.relay.due(1);c.relay.under({middle,middle},{middle,middle},n);
+        assert(!c.relay.crowded() && c.relay.serve(1) && c.relay.due(1) && !c.relay.under({middle,middle},{middle,middle},n) && !c.relay.whole() && !c.relay.crowded());
+        c.relay.due(3000);assert(!c.relay.whole() && !c.relay.crowded());
     }
     {   // Cut short, and then a smaller part in it: read by itself, and all there.
         std::vector<Place> places;for(uint32_t y=0;y<3;++y)for(uint32_t x=0;x<3;++x)for(int i=0;i<150;++i)places.push_back({middle+x*one+roll(one),middle+y*one+roll(one)});
@@ -188,6 +192,29 @@ int main(int argc,char** argv) {
             b.relay.under(a2,c2,n);if(refused){card.pulled=true;assert(b.relay.serve(1000));card.pulled=false;}
             for(uint32_t t=1100;t<30000;t+=100){b.relay.due(t);const auto* got=b.relay.under(a,c,n);assert(b.relay.whole() && within(got,n,a,c)==was);b.relay.serve(t);}
         }
+    }
+    {   // A list with a second part: asked for with the other kinds or without; what is there with them does for a page that wants none.
+        const auto places=scattered(200,one);Card card;card.file=file(places);
+        std::string head(card.file.begin(),card.file.begin()+512);head.resize(head.find_last_not_of('\n')+2);head+="other-cells=1\npolice=1\nunconfirmed=1\n";head.resize(512,'\n');std::copy(head.begin(),head.end(),card.file.begin());
+        while(card.file.size()%512)card.file.push_back(0);
+        const uint32_t key=(middle>>20)<<12|middle>>20;put(card.file,key);put(card.file,0);put(card.file,2);while(card.file.size()%512)card.file.push_back(0);
+        for(const int kind:{2,3}){put(card.file,middle+50);put(card.file,middle+60+static_cast<uint32_t>(kind));for(const int b:{kind,0,255,255,255,255,255,0})card.file.push_back(static_cast<uint8_t>(b));}
+        Board b(card);b.relay.card(headed(card.file));std::size_t n=0;assert(b.relay.police()==1 && b.relay.unconfirmed()==1);
+        const squares::Share a{middle,middle},c{middle+one-1,middle+one-1};
+        const auto kinds=[&](const MappedCamera* got) {int k[4]{};for(std::size_t i=0;i<n;++i)++k[got[i].kind];return k[2]*10+k[3];};
+        b.relay.others(false);b.relay.under(a,c,n);assert(b.relay.serve(1));const auto* got=b.relay.under(a,c,n);assert(got && n==within(places,a,c).size() && !kinds(got) && b.relay.whole());
+        b.relay.others(true);b.relay.under(a,c,n);assert(b.relay.serve(2));got=b.relay.under(a,c,n);assert(kinds(got)==11 && b.relay.whole() && b.relay.othersWhole());
+        const unsigned begun=card.begins;b.relay.others(false);b.relay.under(a,c,n);assert(!b.relay.serve(3) && card.begins==begun && b.relay.whole());
+        {   // The second part cannot be read: the plate readers are there all the same, and it is asked for again after five seconds, and then ten.
+            Card worn;worn.file=card.file;const auto head2=headed(card.file);worn.bad=head2.second().at;Board w(worn);w.relay.card(head2);w.relay.others(true);const std::size_t all=within(places,a,c).size();
+            const auto there=[&](bool others) {const auto* some=w.relay.under(a,c,n);assert(some && n==all+(others?2:0) && w.relay.whole() && w.relay.othersWhole()==others && !w.relay.crowded());};
+            w.relay.under(a,c,n);assert(w.relay.serve(1000) && w.relay.due(1000));there(false);
+            for(uint32_t t=1100;t<6000;t+=100){assert(!w.relay.serve(t) && !w.relay.due(t));there(false);}
+            assert(w.relay.serve(6000) && w.relay.due(6000) && w.relay.counts().failures==2);there(false);
+            worn.bad=UINT64_MAX;assert(!w.relay.serve(15900) && w.relay.serve(16000) && w.relay.due(16000));there(true);assert(!w.relay.serve(99000));
+        }
+        // One that wants plate readers alone is given the head without the rest, and never reads past the first part.
+        Board d(card);d.relay.card(headed(card.file).readersAlone());d.relay.under(a,c,n);const unsigned reads=card.reads;assert(d.relay.serve(1));got=d.relay.under(a,c,n);assert(got && !kinds(got) && card.reads-reads<=2+200*16/512+1);
     }
     {   // On the page: the marks come though nothing moves, no line of words before them, and a map taken away takes them with it.
         const auto at=squares::share(0.5003,0.5003);Card card;card.file=file({{at.x,at.y}});Board b(card);b.relay.card(headed(card.file));

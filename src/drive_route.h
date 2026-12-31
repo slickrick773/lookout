@@ -1,5 +1,5 @@
 #pragma once
-#include "skateboard/core/sightings.h"
+#include "skateboard/core/device_kinds.h"
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -19,11 +19,22 @@ struct Heard {const uint8_t* address;bool bluetooth;const char* name;uint16_t co
 
 // The entry that would tell of it at once, or zero. The file does not say that a Bluetooth address
 // is a random one, as the radio does; one that begins as a watched maker's would be marked.
+// The holder's own list goes first, as it does on the air; the file has an underscore for a comma, a quote and
+// whatever could not be printed. That a Bluetooth name was a shortened one it does not say.
 inline uint16_t toldBy(const skateboard::core::Watchlist& list,const Heard& h) {
+    using skateboard::core::OwnEntry;
+    if(list.own && (list.own->address(h.address) || list.own->name(h.bluetooth?OwnEntry::Ble:OwnEntry::Wifi,h.name,{h.bluetooth?skateboard::core::bleNameMost:0,false,true})))
+        return list.ownNumber();
     const uint16_t address=list.match(h.address);
     const uint16_t other=h.bluetooth?list.matchBle(h.company,h.name):list.matchName(h.name);
     const uint16_t which=list.stronger(other,address)?other:address;
     return which && list.tier(which)!=skateboard::core::watchCorroborate && !list.alertAfterMinutes(which)?which:0;
+}
+
+// Whether that is the holder's own list alone: Lookout's would not have told of it.
+inline bool hisAlone(skateboard::core::Watchlist list,const Heard& h,uint16_t which) {
+    if(!list.isOwn(which))return false;
+    list.own=nullptr;return !toldBy(list,h);
 }
 
 struct Route {
@@ -34,6 +45,7 @@ struct Route {
         uint8_t address[6];bool bluetooth;int8_t signal;       // dBm, the loudest.
         uint16_t rows;                                         // Rows it has in the file.
         char first[6],name[21];                                // "21:57", UTC. The name's beginning; empty: none given.
+        bool his;                                              // On the holder's own list alone, by every row so far.
     };
     static constexpr std::size_t mostPoints=512,mostMarks=32;
     Point points[mostPoints];std::size_t pointCount;
@@ -67,18 +79,26 @@ struct Route {
         ++pointCount;
         gapWaiting=false;
     }
-    void heard(const Heard& h,uint16_t which,double north,double east,int signal,const char* when) {
+    // `his`: hisAlone(). With the room full the first ones stand, but the last of the holder's makes way for one of Lookout's own.
+    void heard(const Heard& h,uint16_t which,double north,double east,int signal,const char* when,bool his=false) {
         for(std::size_t i=0;i<markCount;++i) {
             auto& m=marks[i];
             if(m.bluetooth!=h.bluetooth || std::memcmp(m.address,h.address,6))continue;
             if(m.rows!=UINT16_MAX)++m.rows;
+            m.his=m.his && his;
             if(!m.name[0])std::snprintf(m.name,sizeof m.name,"%.20s",h.name);
             if(signal>m.signal){m.signal=static_cast<int8_t>(signal);m.north=millionths(north);m.east=millionths(east);m.watch=which;}
             return;
         }
-        if(markCount==mostMarks){more=true;return;}
+        if(markCount==mostMarks) {
+            more=true;std::size_t gives=markCount;
+            while(!his && gives && !marks[gives-1].his)--gives;
+            if(his || !gives)return;
+            for(;gives<markCount;++gives)marks[gives-1]=marks[gives];
+            --markCount;
+        }
         auto& m=marks[markCount++];
-        m={};m.north=millionths(north);m.east=millionths(east);m.watch=which;m.bluetooth=h.bluetooth;m.signal=static_cast<int8_t>(signal);m.rows=1;
+        m={};m.north=millionths(north);m.east=millionths(east);m.watch=which;m.his=his;m.bluetooth=h.bluetooth;m.signal=static_cast<int8_t>(signal);m.rows=1;
         std::memcpy(m.address,h.address,6);std::snprintf(m.first,sizeof m.first,"%.5s",when);std::snprintf(m.name,sizeof m.name,"%.20s",h.name);
     }
 };

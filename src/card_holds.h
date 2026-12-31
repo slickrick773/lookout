@@ -39,12 +39,14 @@ struct Holds {
     bool looked=false;               // The product has looked: false and the pages are as they were without this.
     bool card=false;                 // A card is in and mounted.
     Names names;Image image[boards];
-    // The latest build among the images there, or 0: what a node's own build is set beside.
+    // What a node's own build is set beside: the later of the two C5 boards' images there, and the ESP32-S31-Zero's
+    // by itself, as its builds are numbered apart (nodeupdate::firstS31Build). 0 where there is none.
     uint16_t newest() const {
         uint16_t most=0;
-        for(const Image& i:image)if(i.state==File::There && i.build>most)most=i.build;
+        for(std::size_t b=0;b<boards;++b)if(b+1!=nodeupdate::boardS31 && image[b].state==File::There && image[b].build>most)most=image[b].build;
         return most;
     }
+    uint16_t s31() const {const Image& i=image[nodeupdate::boardS31-1];return i.state==File::There?i.build:0;}
     bool operator==(const Holds& o) const {
         for(std::size_t b=0;b<boards;++b)if(!(image[b]==o.image[b]))return false;
         return looked==o.looked && card==o.card && names==o.names;
@@ -103,17 +105,20 @@ inline bool shown(const Holds& h,std::size_t board) {
 struct Fleet {
     uint8_t nodes=0,kinds=0;         // How many nodes, and how many different builds among them.
     uint16_t oldest=0,latest=0;uint8_t onOldest=0,onLatest=0;
-    uint8_t older=0;                 // How many are on a build before the card's latest image.
+    uint8_t c5=0,s31=0;              // How many are C5 boards, and how many ESP32-S31-Zeros, by their builds' numbers.
+    uint8_t older=0,olderS31=0;      // How many are on a build before the card's image for their kind, and how many of those are Zeros.
     uint8_t needUsb=0;               // How many are from before nodes took an image by radio.
 };
-inline Fleet fleet(const uint16_t* builds,std::size_t count,uint16_t cardBuild) {
+inline Fleet fleet(const uint16_t* builds,std::size_t count,uint16_t cardC5,uint16_t cardS31) {
     Fleet f;
     for(std::size_t i=0;i<count && f.nodes<255;++i) {
         const uint16_t b=builds[i];
         if(!f.nodes || b<f.oldest)f.oldest=b;
         if(!f.nodes || b>f.latest)f.latest=b;
         ++f.nodes;
-        if(cardBuild && b<cardBuild)++f.older;
+        const bool zero=b>=nodeupdate::firstS31Build;const uint16_t card=zero?cardS31:cardC5;
+        ++(zero?f.s31:f.c5);
+        if(card && b<card){++f.older;if(zero)++f.olderS31;}
         if(b<nodeupdate::firstBuild)++f.needUsb;
         bool before=false;
         for(std::size_t j=0;j<i;++j)if(builds[j]==b){before=true;break;}
@@ -133,13 +138,23 @@ inline void fleetText(char* out,std::size_t room,const Fleet& f) {
     if(static_cast<std::size_t>(std::snprintf(out,room,"%u ON %u TO %u",n,a,b))<=fleetWidth)return;
     std::snprintf(out,room,"%u ON %u-%u",n,a,b);
 }
-// The line under it: the nodes against the card's latest image. The handheld does not know
-// which board a node is until an update has begun, so the one number is the latest of the
-// card's images; a node whose board has no image there is found out at START.
-inline void olderText(char* out,std::size_t room,const Fleet& f,uint16_t cardBuild) {
-    if(!cardBuild)std::snprintf(out,room,"NO IMAGE ON THE CARD");
-    else if(!f.older)std::snprintf(out,room,"NONE OLDER THAN THE CARD'S %u",static_cast<unsigned>(cardBuild));
-    else if(f.needUsb)std::snprintf(out,room,"%u OLDER THAN %u, %u NEED USB",static_cast<unsigned>(f.older),static_cast<unsigned>(cardBuild),static_cast<unsigned>(f.needUsb));
-    else std::snprintf(out,room,"%u OLDER THAN THE CARD'S %u",static_cast<unsigned>(f.older),static_cast<unsigned>(cardBuild));
+// The line under it: the nodes against the card's images, each kind against its own. Which of the
+// two C5 boards a node is, is not known until an update has begun, so their number is the later of
+// those two; a node whose board has no image there is found out at START. The number is the image's
+// that was compared, and left out where that was both.
+inline void olderText(char* out,std::size_t room,const Fleet& f,uint16_t cardC5,uint16_t cardS31) {
+    const bool c5=f.c5 && cardC5,s31=f.s31 && cardS31;
+    const unsigned older=f.older,usb=f.needUsb;
+    if(!cardC5 && !cardS31){std::snprintf(out,room,"NO IMAGE ON THE CARD");return;}
+    if(!c5 && !s31){std::snprintf(out,room,"NO IMAGE FOR THEM ON THE CARD");return;}
+    // Both kinds are older, or neither is: no one number. Otherwise the older kind's.
+    const bool both=older?f.olderS31 && f.olderS31<f.older:c5 && s31;
+    const unsigned card=older?(f.olderS31?cardS31:cardC5):(c5?cardC5:cardS31);
+    if(!older && both)std::snprintf(out,room,"NONE OLDER THAN THE CARD'S");
+    else if(!older)std::snprintf(out,room,"NONE OLDER THAN THE CARD'S %u",card);
+    else if(usb && both)std::snprintf(out,room,"%u OLDER, %u NEED USB",older,usb);
+    else if(usb)std::snprintf(out,room,"%u OLDER THAN %u, %u NEED USB",older,card,usb);
+    else if(both)std::snprintf(out,room,"%u OLDER THAN THE CARD'S",older);
+    else std::snprintf(out,room,"%u OLDER THAN THE CARD'S %u",older,card);
 }
 }

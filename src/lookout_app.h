@@ -5,6 +5,7 @@
 #include "banner.h"
 #include "alert_family.h"
 #include "connections_app.h"
+#include "device_tracker.h"
 #include "upload_settings_app.h"
 #include "node_update_app.h"
 #include "board_update_app.h"
@@ -17,9 +18,12 @@
 #include "files_app.h"
 #include "handheld_sections.h"
 #include "lookout_marks.h"
+#include "mapped_bar.h"
+#include "own_bar.h"
 #include "recon_app.h"
 #include "air_alerts.h"
 #include "told_alerts.h"
+#include "told_things.h"
 #include "settings_app.h"
 #include "status_app.h"
 #include "skateboard/frame.h"
@@ -63,7 +67,11 @@ struct LookoutFeeds {
     // many as familyCount. None: an alert's row does not say.
     const uint8_t* kinds=nullptr;
     const DroneFacts* drones=nullptr;const TagPlaces* tagPlaces=nullptr;      // For an alert's page (alerts_app.h).
+    met::Ask metBefore=nullptr;              // On how many earlier drives a thing was told (met_before.h), for the same page.
     const airalert::Findings* air=nullptr;   // The handheld's own air events (air_alerts.h), told apart from the tables.
+    // What the Bluetooth table is given for onStaying(): asked by the pages for a row that is on the holder's own list, which the
+    // table no longer asks it of. In the loop's task.
+    bool(*cameAlong)(void*,const recon::DeviceRow&)=nullptr;
 };
 class LookoutApp final : public skateboard::Application {
 public:
@@ -71,8 +79,8 @@ public:
     enum Child : uint8_t {None=0,Recon,Settings,Alerts,Status,Files,Connections,Drive,Uploads,NodeUpdate,Crew,Glossary,Spectrum,BoardUpdate,Pairing};
     enum : skateboard::Action {Navigate=1,OpenMenu=2,WifiBase=50,BleBase=58,MenuBase=70,DismissAlert=0xFFFFFFE1u,
                                BarHome=0xFFFFFFD1u,BarAlerts,BarNearby,BarDrive,OldHighHistory,OpenNodes,OpenFiles,OpenStatus,OpenGps,HomeMatch,HomeSecondMatch,DismissNodeJoins,OpenChecks,OpenNoticeMatch,OpenCrew,
-                               HomePoi=0xFFFFFFC1u,HomeDrive,HomeAck};
-    static_assert(OpenCrew<DismissAlert && HomeAck<BarHome);      // No two the same.
+                               HomePoi=0xFFFFFFC1u,HomeDrive,HomeAck,DismissMapped};
+    static_assert(OpenCrew<DismissAlert && DismissMapped<BarHome);      // No two the same.
     // The bar under the header clears itself: an alert after ten seconds, anything else after
     // four. What it said stays on HOME and in ALERTS; the next notice waiting then shows.
     static constexpr uint32_t alertBarMs=10000,noteBarMs=4000;
@@ -124,7 +132,7 @@ public:
         symbols(power_);                                         // Nothing is known yet: the header says so until the board reports.
         if(feeds.watchlist)recon_.watchlist(feeds.watchlist);
         recon_.clients(feeds.clients?feeds.clients:&noClients_);   // Never the fixture clients: an empty table when nothing listens.
-        recon_.measuredHistory(true);recon_.huntTab(true);recon_.nearbyLists(true);alerts_.live(nullptr,0);alerts_.facts(feeds.drones,feeds.tagPlaces);
+        recon_.measuredHistory(true);recon_.huntTab(true);recon_.nearbyLists(true);alerts_.live(nullptr,0);alerts_.facts(feeds.drones,feeds.tagPlaces);alerts_.metBefore(feeds.metBefore);
         recon_.hosted(true);settings_.hosted(true);alerts_.hosted(true);status_.hosted(true);files_.hosted(true);drive_.hosted(true);uploads_.hosted(true);uploads_.networks(feeds.networks);nodeUpdate_.hosted(true);crew_.hosted(true);glossary_.hosted(true);
         drive_.networkSource([](const void* recon,uint8_t channel){return static_cast<const ReconApp*>(recon)->networksOn(channel);},&recon_);
         status_.board(boardNow(),nowMs_);
@@ -158,6 +166,20 @@ public:
         if(child_==Drive){input_.reset();drive_.refreshChannels(nowMs_);driveMoved_=true;}   // Another page is there: a touch begun on the last one is let go.
         rebuild();
     }
+    // The card has a map, or readers on it to tell of, and the board no memory for them now: DRIVE says the one, SETTINGS the other.
+    void driveMapNoRoom(bool none) {if(drive_.mapNoRoom(none) && child_==Drive)driveMoved_=true;}
+    void mappedReadersNoRoom(bool none) {settings_.mappedNoRoom(none);}
+    // The map for a saved drive's TRACK page, from the squares DRIVE's way is drawn from. Only one of the two has them at a
+    // time (stepTrack()). Say so again when the squares are another card's. No squares: at once, nothing points into them after it.
+    // `cameras`: the list DRIVE's way is marked from, or none. It goes with the squares, so its room is one page's at a time too.
+    void trackMap(manager::MapTrail* drawing,manager::Squares* squares,manager::MappedCameras* cameras=nullptr) {
+        trackDrawing_=drawing;trackSquares_=squares;trackCameras_=squares?cameras:nullptr;
+        if(trackOn_){trackOn_=false;files_.trackMap(nullptr,nullptr);filesMoved_=true;}
+        if(drawing)drawing->cameras(trackCameras_);
+    }
+    bool trackMapShown() const {return child_==Files && trackOn_;}
+    // A saved drive's page is open and its files are not read through: what memory there is to spare is for that.
+    bool driveReading() const {return child_==Files && files_.wantsDrive()>=0 && !files_.driveRead();}
     int homeScale() const {return homeScale_;}       // The text scale Home is painted at: the theme's, or larger on a large screen.
     static constexpr uint32_t noNodesWarnMs=30000;   // Design policy, not measured: how long NODES may be on with none live before it is said.
     // Board observations use the board clock even when UI ticks wait for touch/redraw.
@@ -201,16 +223,28 @@ public:
 #ifdef LOOKOUT_ALERT_TIMING_BENCH
     bool timingTargetShown(uint32_t key) const {
         if(!key)return false;
-        if(bannerModel_.visible && notices_.front().tag==key)return true;
+        if(bannerModel_.visible && !mappedShown() && inFront().tag==key)return true;
         return !child_ && current_==Home && topCount_ &&
                (alerts_.sameLine(top_[0].key,key) || alerts_.sameLine(secondaryKey_,key));
     }
 #endif
     Child child() const {return child_;}
-    bool alertShowing() const {return !notices_.empty();}
+    bool alertShowing() const {return !notices_.empty() || own_.up();}
     bool bannerShown() const {return bannerModel_.visible;}      // Whether the bar under the header is drawn now.
     const char* bannerSays() const {return bannerModel_.visible?bannerModel_.message:"";}   // Its second line, for the desk.
+    const char* bannerTitle() const {return bannerModel_.visible?bannerModel_.title:"";}
     const Notices& notices() const {return notices_;}
+    // What has the bar, or has it once a mapped reader's is gone: the first in the line, or with none there one of the holder's
+    // own (own_bar.h). Nothing: a notice with no title. What is on his list is HIGH in words and colour, also where it has the
+    // place of a MED in the line.
+    skateboard::Notice inFront() const {
+        skateboard::Notice n;
+        if(ownShown())n=ownNotice();
+        else if(!notices_.empty())n=notices_.front();
+        if(n.role==skateboard::Role::Warning && n.act==OpenNoticeMatch && !std::strcmp(n.title,skateboard::core::OwnWatch::label))
+            n=notice(n.title,"HIGH ALERT",skateboard::Role::Danger,n.tag);
+        return n;
+    }
     // What the firmware acts on, chosen in SETTINGS.
     uint8_t brightness() const {return settings_.brightness();}
     bool portrait() const {return settings_.portrait();}
@@ -342,6 +376,10 @@ public:
     // air's, whatever TELL ME lets it say aloud here, to be said on to the handhelds beside it.
     using ToldOn=void(*)(void* context,const skateboard::core::nodelink::Alert& alert);
     void onTold(ToldOn call,void* context) {toldOn_=call;toldContext_=context;}
+    // Each device joined to a network that is on the holder's own list, as it is raised (told_things.h), for the card's log:
+    // its row as a table of a list's would have it, marked and numbered. In the loop's task; the other tables call their own.
+    using OwnClient=void(*)(void* context,const recon::DeviceRow& row,uint16_t which);
+    void onOwnClient(OwnClient call,void* context) {ownClient_=call;ownClientContext_=context;}
     // This board's sum of its list, for the frame. A listener whose own differs cannot name an entry by its number.
     uint16_t listSum() {if(!listSum_ && feeds_.watchlist)listSum_=told::listSum(*feeds_.watchlist);return listSum_;}
     // This board's word for one of those: its own label for the entry when the two lists have the same sum,
@@ -362,29 +400,32 @@ public:
         namespace link=skateboard::core::nodelink;
         using A=AlertsApp::LiveAlert;
         const char* radio=told::radioWord(in.radio);
-        if(!feeds_.watchlist || !radio || (in.level!=link::AlertWarn && in.level!=link::AlertHigh))return false;
+        if(!feeds_.watchlist || !radio || (told::hisAlone(in)?!feeds_.watchlist->ownNumber():in.level!=link::AlertWarn && in.level!=link::AlertHigh))return false;
         const auto& w=*feeds_.watchlist;
         const bool air=in.marks&link::AlertOffList;
         const char* word=air?told::airWord(in.entry):nullptr;
-        const uint16_t watch=toldEntry(in,list);
-        if(air?!airSwitch(word):!familyOn(watch))return false;
-        const uint8_t evidence=in.level>=link::AlertHigh?2:1;
+        // On the holder's own list there, or here by what that board says: HIGH and MY LIST, and its place in the line is by what
+        // Lookout's own list made of it there (noticeWatched's rule). `level` is that: 0 for one that is his alone.
+        const bool his=told::ofHis(in) && w.ownNumber();const uint16_t watch=toldEntry(in,list),entry=his?listEntry(in,list):watch;
+        if(air?!airSwitch(word):!his && !familyOn(watch))return false;
+        uint8_t level=!his?in.level>=link::AlertHigh?2:1:familyOn(entry)?told::levelOfHis(in):0;const uint8_t evidence=his?2:level;
         if(alerts_.mine().has(in.address))return false;
         if(int32_t(nowMs_-toldMs)<0)toldMs=nowMs_;                   // Told since this board's last pass: now.
         // A truck goes into the group there is (truck_group.h). One that has stayed by the manager's hearing is told
         // here even when this board hears it too: its own row may be younger. It is that row the notice opens then,
         // and nothing else is listed or logged: two rows were one truck counted twice, and the manager's was gone from
         // the list at this board's next hearing, with the notice still up.
-        const bool truck=watch && evidence>=2 && trucks::grouped(w.label(watch));
+        const bool truck=entry && level>=2 && trucks::grouped(w.label(entry));
         using News=trucks::TruckGroup::News;auto& group=alerts_.trucks();
-        const News news=truck?group.relayed(in.address,toldMs,trucks::maker(w.label(watch))):News::First;
-        const uint8_t minimum=settings_.alertMinimum();const bool warn=evidence<2;
+        const News news=truck?group.relayed(in.address,toldMs,trucks::maker(w.label(entry))):News::First;
+        const uint8_t minimum=settings_.alertMinimum();
         if(news==News::Stay){if(minimum>=2)group.hush(in.address);group.say(in.address);}   // Said when the bar is free: tellStays().
-        if(heardHere(in.address,evidence,word)) {
+        const bool here=!level || heardHere(in.address,level,word);
+        if(here && (!his || heardHere(in.address,2,nullptr,true))) {
             if(news!=News::Stay)return false;
             for(std::size_t i=0;i<heldCount_;++i) {
                 auto& h=held_[i].alert;
-                if(!h.relayed && h.evidence>=2 && trucks::grouped(h.why) && std::equal(h.address,h.address+6,in.address))truckStay(h,in.address);
+                if(!h.relayed && truckRow(h) && std::equal(h.address,h.address+6,in.address))truckStay(h,in.address);
             }
             alertsListed_=false;return false;
         }
@@ -401,16 +442,23 @@ public:
         a.signal=in.signal;a.channel=in.channel;a.heardAtMs=toldMs;
         std::copy(in.address,in.address+6,a.address);a.ble=in.radio==link::AlertBluetooth;a.classic=in.marks&link::AlertClassic;a.randomAddress=in.marks&link::AlertRandomAddress;
         if(word && in.name[0])alerts_.airNamed(a.key,in.name);
-        std::bitset<heldCap> none;hold(a,watch,none);
-        Relayed& kept=relayed_[relayedAt_];relayedAt_=(relayedAt_+1)%relayed_.size();
-        std::copy(in.address,in.address+6,kept.address);kept.evidence=evidence;kept.atMs=toldMs;kept.used=true;
+        for(std::size_t i=0;i<heldCount_;++i)if(const auto& h=held_[i].alert;h.relayed && h.ble==a.ble && !std::strcmp(h.kind,a.kind) && std::equal(a.address,a.address+6,h.address))own_.drop(h.key);   // Its row has another key now.
+        if(here)level=0;                                              // Its place in the line it has had, by this board's own hearing: this telling is of his.
+        std::bitset<heldCap> none;hold(a,watch,{int8_t(level?level:-1),truck},none);
+        relayed_[level?0:1].add(in.address,level,his,toldMs);
         alertsListed_=false;                                          // The list is made again at the next pass.
-        if(news!=News::First)return true;                             // One more of a group: counted on its line, and no notice. Or a stay, above.
-        if(truck)group.told(trucks::maker(w.label(watch)));
-        if(minimum>=2 || (warn && minimum>=1))return true;            // TELL ME: listed, and not said aloud.
-        truckGivesWay(warn,truck);
-        if(warn){++warnsTold_;notices_.post(a.why,"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,a.key);}
-        else {++alertsTold_;notices_.post(a.why,a.persistence?"NEAR AGAIN":"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,a.key);if(truck)truckBar(a.key);}
+        const bool first=level && news==News::First;                  // Else one more of a group: counted on its line, and no notice. Or a stay, above.
+        if(first && truck)group.told(trucks::maker(w.label(entry)));
+        if(minimum>=2)return true;                                    // TELL ME: listed, and not said aloud.
+        // What the air told of an address is another thing than what a list knows it by, and sounds for itself.
+        auto* one=air?nullptr:things_.heard(in.radio==link::AlertBluetooth?ToldThings::Bluetooth:in.radio==link::AlertWifiClient?ToldThings::Client:ToldThings::Network,in.address,toldMs,true,level);
+        const bool place=first && (level>=2 || minimum<1),loud=!one || !(his || one->his) || one->sounded<2 || (place && one->told);
+        if(place) {
+            ForLine it{0,entry,a.key,level,uint8_t(truck?trucks::maker(w.label(entry)):0),truck,entry && w.alertAfterMinutes(entry),his};it.word=a.why;
+            makeWay(level<2,truck);post(it,loud || it.stays?evidence:0);
+        } else if(his && news!=News::Stay)tellOwn(a.key,loud);
+        else return true;
+        if(one){if(place)ToldThings::sounds(*one,his?2:level);else one->sounded=2;}
         return true;
     }
     // SPECTRUM (spectrum_app.h): the firmware gives the page its room once the radio side is ready,
@@ -440,6 +488,7 @@ public:
     void mapCredit(const char* text) {settings_.mapCredit(text);}
     void aboutLines(const SettingsApp::AboutLine* lines,std::size_t count) {settings_.aboutLines(lines,count);}
     void deviceAddress(const uint8_t wifi[6],const uint8_t ble[6]) {settings_.deviceAddress(wifi,ble);}
+    void ownList(const ownwatch::Shown& now) {settings_.ownList(now);}       // What the holder's own watch names came to (own_watch.h).
     // The level being hunted, 0 to 100, while the HUNT page is showing something still heard; else -1.
     int huntLevel() const {return child_==Alerts?alerts_.huntLevel():-1;}
     // The Bluetooth device being hunted, for a firmware that can follow one closely, and the
@@ -475,6 +524,18 @@ public:
     // Alerts and warns told so far (a bar raised for each): the firmware gives each its sound.
     uint32_t alertsTold() const {return alertsTold_;}
     uint32_t warnsTold() const {return warnsTold_;}
+    // Whatever was told so far, a plain notice too: for the firmware to light a dimmed screen and give a notice its note. Once for
+    // each thing, as the two above: not when a bar comes for one that sounded before, nor when those in the line change places.
+    uint32_t noticesTold() const {return notices_.posted()+unposted_;}
+    // A plate reader on the card's map, or a police or city camera (`city`), that the board comes up to or is at (reader_ahead.h): a bar of its own and, when one is
+    // due, a tone of its own. No alert: in no list, no count, no log, and told to nobody else.
+    void mappedAhead(bool city,bool here,bool tone) {
+        heardFirst();overPlain_=!heardInLine();
+        mappedBar_.tell(city,here,tone,!overPlain_ && barShowing_ && !homeSays(notices_.front()),nowMs_);   // One just heard is not in Home's band yet: the next pass knows.
+    }
+    uint32_t mappedTones() const {return mappedBar_.tones();}
+    uint32_t mappedCityTones() const {return mappedBar_.cityTones();}
+    bool mappedShown() const {return mappedBar_.up() && !ownShown();}
     // What Home's tiles say now, for whoever is told of them elsewhere: networks and Bluetooth devices heard in
     // the last minute, and alerts of every level heard in it.
     uint32_t wifiNow() const {return near_[0].count;}
@@ -508,7 +569,7 @@ public:
         if(!valid_)return 0;
         if(event.phase==skateboard::PointerPhase::Down) {
             onBanner_=bannerModel_.visible && skateboard::contains(skateboard::bannerBounds(size_),event.point.x,event.point.y);
-            pressedNotice_=notices_.posted()-static_cast<uint32_t>(notices_.size());
+            pressedNotice_=bannerId();
             // A join notice only dismisses. Accept the first contact even if the
             // touch driver later cancels it, and consume the rest of that press.
             joinPress_=onBanner_ && joinBanner();
@@ -539,7 +600,7 @@ public:
         }
         if(onBanner_) {
             skateboard::HitList bannerHits;
-            if(bannerModel_.visible)bannerHits.add(skateboard::bannerBounds(size_),bannerModel_.action,true,notices_.posted()-notices_.size());
+            if(bannerModel_.visible)bannerHits.add(skateboard::bannerBounds(size_),bannerModel_.action,true,bannerId());
             return input_.dispatch(event,bannerHits,ready || joinBanner());
         }
         if(child_ && !onBar_)return open()->dispatch(event,ready);
@@ -549,7 +610,7 @@ public:
     skateboard::Action held(uint32_t heldMs,skateboard::Point at) override {
         if(joinPress_)return 0;
         if(bannerModel_.visible && skateboard::contains(skateboard::bannerBounds(size_),at.x,at.y))
-            return onBanner_ && pressedNotice_==notices_.posted()-notices_.size() && heldMs>=holdMs?notices_.front().act:0;
+            return onBanner_ && pressedNotice_==bannerId() && heldMs>=holdMs?mappedShown()?skateboard::Action(BarDrive):inFront().act:0;
         if(skateboard::contains(skateboard::navBarBounds(size_),at.x,at.y))return 0;
         return child_?open()->held(heldMs,at):0;
     }
@@ -567,9 +628,9 @@ public:
         }
         if(leavesUploads(action) && uploads_.unsaved()){uploadsLeave_=action;uploads_.askFirst();}
         else if(action==OpenNoticeMatch) {
-            if(notices_.empty() || notices_.front().act!=OpenNoticeMatch)return {{},true,false};
-            const auto key=notices_.front().tag;
-            notices_.pop();
+            const auto n=inFront();const auto key=n.tag;
+            if(n.act!=OpenNoticeMatch)return {{},true,false};
+            read();
             normalAlerts();
             listAlerts();
             if(const auto* match=noticed(key))openMatchShortcut(*match);
@@ -634,7 +695,8 @@ public:
         else if(action==DismissNodeJoins) {
             while(joinNoticeAtFront())notices_.pop();
         }
-        else if(action==DismissAlert)notices_.pop();                                // The page under it stays as it was.
+        else if(action==DismissAlert)read();                                        // The page under it stays as it was.
+        else if(action==DismissMapped)mappedBar_.drop();
         else if(!child_ && current_==Home && (action==HomeMatch || action==HomeSecondMatch)) {
             const unsigned index=action==HomeSecondMatch?1:0;
             const auto match=tappedMatch_.key?tappedMatch_:index<topCount_?top_[index]:AlertsApp::LiveAlert{};
@@ -784,9 +846,11 @@ public:
         if(boardUpdate_){const bool changed=boardUpdate_->tick(nowMs);if(child_==BoardUpdate)inner|=changed;}
         if(pairing_){const bool changed=pairing_->tick(nowMs);if(child_==Pairing)inner|=changed;}
         sweepOnly=sweepOnly && inner;
+        things_.tick(feeds_.watchlist && feeds_.watchlist->own?feeds_.watchlist->own->sum():0,nowMs);
         if(feeds_.networks)noticeWatched(*feeds_.networks,networkWatch_,0);
         if(feeds_.devices)noticeWatched(*feeds_.devices,deviceWatch_,0x80000000u);
         if(feeds_.probes)noticeWatched(*feeds_.probes,probeWatch_,0x40000000u);
+        noticeClients();
         tellAir();
         // AUTO REC: one recording started by itself, once there is a fix and a card to write to.
         // Stopped by hand it stays stopped; the setting switched off and on arms it again.
@@ -805,20 +869,23 @@ public:
             notices_.post("BATTERY LOW",message,skateboard::Role::Warning);
         }
         if(power_.external || power_.battery>lowBattery+10)lowBatteryTold_=false;
+        heardFirst();
+        const bool mappedMoved=mappedBar_.step(nowMs),ownMoved=stepOwn();
         {
             // revision less size moves only when a notice leaves, so it names the one in front.
             const uint32_t front=notices_.revision()-static_cast<uint32_t>(notices_.size());
-            if(notices_.empty())barShowing_=false;
+            // Under a mapped reader's bar a notice's time has not begun, but for one that Home says: that has no bar to wait for.
+            if(notices_.empty() || (mappedBar_.up() && notices_.front().act!=OpenNoticeMatch))barShowing_=false;
             else if(!barShowing_ || front!=barFront_){barShowing_=true;barFront_=front;barSince_=nowMs;}
             else if(nowMs-barSince_>=(notices_.front().role==skateboard::Role::Danger?alertBarMs:noteBarMs)){notices_.pop();barShowing_=false;}
-            while(TruckBar* bar=frontTruck()){if(!bar->passed)break;notices_.pop();*bar=TruckBar{};}
+            while(TruckBar* bar=frontTruck()){if(!bar->passed)break;passTruck(*bar);}
             if(notices_.empty())truckBars_.fill(TruckBar{});
         }
         const uint32_t homeState=(nowMs/60000*256+scanHealth()+(starting()?16:0)+
             (power_.nodesOn?uint32_t(power_.nodeScan)*32+(power_.nodesMissing?128:0):0))^(wifiState()==ScanState::None?0x80000000u:0)^(power_.wifiOwn?0x40000000u:0)^(notPaired_?0x20000000u:0)^(nodesElsewhere()?0x10000000u:0);
         const bool homeMoved=homeState!=homeShown_ && !child_ && current_==Home;
         homeShown_=homeState;
-        const bool noticesChanged=notices_.revision()!=seenNotices;
+        const bool noticesChanged=notices_.revision()!=seenNotices || mappedMoved || ownMoved;
         const uint32_t beat=nowMs/2000;const bool beatChanged=beat!=beat_;beat_=beat;
         const bool nearMoved=beatChanged && countNear() && !child_ && current_==Home;
         if(!homeMoved && !noticesChanged && !beatChanged && !listed){const bool moved=huntMoved_ || (filesMoved_ && child_==Files);huntMoved_=filesMoved_=false;plotsOnly_=sweepOnly && !moved && !driveChanged;radarOnly_=beamOnly && !inner && !driveChanged;if(beamOnly)radarWhy_|=(inner?1:0)|(driveChanged?16:0);return inner || moved || driveChanged;}
@@ -864,22 +931,78 @@ private:
         ackShown_=alerts_.ackRevision();
         while(!notices_.empty() && notices_.front().act==OpenNoticeMatch && notices_.front().tag &&
               noticed(notices_.front().tag) && noticed(notices_.front().tag)->seen)notices_.pop();
+        for(const uint32_t key:{own_.key(),own_.waits()})if(const auto* row=key?noticed(key):nullptr;row && row->seen)own_.drop(key);
         alertsListed_=false;listAlerts();rebuild();
     }
     bool joinNoticeAtFront() const {
-        return !notices_.empty() && notices_.front().role==skateboard::Role::Success &&
+        return !ownShown() && !notices_.empty() && notices_.front().role==skateboard::Role::Success &&
                !std::strcmp(notices_.front().title,"NODE") && !std::strcmp(notices_.front().message,"JOINED");
     }
-    bool joinBanner() const {return bannerModel_.visible && joinNoticeAtFront();}
+    bool joinBanner() const {return bannerModel_.visible && !mappedBar_.up() && joinNoticeAtFront();}
+    // Which bar is up: the notice in front by its place among all posted, a mapped reader's, or one of the holder's own.
+    uint32_t bannerId() const {return ownShown()?own_.id():mappedBar_.up()?mappedBar_.id():notices_.posted()-static_cast<uint32_t>(notices_.size());}
+    static skateboard::Notice notice(const char* title,const char* message,skateboard::Role role,uint32_t key) {
+        skateboard::Notice n;std::snprintf(n.title,sizeof n.title,"%s",title);std::snprintf(n.message,sizeof n.message,"%s",message);
+        n.role=role;n.act=OpenNoticeMatch;n.tag=key;return n;
+    }
+    // The bar in front has been read, or its page opened.
+    void read() {if(ownShown())own_.drop(own_.key());else notices_.pop();}
+    // Something heard has the bar before a mapped reader does, at once, and before the plain notices that bar lay over: those come
+    // after it, in the order they had. BATTERY LOW is told once, so none may be lost.
+    // While Home's band says the one in front it has no bar, and a mapped reader's may have the place: given up for that one, there
+    // was no bar at all. It lies over nothing that has a bar then. What the band says is another thing with a list of the holder's own,
+    // and the order and the times of the line are the same with either.
+    void heardFirst() {
+        if(!mappedBar_.up())return;
+        if(overPlain_ && heardInLine()) {
+            overPlain_=false;
+            std::array<skateboard::Notice,8> line;std::size_t count=0;   // As many as Notices holds.
+            for(;!notices_.empty() && count<line.size();notices_.pop())line[count++]=notices_.front();
+            for(const bool heard:{true,false})for(std::size_t i=0;i<count;++i) {
+                const auto& n=line[i];
+                if((n.act==OpenNoticeMatch)==heard)notices_.post(n.title,n.message,n.role,n.act,n.tag);
+            }
+            unposted_-=static_cast<uint32_t>(count);         // Told before, each of them.
+        }
+        if(!overPlain_ && !notices_.empty() && !homeSays(notices_.front()))mappedBar_.drop();
+    }
+    // By what is in the line, up or waiting, and not by how many were told: one of the holder's own is counted as it is heard, and
+    // its bar may come later (own_bar.h). By the count, a mapped reader's bar lay over his, or was gone for nothing.
+    bool heardInLine() const {
+        for(auto line=notices_;!line.empty();line.pop())if(line.front().act==OpenNoticeMatch)return true;
+        return false;
+    }
+    // Whether Home, open now, says this one in its main band, in either persistent warning: that exact entry, or the group it is
+    // one of. It has no bar there.
+    bool homeSays(const skateboard::Notice& n) const {
+        if(child_ || current_!=Home || !topCount_ || !n.tag || n.act!=OpenNoticeMatch)return false;
+        return alerts_.sameLine(n.tag,top_[0].key) || (homeSecond() && alerts_.sameLine(n.tag,top_[1].key));
+    }
+    bool homeSecond() const {return topCount_>1 && top_[1].evidence>=2 && size_.width<largeScreen;}
     bool starting() const {
         const auto wifi=wifiState(),ble=bleState();
         return (wifi==ScanState::Starting || ble==ScanState::Starting || (power_.nodesOn && radioNodes() && power_.nodeScan==NodeScanState::Starting)) &&
             feeds_.watchlist && !(power_.nodesOn && !nodesElsewhere() && (power_.nodesMissing || power_.nodeScan==NodeScanState::Stalled)) &&
             wifi!=ScanState::Failed && ble!=ScanState::Failed && wifi!=ScanState::Stalled && ble!=ScanState::Stalled;
     }
+    // The squares go to TRACK while it is open and to DRIVE's way else. Here, between two drawings.
+    void stepTrack() {
+        const bool on=trackDrawing_ && trackSquares_ && child_==Files && files_.trackMapWanted();
+        const bool squares=on && trackSquares_->came(nowMs_),cameras=on && trackCameras_ && trackCameras_->due(nowMs_);   // Both asked, so one drawing has both.
+        // What the marks are is said for as long as on DRIVE, from when one is there and TRACK itself is open, not its list or a match; then what is not drawn so far out.
+        if(on && !trackOn_){trackSaid_=false;trackDrawing_->credited(true);}
+        if(on && !(trackOn_ && trackDrawing_->noted() && files_.page()==FilesApp::Track))trackAt_=nowMs_;
+        const bool said=on && !trackSaid_ && nowMs_-trackAt_>=manager::MapTrail::creditMs;
+        if(said){trackSaid_=true;trackDrawing_->credited(false);}
+        if(on==trackOn_ && !squares && !cameras && !said)return;
+        if(on && !trackOn_ && driveWay_)driveWay_->rest();
+        trackOn_=on;files_.trackMap(on?trackDrawing_:nullptr,on?trackSquares_:nullptr,theme().textScale);
+        if(files_.page()==FilesApp::Track)filesMoved_=true;
+    }
     // The way's room and the text over it, and what has moved in it. True if the page that shows it has to be drawn again.
     bool stepWay() {
-        if(!driveWay_)return false;
+        stepTrack();
+        if(!driveWay_ || trackOn_)return false;
         drive_.overText(theme().textScale);driveWay_->room(drive_.wayRoom(),theme().textScale);
         const auto clear=drive_.wayClear();driveWay_->clear(clear.part.data(),clear.count);
         return driveWay_->moved(nowMs_) && drive_.mapShown();
@@ -887,7 +1010,7 @@ private:
     // What can be touched on DRIVE's map page (DriveApp::touchable), and whether a notice lies over it, and which.
     uint32_t touchable() const {
         const uint32_t page=child_==Drive?drive_.touchable():0;
-        return page?page^(bannerModel_.visible?(notices_.posted()-static_cast<uint32_t>(notices_.size())+1)<<20:0):0;
+        return page?page^(bannerModel_.visible?(bannerId()+1)<<20:0):0;
     }
     // The page inside this application's own frame.
     struct PageScreen final : skateboard::Screen {
@@ -1062,7 +1185,7 @@ private:
         overview_.textScale(homeScale_);
     }
     void rebuild() {
-        files_.timeZone(settings_.zone());
+        files_.timeZone(settings_.zone());alerts_.timeZone(settings_.zone());
         if(child_!=Connections)connections_.answered();   // NODES OFF? left unanswered is a NO: it is not there to come back to.
         connections_.state(settings_.nodes(),settings_.bridge(),power_.nodes,power_.nodesMissing,power_.bridge,
                            settings_.nodes() && power_.nodesOn && power_.nodesMissing && power_.nodes>0 && !connectionAcceptPending_,power_.nodeScan,settings_.bridgeApp()==SettingsApp::BridgeApp::Biscuit,
@@ -1126,7 +1249,7 @@ private:
                 m.act=m.action?">":"";
             }
             const bool second=topCount_>1 && top_[1].evidence>=2;
-            m.secondaryVisible=second && size_.width<largeScreen;
+            m.secondaryVisible=homeSecond();
             if(second && !m.secondaryVisible) {const std::size_t used=std::strlen(detail_.data());std::snprintf(detail_.data()+used,detail_.size()-used,"  +%lu MORE HIGH",static_cast<unsigned long>(moreHighs_+1));}
             secondaryKey_=m.secondaryVisible?top_[1].key:0;
             if(m.secondaryVisible) {
@@ -1193,7 +1316,7 @@ private:
             // What is wanted without looking for it: a place marked, a drive begun or ended, the alerts read.
             using V=skateboard::Availability;
             m.buttonCount=3;
-            // ACK ALL first and POI last, by the owner's word (2026-12-17).
+            // ACK ALL first and POI last.
             m.buttons={{{"ACK ALL",HomeAck,alerts_.unseen()?V::Available:V::Disabled},
                         {drive_.requested()?"STOP":"REC",HomeDrive,drive_.requested() || drive_.canStart()?V::Available:V::Disabled},
                         {"POI",HomePoi,drive_.canPoi()?V::Available:V::Disabled}}};
@@ -1202,7 +1325,7 @@ private:
         // The two tile pages.
         if(current_==Menu) {
             // The radio's instruments, then things heard, then what was saved, then the board itself.
-            // RADAR first: the owner's word (2026-12-18).
+            // RADAR first.
             sectionTiles_={{{12,"RADAR",MenuBase+5},{5,"CHANNELS",WifiBase+2},{10,"SPECTRUM",MenuBase+3},{9,"CAPTURE",WifiBase+7},{7,"FIND",BarNearby},
                             {8,"HISTORY",BleBase+2},{3,"FILES",MenuBase+2},{1,"STATUS",MenuBase+0},{2,"SETTINGS",MenuBase+1},{11,"GLOSSARY",MenuBase+4}}};
             std::size_t tiles=10;
@@ -1222,14 +1345,14 @@ private:
         // Suppress a detection banner on Home only when the main band shows that
         // exact entry in either persistent warning, or the group it is one of. Other notices remain visible.
         const bool onHome=!child_ && current_==Home;
-        const bool sameHomeEntry=onHome && topCount_ && !notices_.empty() &&
-            notices_.front().tag && (alerts_.sameLine(notices_.front().tag,top_[0].key) || alerts_.sameLine(notices_.front().tag,secondaryKey_)) &&
-            notices_.front().act==OpenNoticeMatch;
-        bannerModel_.visible=!notices_.empty() && !sameHomeEntry;
+        const bool mapped=mappedShown();banner_.outlined(mapped);
+        const auto& n=bannerNotice_=inFront();
+        bannerModel_.visible=mapped || (alertShowing() && !homeSays(n));
         overviewModel_.inset=bannerModel_.visible && onHome?skateboard::bannerBounds(size_).h:0;
         fitHome();
         bannerOld_=false;
-        if(bannerModel_.visible){const auto& n=notices_.front();bannerModel_.title=n.title;bannerModel_.message=n.message;bannerModel_.role=n.role;
+        if(mapped){bannerModel_.title=mappedBar_.title();bannerModel_.message=mappedBar_.message();bannerModel_.role=skateboard::Role::Accent;}
+        else if(bannerModel_.visible){bannerModel_.title=n.title;bannerModel_.message=n.message;bannerModel_.role=n.role;
             if(n.tag) {
                 uint32_t age=0;bool found=false;
                 auto find=[&](const auto* store,uint32_t stamped) {
@@ -1238,10 +1361,11 @@ private:
                         age=uint32_t(nowMs_-stamped)/1000+lease->rows[i].lastSeconds;found=true;break;
                     }
                 };
-                if(told::keyed(n.tag) || airalert::keyed(n.tag)) {
+                if(told::keyed(n.tag) || airalert::keyed(n.tag) || ToldThings::keyed(n.tag) || things_.client(n.tag)) {
                     // What a manager told: as old as its telling. What the air told: as old as its last frame. Neither
                     // is a table's row; an air key has the Bluetooth table's bit set, and looked for there it was
-                    // never found, so a flood still running was painted NOT RECENT.
+                    // never found, so a flood still running was painted NOT RECENT. And one of the holder's that two
+                    // tables may hold: as old as the later hearing.
                     for(std::size_t i=0;i<heldCount_ && !found;++i)if(held_[i].alert.key==n.tag){age=airalert::since(nowMs_,held_[i].alert.heardAtMs)/1000;found=true;}
                     if(const auto* row=found?nullptr:alerts_.findMatch(n.tag)){age=airalert::since(nowMs_,row->heardAtMs)/1000;found=true;}   // Told this tick, listed before it is kept.
                 }
@@ -1257,9 +1381,9 @@ private:
                 }
             }
         }
-        bannerModel_.action=joinNoticeAtFront()?DismissNodeJoins:
-            !notices_.empty() && notices_.front().act==OpenNoticeMatch?OpenNoticeMatch:
-            !notices_.empty() && notices_.front().act==SettingsApp::OpenPairing?skateboard::Action(SettingsApp::OpenPairing):DismissAlert;
+        bannerModel_.action=mapped?DismissMapped:joinNoticeAtFront()?DismissNodeJoins:
+            n.act==OpenNoticeMatch?OpenNoticeMatch:
+            n.act==SettingsApp::OpenPairing?skateboard::Action(SettingsApp::OpenPairing):DismissAlert;
         static constexpr const char* titles[]={"","LOOKOUT","NEARBY","MENU"};
         frameModel_.title=titles[current_];
         frameModel_.titleMark=current_==Home?&marks::name:nullptr;   // The landing page carries the drawn name,
@@ -1271,75 +1395,161 @@ private:
         frameModel_.status={};
         frameModel_.primary=skateboard::ControlModel{nullptr,0};
     }
-    struct Watched {uint32_t generation=0;uint16_t hit=0;};
-    // One notice per new table: highest eligible level, newest hit within that level.
+    struct Watched {uint32_t generation=0;uint16_t hit=0;uint32_t atMs=0;};      // atMs: when the last table was looked at.
+    // THE RULE for the holder's own list (MY LIST): the line of notices is Lookout's own, and is as it would be with no list of his.
+    //   A row on his list is tried against Lookout's list alone, and that decides its place in the line, its level there and its time.
+    //   What that list made of it stands for as long as the row does, as the table's own mark does (told_things.h).
+    //   Being his changes one thing: its words are MY LIST.
+    //   What is his and has no place in the line has the bar while the line is empty (own_bar.h).
+    //   A thing sounds and lights the screen once each time it is told, whichever list has it first (told_things.h). One that both
+    //   lists have, and that Lookout's tells again after two minutes, sounds again as it does with no list, though CLIENTS had it all the while.
+    //   Where room runs out, in ALERTS (hold), on a saved drive (drive_route.h), in what is remembered of another board's telling
+    //   (Relayed) and on the way to that board (told_alerts.h, drone_sayer.h), what is his alone gives way first and takes nothing of Lookout's.
+    // So nothing of Lookout's own is told later, weaker, for shorter or not at all for a list of his.
+    // One for the line: `entry` is of Lookout's own list, 0 for one that another board named and this one cannot. Of two alike the
+    // newer goes by the row's id: a list of his numbers the hits otherwise, and gave the bar to the other of the two.
+    struct ForLine {uint32_t id=0;uint16_t entry=0;uint32_t key=0;uint8_t level=0,maker=0;bool truck=false,stays=false,his=false;const char* word=nullptr;ToldThings::One* one=nullptr;};
+    // One notice per new table: highest eligible level, newest row within that level.
     template <typename Store> void noticeWatched(const Store& store,Watched& seen,uint32_t keySpace) {
         if(!feeds_.watchlist)return;
         const auto lease=store.acquire();
         if(!lease || lease.generation()==seen.generation)return;
-        seen.generation=lease.generation();
+        seen.generation=lease.generation();const uint32_t before=seen.atMs;seen.atMs=nowMs_;
         // Remember every new hit, including suppressed ones, so changing settings cannot replay it.
-        uint16_t newest=seen.hit,told=seen.hit,which=0;
-        bool chosenWarn=false;uint32_t sourceKey=0;
-        const uint8_t minimum=settings_.alertMinimum();
-        using Trucks=trucks::TruckGroup;auto& group=alerts_.trucks();
-        bool chosenTruck=false;std::size_t stay=lease->count;
-        struct First {uint16_t hit=0,watch=0;uint32_t key=0;};std::array<First,trucks::makers> firsts{};     // Each maker's, said or not.
+        uint16_t newest=seen.hit;const uint8_t minimum=settings_.alertMinimum();const auto& list=*feeds_.watchlist;
+        recon::Watchlist plain=list;plain.own=nullptr;                                     // Lookout's own list alone.
+        using Trucks=trucks::TruckGroup;auto& group=alerts_.trucks();const auto radio=ToldThings::radio(keySpace);
+        ForLine chosen{};std::array<ForLine,trucks::makers> firsts{};uint8_t loud=0;        // Each maker's first, said or not. `loud`: the highest level of those that have not sounded.
+        std::size_t stay=lease->count;uint16_t stayEntry=0;
+        struct His {uint16_t hit=0;uint32_t key=0;} alone{},both{};bool hisLoud=false;       // The newest of his: with no place in the line, and with one.
         for(std::size_t i=0;i<lease->count;++i) {
             const auto& r=lease->rows[i];
             if(r.hit>newest)newest=r.hit;
-            const bool truck=r.hit && trucks::grouped(feeds_.watchlist->label(r.watch));
-            const uint8_t maker=truck?trucks::maker(feeds_.watchlist->label(r.watch)):0;
+            const bool waits=!r.hit && list.alertAfterMinutes(r.watch);   // Told once it has stayed: since when is kept, for a list of his that is read later.
+            if(!r.hit && !waits)continue;
+            const uint8_t* address=addressOf(r);const uint32_t heardAt=nowMs_-uint32_t(r.lastSeconds)*1000;
+            const bool his=list.isOwn(r.watch),fresh=r.hit>seen.hit;
+            if((his || waits) && !fresh && int32_t(heardAt-before)<0)continue;       // Not heard since the last table: nothing new of it.
+            // What Lookout's own list makes of it, and whether that is news: the table says so of a row it marked by that list.
+            // One that is his, or was, is kept account of here. With no place for it there, it is his alone.
+            const uint16_t tried=his?triedBy(plain,r,keySpace):r.watch;
+            auto* one=things_.heard(radio,address,heardAt,fresh || his || waits,tried && (list.tier(tried)!=recon::watchCorroborate || list.alertAfterMinutes(tried)));
+            if(one)ToldThings::marked(*one,plain,r.id,heardAt,tried,!his && r.hit,his || one->was,[&]{return along(r,keySpace);});
+            const bool here=his || (one && one->was);
+            const uint8_t level=here?one?ToldThings::level(*one,plain):0:waits?0:list.tier(r.watch)==recon::watchWarn?1:2;
+            const uint16_t entry=!level?0:here?one->mark:r.watch;const bool stays=list.alertAfterMinutes(entry)!=0;
+            const bool news=one && ToldThings::raised(*one,heardAt,fresh,level,stays),raised=here?news:fresh;
+            if(waits && !here)continue;
+            const bool truck=entry && trucks::grouped(list.label(entry));
+            const uint8_t maker=truck?trucks::maker(list.label(entry)):0;
             // A row left from long ago. Its seconds stop at eighteen hours, and would then move on with the clock as if heard.
-            if(truck && r.hit<=seen.hit && r.lastSeconds>=trucks::quietMs/1000)continue;
-            if((truck || r.hit>seen.hit) && familyOn(r.watch) && !alerts_.mine().has(addressOf(r))) {
+            if(truck && !raised && r.lastSeconds>=trucks::quietMs/1000)continue;
+            // One of his that asks for networks keeps the key it was first told by, which may be a client's.
+            if(one && !(one->his && radio==ToldThings::Client))one->key=r.id | keySpace;
+            const uint32_t key=one?one->key:r.id | keySpace;
+            const bool mine=alerts_.mine().has(address);bool sayIt=false;
+            const bool place=(truck || raised) && familyOn(entry) && !mine && [&] {
                 // Every new one is counted for the trip, whatever TELL ME lets through.
-                const bool warn=feeds_.watchlist->tier(r.watch)==recon::watchWarn,fresh=r.hit>seen.hit;
-                Trucks::News news=Trucks::News::First;
+                const bool warn=level<2;Trucks::News what=Trucks::News::First;
                 if(truck) {
                     // Looked at in every table, new or not: its stay is read from its times, since the detector raises
                     // a row again only after two minutes away and never one heard all the while (truck_group.h).
-                    news=group.heard(addressOf(r),nowMs_-uint32_t(r.lastSeconds)*1000,fresh,maker);
-                    if(group.due(addressOf(r))) {
-                        if(minimum>=2)group.hush(addressOf(r));               // TELL ME: listed as one that stayed, not said aloud, and not later.
-                        if(stay==lease->count)stay=i;                         // Raised in this table too, it is still said on once, as a stay.
-                        continue;
+                    what=group.heard(address,heardAt,raised,maker);
+                    if(group.due(address)) {
+                        if(minimum>=2)group.hush(address);                    // TELL ME: listed as one that stayed, not said aloud, and not later.
+                        if(stay==lease->count){stay=i;stayEntry=entry;}       // Raised in this table too, it is still said on once, as a stay.
+                        return false;
                     }
                 }
-                if(toldOn_ && fresh)sayOn(r,keySpace,warn);                    // A board that manages says it on (told_alerts.h).
-                if(news!=Trucks::News::First)continue;                         // One more of the group: counted, and no notice.
-                if(managerToldLately(addressOf(r),warn?1:2,truck?trucks::awayMs-trucks::roundMs:AlertsApp::ackEndsMs))continue;          // A manager told of it already: once is enough.
-                if(minimum>=2 || (warn && minimum>=1)){if(truck)group.told(maker);continue;}
-                if(truck && r.hit>firsts[maker].hit)firsts[maker]={r.hit,r.watch,r.id | keySpace};
-                // The worst of the table, and of those alike the newest; but a truck never in place of anything else.
-                if(!which || (chosenWarn && !warn) || (chosenWarn==warn && (chosenTruck!=truck?chosenTruck:r.hit>told))) {
-                    told=r.hit;which=r.watch;chosenWarn=warn;chosenTruck=truck;
-                    sourceKey=r.id | keySpace;
+                sayIt=raised;                                                  // A board that manages says it on (told_alerts.h).
+                if(what!=Trucks::News::First)return false;                     // One more of the group: counted, and no notice.
+                if(managerToldLately(address,level,truck?trucks::awayMs-trucks::roundMs:AlertsApp::ackEndsMs))return false;   // A manager told of it already: once is enough.
+                if(minimum>=2 || (warn && minimum>=1)){if(truck)group.told(maker);return false;}
+                if(!truck || his) {                                            // A truck sounds as it is told, below: beside another alert it is not.
+                    const bool sounds=!one || ToldThings::sounds(*one,his?2:level);
+                    if(!his || sounds || stays)loud=std::max(loud,his?uint8_t(2):level);
                 }
-            }
+                const ForLine it{r.id,entry,key,level,maker,truck,stays,his,nullptr,one};
+                if(truck && r.id>firsts[maker].id)firsts[maker]=it;
+                // The worst of the table, and of those alike the newest; but a truck never in place of anything else.
+                if(!chosen.level || level>chosen.level || (level==chosen.level && (chosen.truck!=truck?chosen.truck:r.id>chosen.id)))chosen=it;
+                return true;
+            }();
+            const bool hisNews=his && fresh && (!one || !one->raised || one->away);
+            if(his && one){one->his=one->was=true;if(one->later)one->joined=false;if(hisNews)one->raised=r.hit;}
+            if(toldOn_ && (sayIt || (hisNews && !mine)))sayOn(r,keySpace,sayIt?entry:0,his,one && one->channel?one->channel:channelOf(r));
+            if(!hisNews || mine || minimum>=2 || managerToldHis(address))continue;
+            if(place){if(r.hit>both.hit)both={r.hit,key};continue;}
+            if(!one || one->sounded<2)hisLoud=true;
+            if(one)one->sounded=2;
+            if(r.hit>alone.hit)alone={r.hit,key};
         }
         seen.hit=newest;
         // One to a table: a manager has few places for what it says on, and a lot full of trucks would take them all.
-        if(stay<lease->count)truckStays(lease->rows[stay],keySpace);
-        if(!which)return;
-        truckGivesWay(chosenWarn,chosenTruck);
-        if(chosenTruck)group.told(trucks::maker(feeds_.watchlist->label(which)));                           // Only once it is the one said: a first beside another alert is left to the next truck.
-        // TELL ME decides what raises the bar and a sound: warns and alerts, alerts only, or nothing.
-        const bool warn=feeds_.watchlist->tier(which)==recon::watchWarn;
-        // Describe the detection event, not continued presence after its last observation.
-        if(warn){++warnsTold_;notices_.post(feeds_.watchlist->label(which),"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,sourceKey);}
-        else {++alertsTold_;notices_.post(feeds_.watchlist->label(which),feeds_.watchlist->alertAfterMinutes(which)?"NEAR AGAIN":"HIGH ALERT",
-                                          skateboard::Role::Danger,OpenNoticeMatch,sourceKey);if(chosenTruck)truckBar(sourceKey);}
-        // A first of another maker's in the same table has a bar of its own behind it: left to that maker's next truck,
-        // one that kept beside this one was not told of until its ten minutes were up.
-        if(chosenTruck)for(uint8_t m=0;m<trucks::makers;++m)if(firsts[m].hit && m!=trucks::maker(feeds_.watchlist->label(which))) {
-            group.told(m);++alertsTold_;notices_.post(feeds_.watchlist->label(firsts[m].watch),"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,firsts[m].key);truckBar(firsts[m].key);
+        if(stay<lease->count)truckStays(lease->rows[stay],keySpace,stayEntry);
+        if(chosen.level) {
+            makeWay(chosen.level<2,chosen.truck);
+            const auto told=[&](const ForLine& it){group.told(it.maker);if(!it.his){loud=std::max(loud,it.level);if(it.one)ToldThings::sounds(*it.one,it.level);}};
+            if(chosen.truck)told(chosen);                                      // Only once it is the one said: a first beside another alert is left to the next truck.
+            post(chosen,loud);if(chosen.key==both.key)both={};
+            // A first of another maker's in the same table has a bar of its own behind it: left to that maker's next truck,
+            // one that kept beside this one was not told of until its ten minutes were up.
+            if(chosen.truck)for(uint8_t m=0;m<trucks::makers;++m)if(m!=chosen.maker && firsts[m].id) {
+                told(firsts[m]);post(firsts[m],loud);if(firsts[m].key==both.key)both={};
+            }
         }
+        if(both.hit>alone.hit)alone=both;
+        if(alone.key)tellOwn(alone.key,hisLoud);
+    }
+    // One of Lookout's own takes its place in the line. `loud`: the level it sounds at, or 0.
+    void post(const ForLine& it,uint8_t loud) {
+        const bool warn=it.level<2;
+        const bool in=notices_.post(it.his?skateboard::core::OwnWatch::label:it.word?it.word:feeds_.watchlist->label(it.entry),warn?"MED ALERT":it.stays?"NEAR AGAIN":"HIGH ALERT",
+                                    warn?skateboard::Role::Warning:skateboard::Role::Danger,OpenNoticeMatch,it.key);
+        // TELL ME decides what raises the bar and a sound: warns and alerts, alerts only, or nothing.
+        if(loud)++(loud<2?warnsTold_:alertsTold_);else if(in)--unposted_;
+        if(it.truck && !warn)truckBar(it.key);
+        if(it.his){if(in)own_.drop(it.key);else{own_.tell(it.key);if(loud)++unposted_;}}      // It has one bar; and with no room in the line, his own.
+    }
+    // One of the holder's own that has no place in the line.
+    void tellOwn(uint32_t key,bool loud) {own_.tell(key);if(loud){++alertsTold_;++unposted_;}}
+    // The holder's own list against CLIENTS (told_things.h): of each new table, what was heard since the last one was looked
+    // at, to a second or so. Told as one of his in another table is, and Lookout's own list is not tried. A row left from
+    // before that is not looked at: with a changed list it would tell of what has gone.
+    void noticeClients() {
+        const auto* own=feeds_.watchlist?feeds_.watchlist->own:nullptr;
+        if(!feeds_.clients || !own)return;
+        const auto lease=feeds_.clients->acquire();
+        if(!lease || lease.generation()==clientWatch_.generation)return;
+        clientWatch_.generation=lease.generation();const uint32_t before=clientWatch_.atMs;clientWatch_.atMs=nowMs_;
+        if(!own->sum())return;
+        uint32_t key=0;bool loud=false;
+        for(std::size_t i=0;i<lease->count;++i) {
+            const auto& r=lease->rows[i];const uint32_t heardAt=nowMs_-uint32_t(r.lastSeconds)*1000;
+            if(int32_t(heardAt-before)<0 || !own->address(r.address))continue;
+            auto* const known=things_.heard(ToldThings::Client,r.address,heardAt,true);
+            if(!known)continue;                                            // More of his about than there are places: told_things.h.
+            auto& one=*known;
+            if(!one.key)one.key=r.id | ToldThings::keySpace;
+            one.his=one.was=true;if(one.later)one.joined=true;
+            if(r.service && r.service<=177)one.channel=static_cast<uint8_t>(r.service);     // A client's row has the channel it was heard on where a Bluetooth device's has a service.
+            if(one.raised && !one.away)continue;
+            one.raised=things_.number();
+            alertsListed_=false;                                           // Its row is listed for being known here.
+            recon::DeviceRow row=r;row.watch=feeds_.watchlist->ownNumber();row.hit=one.raised;
+            if(ownClient_)ownClient_(ownClientContext_,row,row.watch);
+            if(alerts_.mine().has(r.address))continue;
+            if(toldOn_)sayOn(row,ToldThings::keySpace,0,true,one.channel);
+            if(settings_.alertMinimum()>=2 || managerToldHis(r.address))continue;
+            if(one.sounded<2)loud=true;
+            one.sounded=2;key=one.key;
+        }
+        if(key)tellOwn(key,loud);                                          // One notice for each new table, as of the others.
     }
     // A truck that has stayed: a line of its own from now on, and a board that manages says it on again.
-    template<class Row> void truckStays(const Row& r,uint32_t keySpace) {
+    template<class Row> void truckStays(const Row& r,uint32_t keySpace,uint16_t entry) {
         alerts_.trucks().stays(addressOf(r));alerts_.trucks().say(addressOf(r));alertsListed_=false;
-        if(toldOn_)sayOn(r,keySpace,false);
+        if(toldOn_)sayOn(r,keySpace,entry,feeds_.watchlist->isOwn(r.watch),channelOf(r));
     }
     // Its notice, once the list has its row and no other notice is up or waiting: trucks parked all round reach
     // their ten minutes together, and one after the other they filled the queue, so that a police camera's bar came
@@ -1352,30 +1562,58 @@ private:
             const AlertsApp::LiveAlert* row=nullptr;
             for(std::size_t i=0;i<heldCount_;++i) {
                 const auto& h=held_[i].alert;
-                if(h.persistence && trucks::grouped(h.why) && familyOn(held_[i].watch) && std::equal(address,address+6,h.address) &&
+                if(h.persistence && truckRow(h) && familyOn(held_[i].watch) && std::equal(address,address+6,h.address) &&
                    (!row || int32_t(h.heardAtMs-row->heardAtMs)>0))row=&h;
             }
             for(std::size_t i=0;!row && alerts_.listed(i);++i) {               // One the kept rows had no place for.
                 const auto* a=alerts_.listed(i);
-                if(a->persistence && trucks::grouped(a->why) && std::equal(address,address+6,a->address))row=a;
+                if(a->persistence && truckRow(*a) && std::equal(address,address+6,a->address))row=a;
             }
             group.said(address);
             if(!row || alerts_.stillSeen(*row))continue;                      // Switched off, or acknowledged while it waited.
-            ++alertsTold_;truckBar(row->key);
+            ++alertsTold_;truckBar(row->key);own_.drop(row->key);
             notices_.post(row->why,"NEAR AGAIN",skateboard::Role::Danger,OpenNoticeMatch,row->key);
             return;
         }
     }
-    // And a truck's bar makes way for the next alert: it has sounded and has its row, and police gear raised two
-    // seconds after it waited eight more behind it. A pack's first gives way to a HIGH alone, a stay to any.
-    void truckGivesWay(bool warn,bool truck) {
-        if(TruckBar* bar=frontTruck())if(!std::strcmp(notices_.front().message,"NEAR AGAIN") || (!warn && !truck)){notices_.pop();*bar=TruckBar{};}
+    // The bar of one of the holder's own: up while the line is empty, or waits under a mapped reader's bar. That one runs as it would
+    // with no list of his, and his lies over it, unless Home says his: taken away for his, it let a plain notice have the bar before the next alert.
+    // One of his that waits is passed over once it is acknowledged or made his own, or TELL ME says nothing aloud.
+    bool ownShown() const {return own_.up() && (mappedBar_.up()?!homeSays(ownNotice()):notices_.empty());}
+    skateboard::Notice ownNotice() const {return notice(skateboard::core::OwnWatch::label,"HIGH ALERT",skateboard::Role::Danger,own_.key());}
+    bool stepOwn() {
+        while(const uint32_t key=own_.waits()) {
+            const auto* row=noticed(key);
+            if(settings_.alertMinimum()<2 && !(row && row->seen))break;
+            own_.drop(key);
+        }
+        return own_.step(notices_.empty() || mappedBar_.up(),nowMs_);
+    }
+    // Whether a tracker has come along by more than the clock (the Bluetooth table's onStaying).
+    bool along(const recon::NetworkRow&,uint32_t) const {return false;}
+    bool along(const recon::DeviceRow& r,uint32_t keySpace) const {return keySpace==0x80000000u && feeds_.cameAlong && feeds_.cameAlong(nullptr,r);}
+    // The entry a row would be marked by, by this list.
+    static uint16_t triedBy(const recon::Watchlist& list,const recon::NetworkRow& r,uint32_t) {return NetworkKind::match(list,r);}
+    static uint16_t triedBy(const recon::Watchlist& list,const recon::DeviceRow& r,uint32_t keySpace) {
+        return keySpace==0x40000000u?ProbeKind::match(list,r):DeviceKind::match(list,r);
+    }
+    // Before every bar of Lookout's own list or from the air, a MED's too: a truck's makes way for the next alert. It has
+    // sounded and has its row, and police gear raised two seconds after it waited eight more behind it. A pack's first gives
+    // way to a HIGH alone, a stay to any.
+    void makeWay(bool warn,bool truck) {
+        if(TruckBar* bar=frontTruck())if(!std::strcmp(notices_.front().message,"NEAR AGAIN") || (!warn && !truck))passTruck(*bar);
         if(warn || truck)return;                               // Not for a MED: a HIGH may still come.
-        while(TruckBar* bar=frontTruck()){notices_.pop();*bar=TruckBar{};}
+        while(TruckBar* bar=frontTruck())passTruck(*bar);
         for(auto& bar:truckBars_)if(bar.key)bar.passed=true;   // Behind another bar: passed over when it comes to the front.
     }
     // The trucks' bars that are up or waiting, by their rows: two makers can each have one. No more than the queue holds.
     struct TruckBar {uint32_t key=0;bool passed=false;};
+    // One of the holder's own that goes so before it has been up four seconds has its own bar after.
+    void passTruck(TruckBar& bar) {
+        const auto n=notices_.front();const bool read=barShowing_ && barFront_==notices_.revision()-static_cast<uint32_t>(notices_.size()) && nowMs_-barSince_>=OwnBar::enoughMs;
+        notices_.pop();bar=TruckBar{};
+        if(!read && !own_.waits() && !std::strcmp(n.title,skateboard::core::OwnWatch::label))own_.tell(n.tag);
+    }
     TruckBar* frontTruck() {
         if(!notices_.empty() && notices_.front().act==OpenNoticeMatch)for(auto& bar:truckBars_)if(bar.key && bar.key==notices_.front().tag)return &bar;
         return nullptr;
@@ -1394,6 +1632,8 @@ private:
     }
     // And how its row is listed: in the words a tracker that stayed has. Its number is its stay's, not the
     // detector's: going out of earshot for two minutes and coming back is still the one stay.
+    // A truck's row by its words, or by the group's for one that is on the holder's list too.
+    bool truckRow(const AlertsApp::LiveAlert& a) const {return a.evidence>=2 && (trucks::grouped(a.why) || (a.matched==AlertsApp::ByOwnList && alerts_.trucks().stayed(a.address)));}
     void truckStay(AlertsApp::LiveAlert& a,const uint8_t address[6]) const {
         const auto& group=alerts_.trucks();
         if(!group.stayed(address))return;
@@ -1415,7 +1655,7 @@ private:
             const bool warn=e.evidence<2;                  // A medium (Pwnagotchi, twin) warns; a high (flood) alerts.
             if(minimum>=2 || (warn && minimum>=1))continue; // TELL ME: alerts only, or nothing.
             if(!airTold_.fresh(e.key,e.raised))continue;     // Told once per episode, not every frame.
-            truckGivesWay(warn,false);
+            makeWay(warn,false);
             if(warn){++warnsTold_;notices_.post(e.label,"MED ALERT",skateboard::Role::Warning,OpenNoticeMatch,e.key);}
             else {++alertsTold_;notices_.post(e.label,"HIGH ALERT",skateboard::Role::Danger,OpenNoticeMatch,e.key);}
         }
@@ -1464,6 +1704,7 @@ private:
     // What an entry of the list goes by, from its place in it.
     uint8_t matchedBy(uint16_t watch) const {
         const auto& w=*feeds_.watchlist;const std::size_t n=watch;
+        if(w.isOwn(watch))return AlertsApp::ByOwnList;
         uint8_t matched=n<=w.count?AlertsApp::ByMaker:n-w.count<=w.bleCount?AlertsApp::ByBluetooth:
                         n-w.count-w.bleCount<=w.nameCount?(w.names[n-w.count-w.bleCount-1].flag?AlertsApp::ByBroadcast:AlertsApp::ByNetworkName):AlertsApp::ByUnknown;
         if(matched==AlertsApp::ByBluetooth) {
@@ -1476,19 +1717,28 @@ private:
     // --- A manager's alerts (told_alerts.h).
     // Which entry of this board's list one of them is: its place in the sender's list means here what it
     // meant there only when the two lists have the same sum. 0: none this board can name.
+    // The holder's own list has one number for all of it, whatever the sums, on a board that has such a list.
     uint16_t toldEntry(const skateboard::core::nodelink::Alert& in,uint16_t list) {
-        if(!feeds_.watchlist || (in.marks&skateboard::core::nodelink::AlertOffList) || !list || list!=listSum())return 0;
+        if(feeds_.watchlist && told::ofHis(in) && feeds_.watchlist->ownNumber())return feeds_.watchlist->ownNumber();
+        return listEntry(in,list);
+    }
+    uint16_t listEntry(const skateboard::core::nodelink::Alert& in,uint16_t list) {
+        if(!feeds_.watchlist || (in.marks&skateboard::core::nodelink::AlertOffList) || in.entry==skateboard::core::OwnWatch::onLink)return 0;
+        if(!list || list!=listSum())return 0;
         const auto& w=*feeds_.watchlist;
         return in.entry && in.entry<=w.count+w.bleCount+w.nameCount?in.entry:0;
     }
-    // A list's row as the frame has it, handed to whoever says it on.
-    template<class Row> void sayOn(const Row& r,uint32_t keySpace,bool warn) {
+    // A list's row as the frame has it, handed to whoever says it on: `entry`, what Lookout's own list raised it by, or 0, and
+    // whether it is on the holder's.
+    template<class Row> void sayOn(const Row& r,uint32_t keySpace,uint16_t entry,bool his,uint8_t channel) {
         namespace link=skateboard::core::nodelink;
-        link::Alert a;
-        a.level=warn?link::AlertWarn:link::AlertHigh;
-        a.radio=keySpace==0x80000000u?link::AlertBluetooth:keySpace==0x40000000u?link::AlertWifiClient:link::AlertWifi;
-        a.marks=(randomAddress(r)?link::AlertRandomAddress:0)|(classicRow(r)?link::AlertClassic:0);a.entry=r.watch;
-        std::copy(addressOf(r),addressOf(r)+6,a.address);a.signal=r.signal;a.channel=channelOf(r);
+        link::Alert a;const bool warn=entry && feeds_.watchlist->tier(entry)==recon::watchWarn;
+        a.level=!entry?told::HisLevel:warn && !his?link::AlertWarn:link::AlertHigh;
+        a.radio=keySpace==0x80000000u?link::AlertBluetooth:keySpace?link::AlertWifiClient:link::AlertWifi;
+        a.marks=(randomAddress(r)?link::AlertRandomAddress:0)|(classicRow(r)?link::AlertClassic:0);
+        if(his && entry)a.marks|=told::OnHisList|(warn?told::MedOnLookouts:0);
+        a.entry=entry?entry:skateboard::core::OwnWatch::onLink;
+        std::copy(addressOf(r),addressOf(r)+6,a.address);a.signal=r.signal;a.channel=channel;
         std::snprintf(a.name,sizeof a.name,"%s",r.name);
         toldOn_(toldContext_,a);
     }
@@ -1499,10 +1749,17 @@ private:
     // list's detector waits two minutes before it warns again, but a flood's next time can begin sooner,
     // and with the kept row counted a handheld was not told of one only the manager heard.
     // Nor does a flood heard here say anything of a camera the manager matched at that network's address.
-    bool heardHere(const uint8_t address[6],uint8_t evidence,const char* word) const {
+    // A row of the holder's own list counts at the level Lookout's own list has told it at (told_things.h): 0 for one that is his
+    // alone. With `whole`, asked of one that is his, it counts as the HIGH it is.
+    bool heardHere(const uint8_t address[6],uint8_t evidence,const char* word,bool whole=false) const {
+        const auto level=[&](const AlertsApp::LiveAlert& h) {
+            if(whole || h.matched!=AlertsApp::ByOwnList)return h.evidence;
+            const auto* one=things_.find(h.ble?ToldThings::Bluetooth:std::strcmp(h.kind,"WIFI")?ToldThings::Client:ToldThings::Network,h.address);
+            return one?one->place:uint8_t(0);
+        };
         for(std::size_t i=0;i<heldCount_;++i) {
             const auto& h=held_[i].alert;
-            if(!h.relayed && h.matched!=AlertsApp::ByAir && h.evidence>=evidence && familyOn(held_[i].watch) && std::equal(address,address+6,h.address) &&
+            if(!h.relayed && h.matched!=AlertsApp::ByAir && std::equal(address,address+6,h.address) && level(h)>=evidence && familyOn(held_[i].watch) &&
                int32_t(nowMs_-h.heardAtMs)<int32_t(AlertsApp::ackEndsMs))return true;
         }
         // A flood of this board's own is over ten seconds after its last frame, but a manager's nodes come by its channel
@@ -1516,15 +1773,31 @@ private:
         }
         return false;
     }
-    // The last few a manager told, so that this board's own hearing of one soon after is not told again.
-    struct Relayed {uint8_t address[6]{};uint8_t evidence=0;uint32_t atMs=0;bool used=false;};
-    std::array<Relayed,8> relayed_{};std::size_t relayedAt_=0;
-    bool managerToldLately(const uint8_t address[6],uint8_t evidence,uint32_t within=AlertsApp::ackEndsMs) const {
-        for(const Relayed& r:relayed_)
-            if(r.used && r.evidence>=evidence && std::equal(address,address+6,r.address) && int32_t(nowMs_-r.atMs)<int32_t(within))return true;
+    // The last few a manager told, so that this board's own hearing of one soon after is not told again: the level Lookout's own
+    // list gave each, and whether it was told as one of the holder's.
+    // Those that had a place in the line, and in a room of their own those that were only the holder's: a street of his does not
+    // make this board forget a camera it was told of, and tell it again.
+    struct Relayed {uint8_t address[6]{};uint8_t level=0;bool his=false;uint32_t atMs=0;bool used=false;};
+    struct RelayedRoom {
+        std::array<Relayed,8> last{};std::size_t at=0;
+        void add(const uint8_t address[6],uint8_t level,bool his,uint32_t atMs) {
+            Relayed& r=last[at];at=(at+1)%last.size();
+            std::copy(address,address+6,r.address);r.level=level;r.his=his;r.atMs=atMs;r.used=true;
+        }
+    };
+    std::array<RelayedRoom,2> relayed_{};
+    bool managerToldLately(const uint8_t address[6],uint8_t level,uint32_t within=AlertsApp::ackEndsMs) const {
+        for(const Relayed& r:relayed_[0].last)
+            if(r.used && r.level>=level && std::equal(address,address+6,r.address) && int32_t(nowMs_-r.atMs)<int32_t(within))return true;
+        return false;
+    }
+    bool managerToldHis(const uint8_t address[6]) const {
+        for(const auto& room:relayed_)for(const Relayed& r:room.last)
+            if(r.used && r.his && std::equal(address,address+6,r.address) && int32_t(nowMs_-r.atMs)<int32_t(AlertsApp::ackEndsMs))return true;
         return false;
     }
     ToldOn toldOn_=nullptr;void* toldContext_=nullptr;uint16_t listSum_=0;
+    OwnClient ownClient_=nullptr;void* ownClientContext_=nullptr;
     airalert::AirEpisodes airSaidOn_{};                 // So what the air tells is said on once for each time, whatever TELL ME is.
     static bool randomAddress(const recon::NetworkRow&) {return false;}
     static bool randomAddress(const recon::DeviceRow& row) {return row.random;}
@@ -1532,19 +1805,24 @@ private:
     static bool classicRow(const recon::DeviceRow& row) {return skateboard::core::DeviceKind::classicOnly(row);}
     static const uint8_t* addressOf(const recon::NetworkRow& r) {return r.bssid;}
     static uint8_t channelOf(const recon::NetworkRow& r) {return r.channel;}
-    template<class Row> static uint8_t channelOf(const Row&) {return 0;}
+    static uint8_t channelOf(const recon::DeviceRow&) {return 0;}      // One of the holder's heard joined to a network has the channel it was last heard on (told_things.h).
     static const uint8_t* addressOf(const recon::DeviceRow& r) {return r.address;}
     // Each match as it was last heard, by radio, kind and address, so that one a live table drops
     // to make room (on a drive, a minute after it was last heard) is still listed. Since the board
     // started; when full, the least serious and longest unheard gives way.
     static constexpr std::size_t heldCap=128;
-    struct HeldAlert {AlertsApp::LiveAlert alert;uint16_t watch=0;};
+    // What a kept row weighs when room is short: the level Lookout's own list gives it, 0 for one it only marks and -1 for one that is
+    // the holder's alone, and whether that list has it as a truck. What his list makes of a row, HIGH and MY LIST, counts for nothing here.
+    struct Weight {int8_t level=-1;bool truck=false;};
+    struct HeldAlert {AlertsApp::LiveAlert alert;uint16_t watch=0;Weight weight;};
     std::array<HeldAlert,heldCap> held_{};std::size_t heldCount_=0;
     // A new one does not take the place of a more serious one: it is on the list from its table while it is
     // heard, and a marked row coming by must not cost the page a kept alert. `evenHeard` is the air's: see holdAir.
     // What a manager told does, whatever its level: it is on the list from nowhere but here, and unkept it was
     // said aloud with a notice that opened nothing. The least serious, longest unheard kept row makes way for it.
-    void hold(const AlertsApp::LiveAlert& a,uint16_t watch,std::bitset<heldCap>& heardNow,bool evenHeard=false) {
+    // What is the holder's alone makes way before all of that, heard now or not, and takes no place but another such row's: one
+    // line with a star can meet a street of networks, and they put a camera nobody had acknowledged off the page.
+    void hold(const AlertsApp::LiveAlert& a,uint16_t watch,Weight weight,std::bitset<heldCap>& heardNow,bool evenHeard=false) {
         std::size_t at=0;
         while(at<heldCount_ && !(held_[at].alert.ble==a.ble && held_[at].alert.relayed==a.relayed && !std::strcmp(held_[at].alert.kind,a.kind) &&
                                  std::equal(a.address,a.address+6,held_[at].alert.address)))++at;
@@ -1552,23 +1830,28 @@ private:
             if(heldCount_<heldCap)++heldCount_;
             else {
                 std::size_t least=heldCap;
+                for(std::size_t i=0;i<heldCap;++i) {
+                    if(held_[i].weight.level>=0 || (weight.level<0 && heardNow[i]))continue;
+                    if(least==heldCap || (heardNow[i]!=heardNow[least]?!heardNow[i]:int32_t(held_[i].alert.heardAtMs-held_[least].alert.heardAtMs)<0))least=i;
+                }
+                if(least==heldCap && weight.level<0)return;
                 for(int heard=0;heard<(evenHeard?2:1) && least==heldCap;++heard)for(std::size_t i=0;i<heldCap;++i) {
-                    const auto& h=held_[i].alert;
-                    if(heardNow[i]!=(heard==1) || (h.evidence>a.evidence && !a.relayed))continue;
+                    const auto& h=held_[i];
+                    if(heardNow[i]!=(heard==1) || (h.weight.level>weight.level && !a.relayed))continue;
                     // Of those alike in level the trucks go first, those of a pack before those that stayed, and then
                     // the longest unheard; and a truck takes the place of nothing else. A road full of them put police
                     // gear nobody had acknowledged off the page.
-                    const auto truck=[](const AlertsApp::LiveAlert& o){return o.evidence<2 || !trucks::grouped(o.why)?0:o.persistence?1:2;};
-                    if(!a.relayed && truck(a) && h.evidence==a.evidence && !truck(h))continue;
-                    const bool alike=least!=heldCap && h.evidence==held_[least].alert.evidence;
-                    if(least==heldCap || h.evidence<held_[least].alert.evidence ||
-                       (alike && (truck(h)!=truck(held_[least].alert)?truck(h)>truck(held_[least].alert):int32_t(h.heardAtMs-held_[least].alert.heardAtMs)<0)))least=i;
+                    const auto truck=[](const HeldAlert& o){return o.weight.level<2 || !o.weight.truck?0:o.alert.persistence?1:2;};
+                    if(!a.relayed && weight.level>=2 && weight.truck && h.weight.level==weight.level && !truck(h))continue;
+                    const bool alike=least!=heldCap && h.weight.level==held_[least].weight.level;
+                    if(least==heldCap || h.weight.level<held_[least].weight.level ||
+                       (alike && (truck(h)!=truck(held_[least])?truck(h)>truck(held_[least]):int32_t(h.alert.heardAtMs-held_[least].alert.heardAtMs)<0)))least=i;
                 }
                 if(least==heldCap)return;                         // All heard this pass, or more serious: the live list has them.
                 at=least;
             }
         }
-        held_[at]={a,watch};heardNow.set(at);
+        held_[at]={a,watch,weight};heardNow.set(at);
     }
     // What the air told is listed only with its switch on, kept or live, this board's or a manager's: SKIMMER SEARCH
     // for what looks like a skimmer, RADIOS + TOOLS for the rest.
@@ -1597,7 +1880,7 @@ private:
             if(h.relayed || h.ble!=a.ble || h.key==a.key || std::strcmp(h.kind,a.kind) || !std::equal(a.address,a.address+6,h.address))continue;
             alerts_.keyMoved(h.key,a.key);break;
         }
-        hold(a,0,heardNow,true);
+        hold(a,0,{int8_t(a.evidence),false},heardNow,true);
     }
     // True when the list was made again.
     bool listAlerts() {
@@ -1659,13 +1942,15 @@ private:
         // for the strongest of those heard in the last minute, or else for the last one heard; the rest go behind
         // the list, where a tap, an open page and RADAR still find them. One that stayed, and the holder's own,
         // are lines of their own.
-        auto& line=packLine_;unsigned lines[trucks::TruckGroup::lines]{};
+        auto& line=packLine_;unsigned lines[trucks::TruckGroup::lines]{},apart[trucks::TruckGroup::lines]{};
         auto stands=[&](const A& a,const A& b) {
             const bool ar=uint32_t(nowMs_-a.heardAtMs)<AlertsApp::recentMs,br=uint32_t(nowMs_-b.heardAtMs)<AlertsApp::recentMs;
             return ar!=br?ar:ar?severityFirst(a,b):int32_t(a.heardAtMs-b.heardAtMs)>0;
         };
         auto sort=[&](A a) {
             a.group=0;
+            // One on the holder's list too is in the pack as any truck is (noticeWatched's rule), and its line is its own.
+            if(a.matched==AlertsApp::ByOwnList){if(alerts_.mine().has(a.address))alerts_.trucks().leave(a.address);++apart[alerts_.trucks().lineOf(a.address)];add(a);return;}
             if(a.evidence<2 || !trucks::grouped(a.why)){add(a);return;}
             if(alerts_.mine().has(a.address)){alerts_.trucks().leave(a.address);add(a);return;}
             if(a.persistence){add(a);return;}
@@ -1682,37 +1967,55 @@ private:
             seen=lease.generation();
             for(std::size_t i=0;i<lease->count;++i) {
                 const auto& r=lease->rows[i];
-                if(!r.watch || !familyOn(r.watch))continue;       // A family switched off is not listed either.
+                uint16_t watch=r.watch,hit=r.hit;uint32_t key=r.id|space;uint8_t channel=channelOf(r);
+                // A client's row has no mark: the holder's own are known by their address. One in PROBES too is one line, under
+                // the key and number it was told by, from the table that heard it last, whatever mark PROBES has on it from before
+                // his list was read; and FIND has the channel it was last heard joined on from either, or its radio left it.
+                const bool client=space==ToldThings::keySpace;
+                if(client || space==0x40000000u)if(const auto* one=things_.find(ToldThings::Client,addressOf(r));one && one->his) {
+                    if(one->joined!=client)continue;
+                    watch=feeds_.watchlist->ownNumber();hit=one->raised;key=one->key;channel=one->channel;
+                }
+                if(!watch || !familyOn(watch))continue;           // A family switched off is not listed either.
                 A a{};
-                a.key=r.id|space;a.kind=kind;a.raised=r.hit;
-                if(feeds_.kinds && r.watch<=feeds_.familyCount)a.what=family::kindWord(feeds_.kinds[r.watch-1]);
+                a.key=key;a.kind=kind;a.raised=hit;
+                if(feeds_.kinds && watch<=feeds_.familyCount)a.what=family::kindWord(feeds_.kinds[watch-1]);
                 std::snprintf(a.name,sizeof a.name,"%s",r.name[0]?r.name:unnamed);
-                std::snprintf(a.why,sizeof a.why,"%s",feeds_.watchlist->label(r.watch));
+                std::snprintf(a.why,sizeof a.why,"%s",feeds_.watchlist->label(watch));
                 // An alert, or a tracker that has stayed: 2. A warn entry: 1. A row only marked: 0.
-                a.evidence=!r.hit?0:feeds_.watchlist->tier(r.watch)==recon::watchWarn?1:2;
-                a.persistence=a.evidence>=2 && feeds_.watchlist->alertAfterMinutes(r.watch)!=0;
-                a.stayMinutes=feeds_.watchlist->alertAfterMinutes(r.watch);
-                a.matched=matchedBy(r.watch);
+                a.evidence=!hit?0:feeds_.watchlist->tier(watch)==recon::watchWarn?1:2;
+                a.persistence=a.evidence>=2 && feeds_.watchlist->alertAfterMinutes(watch)!=0;
+                a.stayMinutes=feeds_.watchlist->alertAfterMinutes(watch);
+                a.matched=matchedBy(watch);
                 a.heardAtMs=stamped-uint32_t(r.lastSeconds)*1000;
                 a.signal=r.signal;a.firstMinutes=r.firstMinutes;a.lastSeconds=r.lastSeconds;
-                std::copy(addressOf(r),addressOf(r)+6,a.address);a.ble=ble;a.classic=ble && classicRow(r);a.randomAddress=randomAddress(r);a.channel=channelOf(r);
-                if(a.evidence>=2 && trucks::grouped(a.why))truckStay(a,a.address);
-                sort(a);hold(a,r.watch,heardNow);
+                std::copy(addressOf(r),addressOf(r)+6,a.address);a.ble=ble;a.classic=ble && classicRow(r);a.randomAddress=randomAddress(r);a.channel=channel;
+                if(a.evidence>=2 && (trucks::grouped(a.why) || a.matched==AlertsApp::ByOwnList))truckStay(a,a.address);
+                // By what Lookout's own list makes of it, as with no list of his: its row is kept or gives way as that one would.
+                Weight weight{int8_t(a.evidence),trucks::grouped(a.why)};
+                if(feeds_.watchlist->isOwn(watch)) {
+                    const auto* one=things_.find(ToldThings::radio(space),addressOf(r));
+                    weight=one && one->mark && familyOn(one->mark)?Weight{int8_t(ToldThings::level(*one,*feeds_.watchlist)),trucks::grouped(feeds_.watchlist->label(one->mark))}:Weight{};
+                }
+                sort(a);hold(a,watch,weight,heardNow);
             }
             return true;
         };
         const bool networksNew=feeds_.networks && feeds_.networks->lastGeneration()!=alertNetworks_;
         const bool devicesNew=feeds_.devices && feeds_.devices->lastGeneration()!=alertDevices_;
         const bool probesNew=feeds_.probes && feeds_.probes->lastGeneration()!=alertProbes_;
+        const bool clientsOfHis=things_.anyClient();
+        const bool clientsNew=feeds_.clients && clientsOfHis && feeds_.clients->lastGeneration()!=alertClients_;
         const bool airNew=feeds_.air && feeds_.air->generation()!=alertAir_;
-        if(alertsListed_ && !networksNew && !devicesNew && !probesNew && !airNew &&
+        if(alertsListed_ && !networksNew && !devicesNew && !probesNew && !clientsNew && !airNew &&
            (!alertExpiryPending_ || int32_t(nowMs_-alertExpiryAt_)<0))return false;
-        uint32_t networks=alertNetworks_,devices=alertDevices_,probes=alertProbes_;
-        uint32_t networkAt=alertNetworkAt_,deviceAt=alertDeviceAt_,probeAt=alertProbeAt_;
-        // The three tables number their rows apart, so each gets its own part of the key.
+        uint32_t networks=alertNetworks_,devices=alertDevices_,probes=alertProbes_,clients=alertClients_;
+        uint32_t networkAt=alertNetworkAt_,deviceAt=alertDeviceAt_,probeAt=alertProbeAt_,clientAt=alertClientAt_;
+        // The four tables number their rows apart, so each gets its own part of the key.
         if(feeds_.networks && !take(*feeds_.networks,networks,networkAt,0,"WIFI","HIDDEN",false))return false;   // A table was being published: next tick.
         if(feeds_.devices && !take(*feeds_.devices,devices,deviceAt,0x80000000u,"BLE","UNNAMED",true))return false;
         if(feeds_.probes && !take(*feeds_.probes,probes,probeAt,0x40000000u,"WIFI CLIENT","ASKS FOR ANY",false))return false;
+        if(feeds_.clients && clientsOfHis && !take(*feeds_.clients,clients,clientAt,ToldThings::keySpace,"WIFI CLIENT","JOINED",false))return false;
         if(feeds_.air) {                              // The handheld's own air events, each with its own level and word, not a table match.
             airalert::Findings::Event ev[airalert::Findings::maxEvents];
             const std::size_t m=feeds_.air->events(ev,airalert::Findings::maxEvents,nowMs_);
@@ -1763,7 +2066,7 @@ private:
                 if(since)continue;
             }
             // A truck that has stayed by another radio's hearing has its line from that one: this older row of it is not one more of the group.
-            if(!h.persistence && h.evidence>=2 && trucks::grouped(h.why) && alerts_.trucks().stayed(h.address))continue;
+            if(!h.persistence && truckRow(h) && alerts_.trucks().stayed(h.address))continue;
             A a=held_[i].alert;
             const uint32_t seconds=(nowMs_-a.heardAtMs)/1000;
             a.lastSeconds=static_cast<uint16_t>(seconds>0xFFFF?0xFFFF:seconds);
@@ -1771,12 +2074,12 @@ private:
         }
         for(std::size_t g=0;g<line.size();++g)if(lines[g]) {
             // As many as the group has counted, and never none: a truck listed before it was counted is one.
-            const uint32_t many=alerts_.trucks().count(static_cast<uint8_t>(g));
+            uint32_t many=alerts_.trucks().count(static_cast<uint8_t>(g));many-=std::min<uint32_t>(many,apart[g]);
             line[g].together=static_cast<uint16_t>(std::min<uint32_t>(many?many:lines[g],9999));
             add(line[g]);
         }
-        alertNetworkAt_=networkAt;alertDeviceAt_=deviceAt;alertProbeAt_=probeAt;
-        alertNetworks_=networks;alertDevices_=devices;alertProbes_=probes;alertsListed_=true;
+        alertNetworkAt_=networkAt;alertDeviceAt_=deviceAt;alertProbeAt_=probeAt;alertClientAt_=clientAt;
+        alertNetworks_=networks;alertDevices_=devices;alertProbes_=probes;alertClients_=clients;alertsListed_=true;
         if(feeds_.air)alertAir_=feeds_.air->generation();
         std::sort(list.begin(),list.begin()+count,worse);
         alertExpiryPending_=expiryPending;alertExpiryAt_=nextExpiry;oldHighs_=oldHighs;moreHighs_=recentHighs>2?recentHighs-2:0;
@@ -1789,13 +2092,14 @@ private:
         return true;
     }
 
-    skateboard::Size size_;skateboard::Input& input_;Feeds feeds_;DriveWay* driveWay_=nullptr;uint32_t touchableDrawn_=0;
+    skateboard::Size size_;skateboard::Input& input_;Feeds feeds_;DriveWay* driveWay_=nullptr;manager::MapTrail* trackDrawing_=nullptr;manager::Squares* trackSquares_=nullptr;manager::MappedCameras* trackCameras_=nullptr;bool trackOn_=false,trackSaid_=false;uint32_t trackAt_=0;uint32_t touchableDrawn_=0;
     static constexpr int largeScreen=640,mostHomeScale=4;int homeScale_=1;
     // The recon pages still ask for a radio to tell and a recorder, from when they were a
     // demonstration; Lookout's scans run without being told, so these stand in and do nothing.
     hal_wifi::Radio noWifi_;hal_ble::Radio noBle_;recon::NetworkStore noNetworks_;
     recon::DeviceStore emptyDevices_,noClients_;
-    Notices notices_;RecorderJob recorder_;
+    Notices notices_;MappedBar mappedBar_;OwnBar own_;bool overPlain_=false;skateboard::Notice bannerNotice_{};   // `overPlain_`: nothing heard was in the line as the mapped camera's bar came.
+    RecorderJob recorder_;
     ReconApp recon_;SettingsApp settings_;AlertsApp alerts_;StatusApp status_;FilesApp files_;ConnectionsApp connections_;DriveApp drive_;UploadSettingsApp uploads_;NodeUpdateApp nodeUpdate_;CrewApp crew_;GlossaryApp glossary_;SpectrumApp spectrum_;SpectrumGuest* spectrumGuest_=nullptr;unsigned nameTaps_=0;uint32_t nameTapAt_=0;bool crewPress_=false;
     uint32_t connectionAccepts_=0;bool connectionAcceptPending_=false;
     Page current_=Home;Child child_=None;bool nodeUpdateHeld_=false,uploadsHeld_=false,boardUpdateHeld_=false;BoardUpdateApp* boardUpdate_=nullptr;PairingApp* pairing_=nullptr;
@@ -1832,7 +2136,7 @@ private:
     size_t returnCount_=0;
     bool nearbyOpen_=false,fromDrive_=false,barShowing_=false;
     bool shortcutMatch_=false;
-    uint32_t pressedNotice_=0,barFront_=0,barSince_=0,alertsTold_=0,warnsTold_=0;
+    uint32_t pressedNotice_=0,barFront_=0,barSince_=0,alertsTold_=0,warnsTold_=0,unposted_=0;   // unposted_: noticesTold(), less what the line has taken.
     uint32_t secondaryKey_=0;
     AlertsApp::LiveAlert tappedMatch_{};
     skateboard::Action uploadsLeave_=skateboard::exitAction;   // Where UPLOADS was told to go when it asked first.
@@ -1847,11 +2151,11 @@ private:
     Power power_{};
     bool manager_=false,notPaired_=false,setUpOffered_=false;uint32_t setUps_=0;
     bool noNodesTimed_=false,noNodesTold_=false;uint32_t noNodesSince_=0;uint8_t wifiChannel_=0;char noNodesText_[20]{};
-    Watched networkWatch_{},deviceWatch_{},probeWatch_{};
+    Watched networkWatch_{},deviceWatch_{},probeWatch_{},clientWatch_{};ToldThings things_{};
     // So an air notice is posted once per episode, not once per frame (src/air_alerts.h).
     airalert::AirEpisodes airTold_{};
-    uint32_t alertNetworkAt_=0,alertDeviceAt_=0,alertProbeAt_=0;
-    uint32_t alertNetworks_=0,alertDevices_=0,alertProbes_=0,alertAir_=0,beat_=0;
+    uint32_t alertNetworkAt_=0,alertDeviceAt_=0,alertProbeAt_=0,alertClientAt_=0;
+    uint32_t alertNetworks_=0,alertDevices_=0,alertProbes_=0,alertClients_=0,alertAir_=0,beat_=0;
     uint32_t figuresShown_[5]={};                // The figures as last asked to be drawn.
     std::array<std::array<char,14>,5> text_{};
     std::array<skateboard::MenuTile,10> sectionTiles_{};bool plotsOnly_=false,radarOnly_=false,radarHeader_=false;uint8_t radarWhy_=0;

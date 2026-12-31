@@ -23,7 +23,7 @@ static bool say(const uint8_t* frame,size_t length,uint32_t holdMs) {
     return ok;
 }
 // In the sweeping task, a row just whole and the radio at home: to that board and no other, which acknowledges it, and
-// again if it does not. Said to everyone with three milliseconds to go in, four rows of ten were lost (2026-12-27).
+// again if it does not. Said to everyone with three milliseconds to go in, four rows of ten were lost.
 static void rowWhole() {
     static lookout::lend::Row row;static uint8_t frame[link::maxFrame];static uint8_t to[6]{};   // Not on that task's small stack.
     if(spectrumlive::work->taking.bandIndex()!=1)return;

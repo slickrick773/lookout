@@ -27,8 +27,9 @@ addresses, missing indexes and unknown assignments show UNKNOWN. BLE
 MAKER ID remains the value advertised by the device. The handheld reads the
 whole index into external memory once the card is mounted (about half a
 minute for 2.7 MB) and finds names there; until then, and if it does not
-fit, it looks each one up on the card. Regenerate the
-index to update the registry. The earlier 24-bit ChimeraBLE card file has
+fit, it looks each one up on the card. The next card's index is read into
+the same memory. A larger one does not fit there: restart the handheld, and
+it is asked for afresh. Regenerate the index to update the registry. The earlier 24-bit ChimeraBLE card file has
 a different format.
 
 Names come from the copy in memory once it is loaded, and from the card,

@@ -1,6 +1,6 @@
 # Sending a change
 
-Pull requests are welcome, and so are bug reports.
+Pull requests are welcome, and so are bug reports. For a security hole, read [SECURITY.md](SECURITY.md) first.
 
 ## Before you start
 

@@ -1,5 +1,5 @@
 #pragma once
-// With a 4.3" board on, a handheld with NODES and SHARE POSITION on works as its node (the owner's rule, 2026-12-27).
+// With a 4.3" board on, a handheld with NODES and SHARE POSITION on works as its node.
 //
 // How each knows of the other: the handheld says its place once a second, and the board answers one in every two
 // seconds with its standing (Skateboard's Standing frame, with the handheld's own number). While that is heard the handheld

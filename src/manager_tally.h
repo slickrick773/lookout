@@ -18,6 +18,7 @@
 // Pure: no card, no clock. One caller. Counts, a time and a distance only.
 #include "drive_summary.h"
 #include "skateboard/core/wigle.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -53,17 +54,25 @@ public:
         if(things_->add(address,bluetooth))++(bluetooth?devices_:networks_);
     }
     // A line of the match log, as it was written (manager_matches.h, air_alerts.h): counted when its tier is
-    // one the owner is told of. Its columns: ms, radio, list, tier, address.
+    // one the owner is told of.
     void matched(const char* text,std::size_t length) {
-        if(!open_)return;
+        uint8_t address[6];bool bluetooth=false;char list[listRoom];
+        if(open_ && told(text,length,address,bluetooth,list))told_->add(address,bluetooth);
+    }
+    // What such a line told: false for one marked only, a POI's, or no row. Its columns: ms, radio, list, tier,
+    // address. `list` is what it matched, cut to its room.
+    static constexpr std::size_t listRoom=24;
+    static bool told(const char* text,std::size_t length,uint8_t (&address)[6],bool& bluetooth,char (&list)[listRoom]) {
         const char* field[5];std::size_t found=1;field[0]=text;
         for(std::size_t i=0;i<length && found<5;++i)if(text[i]==',')field[found++]=text+i+1;
-        if(found<5)return;
+        if(found<5)return false;
         const std::size_t tier=static_cast<std::size_t>(field[4]-field[3]-1),left=length-static_cast<std::size_t>(field[4]-text);
         const auto is=[&](const char* word) {return std::strlen(word)==tier && !std::memcmp(field[3],word,tier);};
-        uint8_t address[6];
-        if(is("CORROBORATE") || is("POI") || !tier || !this->address(field[4],left,address))return;
-        told_->add(address,field[1][0]=='B');
+        if(is("CORROBORATE") || is("POI") || !tier || !Tally::address(field[4],left,address))return false;
+        const std::size_t word=std::min(listRoom-1,static_cast<std::size_t>(field[3]-field[2]-1));
+        std::memcpy(list,field[2],word);list[word]=0;
+        bluetooth=field[1][0]=='B';
+        return true;
     }
     // The drive is over. `metres` is the track's; `now` as at began().
     drives::Summary ended(uint32_t metres,const Outside& now) {

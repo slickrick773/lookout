@@ -191,14 +191,16 @@ def pair(boards, say=print, seconds=25, wait=120, pause=1.0):
         return False
     try:
         others = [b for b in known if b is not giver]
-        need = [b for b in others if b.state != "locked" or b.digits != digits]
-        say(f"The key's six digits: {spaced(digits)}. They are on that board's screen. {len(others) - len(need)} of {len(others)} already have it.")
-        good = every(need, lambda b: b.take(key, digits, seconds))
+        had = [b for b in others if b.state == "locked" and b.digits == digits]
+        say(f"The key's six digits: {spaced(digits)}. They are on that board's screen. {len(had)} of {len(others)} already have it.")
+        # One that has it already is given it again: that lifts its start number, which a restored backup takes back (src/pairing.h).
+        good = every(others, lambda b: b.take(key, digits, seconds))
+        giver.take(key, digits, seconds)      # Its own too. A build from before this says no, and nothing is lost by it.
     finally:
         for i in range(len(key)):
             key[i] = 0
-    for b in others:
-        say(line_of(b) if b not in need or good[need.index(b)] else f"  {b.name}: {KINDS[b.kind]}, NOT PAIRED: {b.problem}")
+    for b, ok in zip(others, good):
+        say(line_of(b) if ok else f"  {b.name}: {KINDS[b.kind]}, {'had the key, NOT GIVEN IT AGAIN' if b in had else 'NOT PAIRED'}: {b.problem}")
     done = len(others) - good.count(False)
     say(f"{done} of {len(others)} paired.")
     return done == len(others)

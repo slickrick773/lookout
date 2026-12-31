@@ -232,5 +232,36 @@ int main() {
         assert(matchRow(text,sizeof text,7,a,"EVIL TWIN",",") && std::strstr(text,",A MADE UP NETWORK NAME OF 32 LET,"));   // A twin's name, whole.
         assert(!matchRow(text,40,7,a,"EVIL TWIN",","));                                                          // No room: nothing.
     }
+    {   // What is on the holder's list alone gives way: to the board that hears of it, on the way there, and at the listener's end.
+        const auto his=[](unsigned i){auto a=made(i,lookout::told::HisLevel,"UNIT");a.entry=skateboard::core::OwnWatch::onLink;return a;};
+        const auto away=[](uint32_t ms){return ms%12500>=6500;};
+        std::multimap<uint32_t,link::Alert> when{{0,made(1)}};for(unsigned i=0;i<40;++i)when.insert({i*100,his(100+i)});
+        Run street(1);street.go(when,120000,away);assert(street.handed.count(1) && street.handed[1]==1);
+        for(const auto& h:street.handed)assert(h.second==1);
+        // Every place Lookout's: his is not said on and costs none of them; and one of Lookout's own takes the place of his.
+        when.clear();for(unsigned i=0;i<Teller::most;++i)when.insert({0,made(i)});
+        when.insert({10,his(200)});Run full(1);full.go(when,120000,away);
+        assert(full.handed.size()==Teller::most && !full.handed.count(Teller::most+1));
+        when.clear();for(unsigned i=0;i<Teller::most;++i)when.insert({0,his(i)});
+        when.insert({10,made(200)});Run takes(1);takes.go(when,120000,away);assert(takes.handed.count(Teller::most+1));
+        // A camera first in the frame, before those of his told earlier; and said as often, and as soon, as with none of them.
+        Teller plain(1),both(1);both.tell(his(1),0);both.tell(his(2),0);
+        for(uint32_t ms=0;ms<60000;ms+=50) {
+            if(ms==3000){plain.tell(made(7),ms);both.tell(made(7),ms);}
+            if(ms>=3000 && ms<9000 && ms%300==0)both.tell(his(ms/300),ms);
+            const auto says=[&](Teller& t){uint8_t f[link::maxFrame];const std::size_t n=t.step(f,sizeof f,0,manager,1,ms);link::AlertsReader r;link::Alert a;return n && r.begin(f,n) && r.next(a) && a.entry==107;};
+            const bool alone=says(plain),beside=says(both);assert(alone==beside);
+        }
+        // The listener: a street of numbers does not make it forget the camera's, and with its places full the camera has one.
+        Heard heard;uint8_t frame[link::maxFrame];
+        const auto take=[&](const link::Alert& a,uint32_t ms){link::AlertsWriter w(frame,sizeof frame);assert(w.begin(0,manager,1,0) && w.add(a));assert(heard.take(frame,w.size(),manager,ms));};
+        auto cam=made(1);cam.number=1;take(cam,0);Heard::One one;assert(heard.next(one));
+        for(uint16_t i=0;i<40;++i){auto a=his(i);a.number=static_cast<uint16_t>(100+i);take(a,100);while(heard.next(one)){}}
+        take(cam,200);assert(!heard.next(one));
+        for(uint16_t i=0;i<Heard::waitingMost;++i){auto a=his(i);a.number=static_cast<uint16_t>(200+i);take(a,300);}
+        cam.number=2;take(cam,400);unsigned cams=0,his8=0;while(heard.next(one))++(lookout::told::hisAlone(one.alert)?his8:cams);
+        assert(cams==1 && his8==Heard::waitingMost-1);
+        auto last=his(7);last.number=207;take(last,500);assert(heard.next(one) && one.alert.number==207);                 // The one that gave way, at its next saying.
+    }
     std::printf("told alerts: a listener away 6.5 s in 12.5, a full frame, places running out, a refused send, two senders, the list's sum and the card's line hold\n");
 }

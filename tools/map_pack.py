@@ -237,7 +237,8 @@ def tree_of_folder(root):
             continue
         for column in os.scandir(path):
             if not (column.name.isdigit() and column.is_dir()):
-                other.append("%s/%s" % (zoom, column.name))
+                if not column.name.startswith("."):           # What a Mac leaves beside a folder, on a card most of all.
+                    other.append("%s/%s" % (zoom, column.name))
                 continue
             for entry in os.scandir(column.path):
                 row, end = os.path.splitext(entry.name)

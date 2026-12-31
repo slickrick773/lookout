@@ -8,6 +8,7 @@ self-reported and can be copied.
 
 - **HIGH, MED**: told at once.
 - **Marks the row**: shown in the list and logged, and nobody is told.
+- **MAPPED ALPR** and **MAPPED CITY CAM**, an outlined bar on both boards, are none of these: nothing was heard. It says a plate reader, or a police or city camera, in the card's camera file is just ahead ([how](MAPS.md#told-before-you-pass-a-camera)).
 - **Trackers** mark the row, and are told once their address has been listed ten minutes and is still heard.
 - **Samsara and Motive** are HIGH, and told a pack at a time: the first alerts, those in the ten minutes after it are counted on its line ([below](#samsara-and-motive-told-a-pack-at-a-time)).
 
@@ -124,6 +125,43 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
 
 **The frame rule** is Remote ID in a Wi-Fi beacon: DRONE ID, HIGH.
 
+### A drone's page
+
+A drone that broadcasts Remote ID says its serial number, its place, its height and speed, and where its pilot is or where it took off. Its alert's page
+shows them, places as a distance and a direction. All of it is the drone's own word and can be made up.
+
+- **Heard by the board itself, or by a radio node** from build 31 on (3112 on an ESP32-S31-Zero). With older nodes the alert comes without them.
+- **By Wi-Fi** a drone sends all of it together: the page is full at once.
+- **By Bluetooth** it sends one piece at a time, and a C5 board or node takes one piece from each three-second pass. The page fills over about half a minute to a
+  minute, and a drone that goes by may never fill it. The Zero and the 4.3" board take every piece, so it is seconds there.
+- Bluetooth's long-range broadcasts are not heard.
+- With a [4.3" board](BOARD_43.md), a handheld that shares its position with it (SHARE POSITION) hands on what it heard, and gets the page of a drone that board told of.
+- The page does not say how old the words are. A node drops what it could not hand over in ten seconds, a handheld in fifteen, since its own round of the
+  channels can take thirteen. So a place can be that old when it comes, and a few seconds older on a handheld that has it by way of the 4.3" board.
+- So that the drone does not jump back to where it had been, a place from another board is passed over for a while after the one shown came, since that one may
+  be newer: a C5 node's for four seconds, or ten if the node did not reach the board a moment before; a Zero's for ten; the 4.3" board's on a handheld for ten;
+  a handheld's on the 4.3" board for fifteen. The node whose place is shown gives its next one at once; another node that hears the same drone waits its four or
+  ten seconds. With two handhelds handing the same drone on to a 4.3" board, the last to come is shown, and it can be the older of the two. On a handheld that
+  has the drone by way of the 4.3" board it can also jump back a little now and then.
+- So a place can stay on the page after the drone has flown on. When the board itself, or the node whose place is shown, no longer hears the drone, the next
+  place shown is the first to come after that wait. If every round brings one, that is up to some seven seconds with a C5 node, twenty with a Zero, thirty-five
+  on the 4.3" board with only a handheld, and thirty on a handheld that has it by way of the 4.3" board. But by Bluetooth a C5 node or a handheld takes one
+  piece at a time, often not the place, and it can then be a minute or more. When nothing hears the drone any more, its last place stays.
+- LAST HEARD on that page is when the drone was heard, not how old its place is. On a handheld whose page says HEARD BY MANAGER it is when the 4.3" board told
+  it of the drone, and the place may be newer.
+- None of it is written to the card or sent to the phone. A node hands it on in the clear unless your boards are [paired](PAIR_YOUR_BOARDS.md); the drone itself
+  says it in the clear to everyone.
+
+## Your own list
+
+Up to 32 names and addresses from a file on the card ([how](WATCH_NAMES.md)), told HIGH as MY LIST. Tried against networks, Bluetooth
+devices, what devices ask for and, by address alone, the devices joined to a network (CLIENTS). Lookout's own list is not tried against
+CLIENTS. The switches for kinds of alert do not touch yours, and MINE keeps a device quiet. When something is on both lists it is shown as
+MY LIST. An alert of Lookout's own, HIGH or MED, never waits behind one of yours: yours has the bar when no other is up, and gives it up
+when one of Lookout's comes. A plain notice takes the bar from yours too, so none waits behind it to hold up an alert; yours comes back
+after, without another sound, unless it was up four seconds. Something on both lists keeps the place of Lookout's own alert and its time on
+the bar, four seconds for a MED and ten for a HIGH, also when another board on v0.9.0 told of it. All are listed in ALERTS.
+
 ## Told from the air, not from the list
 
 `src/air_alerts.h` reads three things from the frames themselves, and two more where a node has Bluetooth Classic. None proves an attack.
@@ -132,9 +170,13 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
 - **DEAUTH FLOOD**, HIGH: thirty disconnect frames aimed at one network inside five seconds. A frame its sender only repeated counts once. It is one network's run, not a sum
   across unrelated ones, and the address shown is that network's, not the sender's.
   A radio node on its round tells of one too, from build 30 on: the five seconds are then those it listened on that channel. A slow run can pass it by.
-- **EVIL TWIN**, MED: an open network wearing a locked one's name. It is held thirty seconds, and dropped if a second open network with that name is
-  heard: that is a provider's hotspots or a chain's guest network. Such a name is then left alone for ten minutes. A single guest network that
-  shares a locked one's name is still told.
+- **EVIL TWIN**, MED (`src/twin_watch.h`): an open network wearing a locked one's name, on the same channel or another. Both must be heard within
+  a minute of each other, and it is told only if the open one is still beside you thirty seconds after the two were found: one you only drive past is not.
+  Two at once are told ten seconds apart. Once told, a name is left alone until an hour has gone by without it, or the board restarts.
+  - Not told: a name open from two boxes within ten minutes, which is a provider's hotspots or a chain's guest network; and an open and a locked
+    one by the same maker (the same first three bytes of the address), which is most often one owner's two.
+  - So it stays silent for a false network sent from two radios, or one that copies the real one's maker. A single guest network from
+    another maker's box, wearing a locked one's name, is still told.
 - **SKIMMER?**, HIGH (`src/skimmer.h`): a Bluetooth Classic device that says no kind of itself ("uncategorized") at an address of the serial modules
   the Bluetana study found in fuel-pump skimmers: 00:06:66, 98:D3:31, 98:D3:35, or one shaped like a date (20:YY:MM), which no maker holds in the
   registry copy read on 2026-12-28. Speed signs, scales, weather sensors and car code readers use the same modules. It needs an ESP32-S31-Zero node
@@ -146,6 +188,23 @@ Liteon too (`src/flock_probe.h`; facts from flock-you's published notes).
   node asks for it: a short contact with that device, three times at the most. Its switch is RADIOS + TOOLS.
 
 A Bluetooth Classic device is also tried against the list below, by its address and its name, as one on low energy is; its row says BT.
+
+## Heard on earlier drives
+
+An alert's DETAILS says so when the same thing was told on a drive before this one: EARLIER, on how many, and LAST MET, the day of the last.
+Seeing a thing again is not proof that it follows you: a neighbour's camera is met every day.
+
+- Kept: HIGH and MED alerts of recordings whose date was known and that got at least 500 metres, in a straight line, from where they first had
+  a GPS fix. A drive that loops back home counts; a recording left running in a parked car does not. Not DEAUTH FLOOD or PWNAGOTCHI, whose
+  address is not their own. Not what [your own watch names](WATCH_NAMES.md) told, so that a broad one does not push cameras and trackers out. Not said
+  of a thing marked MINE. How an alert is told, how loud and in which order are as without it.
+- It starts empty, and the latest recording counts only once the next has begun or the board has restarted.
+- A device that changes its address is a new one each time: most trackers and phones. No line means not known, not never met.
+- It is one file, `Lookout/Met before.bin`: a number made from each address, not the address, and the drive's start. No name and no place. Delete it in
+  FILES to forget all of it. Deleting a drive, or DELETE OLD LOGS, leaves it.
+- The newest 2,048 entries are looked through on the handheld and 4,096 on the 4.3" board, fewer when memory is short: about the last 43 and 87
+  drives at 47 things a drive. Where the file holds more than that, the count has a plus, as in 43+ DRIVES: there may have been more.
+- Each board has its own, on its own card.
 
 ## What it misses
 

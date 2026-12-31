@@ -81,7 +81,7 @@ private:
             following_=true;want_=want;capped_=false;began_=false;skipping_=false;tried_=false;clear();++counts_.wanted;
         }
         if(capped_)return Say::GivenBack;
-        // A band's sweep is watched for as long as its page is open (the owner's word, 2026-12-28): at the
+        // A band's sweep is watched for as long as its page is open: at the
         // limit the node is given back, that it has a turn at its round, and one is asked for again.
         const bool goesOn=want_.purpose==link::LendSpectrum;
         if(began_ && mostMs_ && now-beganAt_>=mostMs_) {

@@ -87,7 +87,7 @@ public:
         }
         size_t n=0;core::nodelink::LockTicket t;
         const Heard opened=lock.open(frame,length,from,to,in,n,t);
-        moment.enter();const Heard is=lock.judge(opened,from,t,n>3?in[3]:0);moment.leave();
+        moment.enter();const Heard is=lock.judge(opened,from,t,n>3?in[3]:0,n>7?in+5:nullptr);moment.leave();
         count(is);
         if(opened==Heard::InTheClear && frame[3]==core::nodelink::Position)places.fetch_add(1,std::memory_order_relaxed);
         if(is==Heard::Taken || is==Heard::Plain)give(static_cast<const uint8_t*>(in),n);

@@ -70,7 +70,11 @@ int main() {
         for(int i=0;i<32;++i)key[i]^=with[i];
         assert(!std::memcmp(key,g.key,32));
         const std::string take=sealed("PAIR,TAKE,"+hex(key,32)+",1800000100");
-        assert(ask(from,g,take,3000)=="PAIR,NO,giving" && from.givingMs(3000));       // Not to the board that gives.
+        uint8_t strange[32];for(int i=0;i<32;++i)strange[i]=static_cast<uint8_t>(i+1);
+        assert(ask(from,g,sealed("PAIR,TAKE,"+hex(strange,32)+",1800000100"),3000)=="PAIR,NO,giving" && from.givingMs(3000) && !std::memcmp(key,g.key,32));   // Another key, to the board that gives: no.
+        // Its own again: the start number goes up to the clock, as a board whose store was put back from a copy needs, and it goes on giving.
+        g.start=7;const uint32_t left=from.givingMs(3000);
+        assert(ask(from,g,take,3000).compare(0,10,"PAIR,TOOK,")==0 && g.start==1800000100 && from.givingMs(3000)==left && from.given()==1 && from.locked());
         for(std::size_t i=10;i<take.size();++i){std::string bad=take;bad[i]=bad[i]=='0'?'1':'0';assert(ask(node,n,bad)=="PAIR,NO,line" && !n.has);}
         for(const char* clock:{"","18000001000","1800000x00","-1","4294967296"})assert(ask(node,n,sealed("PAIR,TAKE,"+hex(key,32)+","+clock))=="PAIR,NO,line" && !n.has);
         char took[24];std::snprintf(took,sizeof took,"PAIR,TOOK,%06lu",static_cast<unsigned long>(from.digits()));

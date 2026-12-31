@@ -1,7 +1,6 @@
 #pragma once
 // SCAN PLAN for the nodes: the plan chosen on the page (wifi_dwell.h) shapes the round a manager deals, on a
-// handheld and on a board that only manages alike. All of it is design intent: no plan but BALANCE has been
-// dealt to a node on a ride.
+// handheld and on a board that only manages alike.
 //
 // What an Assign can say (skateboard/core/node_link.h) is all there is to work with: up to 64 channels in the
 // order to visit them, a channel as often as it is listed; one stay for all of them; and whether to ask. A node
@@ -9,7 +8,7 @@
 // manager, at the same stay. So a plan for a fleet is how often each channel is in the lists, and a longer stay
 // is a node's whole plan, never one channel's.
 //
-//   BALANCE   the round the nodes have been dealt since 2026-12-05 (node_rotation.h), to the letter: the busy
+//   BALANCE   the round the nodes had before there was a choice (node_rotation.h), to the letter: the busy
 //             ten six times a round, 52 to 64 and 165 three, 2 to 5 and 7 to 10 twice, 12, 13 and 100 to 144
 //             once. It is finer than the handheld's own BALANCE, which knows four groups; both put the busy
 //             channels first. A fleet whose plan was never touched is dealt what it was.

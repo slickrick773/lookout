@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     gone=io.StringIO()
     with contextlib.redirect_stdout(gone):gen.main(base,supplements=[less])
     assert 'entries[1]' in gone.getvalue() and '0x02,0x00,0x01' in gone.getvalue() and '0x02,0x00,0x00' not in gone.getvalue()
-    # The cameras added 2026-12-05, read back from the shipped header: fixed cameras mark and log,
+    # The cameras, read back from the shipped header: fixed cameras mark and log,
     # dash and action cameras alert, and every one is in the cameras family.
     import re
     shipped=(root/'firmware/ws_c5_35/src/watchlist_data.h').read_text()
@@ -55,9 +55,9 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     assert all(tier=='watchAlert' for _,tier in kinds['action-cam']) and len(kinds['action-cam'])==11
     assert all(tier=='watchAlert' for label,tier in kinds['dashcam'] if label!='LYTX') and len(kinds['dashcam'])==15
     labels=[label for label,_,_,_ in lines]
-    # Added 2026-12-08: more of L-3 and DJI, Osmo's cameras and Nexar's alert, Autel and Parrot mark the
-    # row; the block no registry file holds is gone. Peplink and Inseego mark the row since
-    # 2026-12-13, as Cradlepoint and AirLink do, by the owner's ruling.
+    # More of L-3 and DJI, Osmo's cameras and Nexar's alert, Autel and Parrot mark the
+    # row; the block no registry file holds is gone. Peplink and Inseego mark the row,
+    # as Cradlepoint and AirLink do.
     assert labels.count('L3 MOBILEVIS')==3 and labels.count('DJI')==14 and labels.count('PARROT')==5 and labels.count('PEPLINK')==6
     assert labels.count('INSEEGO')==5 and labels.count('AUTEL')==1 and labels.count('GENETEC')==4 and '0xA4,0x14,0xF2' not in shipped
     for label,tier,family in(('DJI OSMO','watchAlert',1),('NEXAR','watchAlert',1),('PEPLINK','watchCorroborate',4),('INSEEGO','watchCorroborate',4),
@@ -114,10 +114,10 @@ int main(){
     assert(ble.tier(ble.matchBle(0x0E29,""))==watchAlert && ble.tier(ble.matchBle(noCompany,"",0x3080))==watchAlert && !ble.matchBle(0x0FBA,"") && !ble.matchBle(noCompany,"",0x3084));
     assert(ble.tier(ble.matchBle(noCompany,"BodyWorn TEST"))==watchWarn);
     assert(ble.tier(ble.matchBle(noCompany,"Pigvision TEST"))==watchWarn && ble.tier(ble.matchBle(0x0FB2,""))==watchWarn);
-    for(uint16_t service:{0x3100,0x3200,0x3300,0x3400,0x3500})assert(ble.tier(ble.matchBle(noCompany,"",service))==watchCorroborate);   // Marked only again, 2026-12-18.
+    for(uint16_t service:{0x3100,0x3200,0x3300,0x3400,0x3500})assert(ble.tier(ble.matchBle(noCompany,"",service))==watchCorroborate);   // Marked only.
     assert(ble.tier(ble.matchBle(noCompany,"Flock TEST"))==watchAlert);
     assert(!ble.matchBle(noCompany,"NotFlock"));
-    // Flock's battery pack (made-up serial numbers), since 2026-12-18: the pack's own name HIGH; a name that only begins
+    // Flock's battery pack (made-up serial numbers): the pack's own name HIGH; a name that only begins
     // Penguin, or its maker's number, MED; a dated serial number alone marks the row.
     for(const char* name:{"Penguin","Penguin-0000000000","FS Ext Battery"}){
         const uint8_t tier=name[0]=='F'?watchAlert:watchWarn;
@@ -130,7 +130,7 @@ int main(){
     const auto dated=ble.matchBle(noCompany,"6031500001");
     assert(dated && !std::strcmp(ble.label(dated),"FLOCK BATTERY") && ble.tier(dated)==watchCorroborate && ble.tier(ble.matchBle(0x09C8,"6031500001"))==watchWarn);
     assert(!ble.matchBle(noCompany,"6131500001") && !ble.matchBle(noCompany,"603150000"));
-    assert(ble.tier(ble.matchBle(0x009E,"Penguin"))==watchWarn);       // As heard on 2026-12-15: told, as a medium alert since 2026-12-18.
+    assert(ble.tier(ble.matchBle(0x009E,"Penguin"))==watchWarn);       // As one was heard: told, as a medium alert.
     assert(!ble.matchBle(noCompany,"My Penguin") && !ble.matchBle(0x09C9,""));
     // The list's size: Skateboard numbers a match in two bytes. The firmware keeps one spare
     // prefix and one spare Bluetooth entry for the bench.
@@ -193,7 +193,7 @@ int main(){
         if(entries[i].bits==28)block=&entries[i];
     }
     assert(samsara==3 && block);
-    // The four cellular routers mark the row, by the owner's ruling of 2026-12-13; none is dropped.
+    // The four cellular routers mark the row; none is dropped.
     int routers=0;
     for(unsigned i=0;i<list.count;++i)
         for(const char* router:{"AIRLINK","CRADLEPOINT","INSEEGO","PEPLINK"})if(!std::strcmp(entries[i].label,router)){

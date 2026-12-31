@@ -116,7 +116,7 @@ int main() {
     }
     {   // One pass to a turn, whatever a pass's length and however often the loop comes round: as many passes as
         // the arbiter counts turns, the radio never away longer than one pass and a loop pass, a rest of 60 ms
-        // or more before the next. (Two passes in one turn had it away 72 ms: found in review, 2026-12-25.)
+        // or more before the next. (Two passes in one turn had it away 72 ms.)
         namespace own=lookout::ownradio;
         for(const uint32_t passMs:{12u,24u,36u,39u,48u})for(const uint32_t loopMs:{1u,2u,5u,10u,30u,45u}) {
             // As the firmware: the arbiter is told a guest has the radio from the loop pass after a pass begins

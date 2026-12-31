@@ -1,7 +1,11 @@
 # Settings
 
-This is about the kit's settings screen and its example. Lookout's own settings are in `src/settings_app.h`: they are saved, they sound
-(ALERT BEEP, KEY CLICK), and BOARD UPDATE is among them.
+This is about the kit's settings screen. Lookout's own settings are in `src/settings_app.h`: they are saved, they sound
+(ALERT BEEP, KEY CLICK), and BOARD UPDATE is among them. ALERTS has MAPPED ALPR and MAPPED CITY CAMS: whether a
+plate reader, and a police or city camera, in the card's camera file is told as you come up to it
+([more](MAPS.md#told-before-you-pass-a-camera)). Both on, on a new board and after an update.
+The last row of its ALERTS page, MY LIST, says how your own list of names was read ([Your own watch names](WATCH_NAMES.md)).
+TIME ZONE is for the dates and times on the screen. Files and the board's clock stay UTC.
 
 ## Typed settings rows: `SettingsListScreen`
 
@@ -20,37 +24,12 @@ next value, open its own picker, ask for confirmation. The page has no footer,
 so its rows run to the bottom, and it scrolls by dragging like a list. Put it
 in a frame with tabs to group settings.
 
-`HitList` now holds 32 regions (it was 24), enough for a full page of steppers
-inside a tabbed frame.
-
-## Example: `examples/common/settings_app.h`
-
-Four tabs. Values that are acted on at once:
-
-- **THEME** repaints with the next bundled palette.
-- **BRIGHTNESS** steps by ten percent; the firmware sets the backlight.
-- **ROTATION** turns the display and resizes the run loop.
-- **TEXT SIZE** overrides the automatic size, or returns to it.
-- **TIME ZONE** is for the dates and times on the screen. Files and the board's clock stay UTC.
-
-Everything else (scan bands, dwell, BLE share, mode, auto log, alert minimum
-and types, volume, key click, web UI) is a stored value for a product to act
-on. VOLUME, on the DEVICE tab, steps by ten percent from full down to MUTE;
-`volume()` and `keyClick()` hand both to a product with a speaker. The board
-example does not make sound yet. A setting change
-keeps input live, so a stepper can be tapped repeatedly. RESTORE asks first and
-resets everything except which way up the screen is. Nothing is saved across a
-restart: storage belongs to the product.
-
-Not in the example yet: touch calibration, and OTA update.
-
 ## Evidence and limits
 
 - Host: `tests/settings_test.cpp` checks each kind of row (parts, taps, a
-  disabled row, label fit at three sizes) and drives the example through the
-  run loop in both orientations: live theme, brightness limits, text size,
-  rotation with a resize, tabs that keep their scroll position, and RESTORE
-  with cancel.
+  disabled row, label fit at three sizes) and drives Lookout's settings
+  through the run loop in both orientations: live theme, brightness limits,
+  text size, rotation with a resize, and RESTORE with cancel.
 - Every page uses plain names. There is no alternative set of branded names
   and no setting for one.
 

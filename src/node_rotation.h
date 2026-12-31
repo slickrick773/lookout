@@ -6,7 +6,7 @@
 namespace lookout {
 // Which channels the radio nodes are asked to cover, and how often each.
 //
-// Measured on two rides (2026-12-04 and 12-05, counts only). On the first the twelve channels
+// Measured on two rides, counts only. On the first the twelve channels
 // from 100 to 144 were a third of a plain sweep and gave 714 of 9,845 networks, while 6, 11,
 // 36 to 48 and 149 to 161 gave most of the rest. On the second a visit to one of those ten
 // returned 2 to 9 networks, a visit to 2 to 5 or 7 to 10 about one, and 12 and 13 none.

@@ -113,6 +113,7 @@ public:
         return o.open && !after(o.openedMs,atMs)?slot(o.pack,maker):older(maker);
     }
     uint8_t now(uint8_t maker=0) const {return slot(latest_[maker].pack,maker);}   // The latest pack's.
+    uint8_t lineOf(const uint8_t address[6]) const {const Member* m=find(address);return m && !m->stayed?slot(m->pack,m->maker):0;}   // The line an address is counted on: 0, on none.
     // Addresses that came with a line's pack and in no later one, less those with a line of their own.
     uint32_t count(uint8_t l) const {return l && l<lines?packs_[l-1].count:0;}
     bool stayed(const uint8_t address[6]) const {const Member* m=find(address);return m && m->stayed;}

@@ -85,7 +85,7 @@ input[type=text]{font-size:22px}
 <label id="thiskindline" hidden><input type="checkbox" id="thiskind"><span id="thiskindtext"></span> The chip cannot say which board it is on; the wrong pack leaves a board that will not start until the right one is written.</label>
 <label id="newlayoutline" hidden><input type="checkbox" id="newlayout">This board's partition table differs from the pack's. I mean to give it the pack's layout (saved settings stay where they are only if both put them at 0x9000).</label>
 <p class="warn">The first 64 KB is read and sent to your downloads folder first; the page cannot see whether your browser kept it. Then the bootloader, table, a blank start-up choice and the program are written and each is read back by MD5. Saved settings are not written.</p>
-<p class="warn">That saved file is private. It holds this board's saved settings, the addresses marked MINE among them. Keep it off shared folders and do not post it; delete it once the board is working.</p>
+<p class="warn">That saved file is private. It holds this board's saved settings, the addresses marked MINE among them, and, if the board is paired, <b>your pairing key</b>: whoever has that file can read and command your boards. Keep it off shared folders and do not post it; delete it once the board is working.</p>
 <p id="packcommit" hidden></p>
 <p id="packwhen" hidden></p>
 <p id="packwarn" class="warn" role="alert" hidden></p>
@@ -107,7 +107,7 @@ input[type=text]{font-size:22px}
 <section>
 <h2 id="pairstep">4. Pair your boards</h2>
 <p>Already have paired boards? Pair every new one too. A new handheld or 4.3" board without the key gets no position from the others and none of their nodes. Only if none of your boards is paired can you leave this out.</p>
-<p>Paired boards lock their radio link with one secret key, so nobody else's board can read it or give yours orders. The key goes by cable only. It is not saved by this page, not shown, and never leaves your computer.</p>
+<p>Paired boards lock their radio link with one secret key, so nobody else's board can read it or give yours orders. The key goes by cable only. This step does not save it or show it, and it never leaves your computer.</p>
 <ol>
 <li>Plug in a board that has the key: the 4.3" board or a handheld. None has one yet? Any one with a screen. Plug in the boards to pair as well; a powered hub takes them all at once.</li>
 <li>Press Add a board once for each one, and choose it in the list. The browser remembers it.</li>

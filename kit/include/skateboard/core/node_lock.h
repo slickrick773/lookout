@@ -36,7 +36,8 @@ constexpr bool asksOnly(uint8_t kind) { return kind == Hello || kind == Looking;
 constexpr bool namesReceiver(uint8_t kind) { return kind == Assign || kind == Update || kind == Standing || kind == Claim || kind == Lend || kind == Drive; }
 // What a board with the key says in the clear to one that has none, while its owner lets it: what deals a node and no more.
 constexpr bool openTo(uint8_t kind) { return kind == Assign || kind == Update || kind == Standing || kind == Lend; }
-// What it takes in the clear from one: what a node hands over. Never a place, an alert or a word to record.
+// What it takes in the clear from one: what a node hands over. Never a place, an alert or a word to record. What a drone
+// says of itself (Drone) is among what a node hands over: the drone itself says it to everyone in the clear, and it raises no alert.
 constexpr bool openFrom(uint8_t kind) { return kind >= Hello && kind <= lastKind && !namesReceiver(kind) && kind != Position && kind != Alerts && kind != Handheld; }
 
 // The start number for a board switched on now, from the one it kept: written down before a frame goes out. Nought
@@ -152,8 +153,10 @@ public:
         return Heard::Taken;
     }
     // Whether what open() gave may be used: `kind` is that frame's. Only Taken and Plain may.
-    Heard judge(Heard opened, const uint8_t from[6], const LockTicket& t, uint8_t kind) {
-        if (opened == Heard::Plain) return keyed_ && find(from) ? Heard::InTheClear : opened;    // It has the key and has used it: this is another's, in its name.
+    // `node` is the three bytes the frame's header names, or null. A frame in the clear is refused by those as well as by
+    // the address it came from: whoever reads it goes by the header, and an address can be made up.
+    Heard judge(Heard opened, const uint8_t from[6], const LockTicket& t, uint8_t kind, const uint8_t* node = nullptr) {
+        if (opened == Heard::Plain) return keyed_ && (find(from) || (node && knowsNode(node))) ? Heard::InTheClear : opened;    // It has the key and has used it: this is another's, in its name.
         if (opened != Heard::Taken) return opened;
         LockPeer* p = find(from);
         if (!p) {

@@ -11,6 +11,9 @@ What it prints, a drive at a time and then together:
   - Wi-Fi networks by channel group, Lookout beside the phone, and how many each had alone;
   - Bluetooth addresses, Lookout beside the phone, and how many of Lookout's the phone's log held,
     in the drive's time and in the phone's whole log;
+  - the network names Lookout heard both open and locked, how many of them had an open and a
+    locked one by the same maker, and how many were open from two addresses within ten minutes:
+    neither kind is told as an EVIL TWIN;
   - the recording: nodes live, phone connected, fix, card errors, rows refused for room, and
     what the handheld handed the phone of Bluetooth;
   - each node's link: delivered, not delivered, retries, queue drops, networks a channel
@@ -29,8 +32,8 @@ alone. A phone row belongs to a drive when its time is within the drive's first 
 sighting, half a minute either side. The coverage, nodes and channels files carry the
 handheld's uptime, not the time of day, so a drive is matched to the stretch of recording in
 the coverage file nearest its length; the report says how far apart the two lengths are, and
-a match more than a minute out is called out. The newest file of each kind is taken unless
-one is named, which is wrong for an old drive: name them then.
+a match more than a minute out is called out. The newest file of each kind, by its date, is taken
+unless one is named, which is wrong for an old drive: name them then.
 
 Matches are counted from the match log, by the list's own labels: how many rows, how many
 addresses, and how many addresses a minute were told to the owner. A label is the list's
@@ -55,6 +58,8 @@ GROUPS = ["2.4 GHz channel 1", "2.4 GHz channel 6", "2.4 GHz channel 11", "2.4 G
           "5 GHz 36-48", "5 GHz 52-64", "5 GHz 100-144", "5 GHz 149-177"]
 BLUETOOTH = ("BLE", "BT")
 MARGIN = datetime.timedelta(seconds=30)
+COMMON = datetime.timedelta(minutes=10)     # As src/twin_watch.h has it (commonMs).
+ADDRESS = re.compile("(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
 STAMP = "%Y-%m-%d %H:%M:%S"
 
 
@@ -84,16 +89,24 @@ class Sightings:
         self.networks = {}          # address -> [channel at its strongest, strongest signal, rows]
         self.devices = collections.Counter()   # Bluetooth address -> rows
         self.kinds = collections.Counter()
+        self.open = collections.defaultdict(list)      # network name -> (time, address) of each row that had it open
+        self.locked = collections.defaultdict(set)     # network name -> addresses that had it locked
         self.bad = 0
         self.first = self.last = None
 
-    def add(self, kind, address, channel, signal, when):
+    def add(self, kind, address, channel, signal, when, name="", is_open=False):
         self.kinds[kind] += 1
         if when is not None:
             self.first = when if self.first is None or when < self.first else self.first
             self.last = when if self.last is None or when > self.last else self.last
         if kind in BLUETOOTH:
             self.devices[address] += 1
+        # A row written badly can have a damaged address. It has no maker to compare, so it is left out of the names.
+        if kind == "WIFI" and name and when is not None and ADDRESS.fullmatch(address):
+            if is_open:
+                self.open[name].append((when, address))
+            else:
+                self.locked[name].add(address)
         if kind != "WIFI" or channel is None:
             return
         held = self.networks.get(address)
@@ -110,6 +123,10 @@ class Sightings:
             both.kinds.update(part.kinds)
             both.devices.update(part.devices)
             both.bad += part.bad
+            for name, heard in part.open.items():
+                both.open[name] += heard
+            for name, addresses in part.locked.items():
+                both.locked[name] |= addresses
             for when in (part.first, part.last):
                 if when is not None:
                     both.first = when if both.first is None or when < both.first else both.first
@@ -132,14 +149,14 @@ class Sightings:
 
 
 def rows_of(path):
-    """Each row of a WiGLE file as (kind, address, channel, signal, time), or None for a bad one."""
+    """Each row of a WiGLE file as (kind, address, channel, signal, time, name, open), or None for a bad one."""
     with open(path, encoding="utf-8-sig", errors="surrogateescape", newline="") as source:
         rows = csv.reader(source)
         if next(rows, [])[:1] != ["WigleWifi-1.6"]:
             raise ValueError("%s: not a WiGLE file" % Path(path).name)
         columns = next(rows, [])
         try:
-            at = {name: columns.index(name) for name in ("MAC", "FirstSeen", "Channel", "RSSI", "Type")}
+            at = {name: columns.index(name) for name in ("MAC", "SSID", "AuthMode", "FirstSeen", "Channel", "RSSI", "Type")}
         except ValueError:
             raise ValueError("%s: a column is missing" % Path(path).name)
         for row in rows:
@@ -154,7 +171,9 @@ def rows_of(path):
                 channel, signal = int(row[at["Channel"]]), int(float(row[at["RSSI"]]))
             except ValueError:
                 channel = signal = None
-            yield row[at["Type"]], row[at["MAC"]].lower(), channel, signal, when
+            name, security = row[at["SSID"]], row[at["AuthMode"]]
+            yield (row[at["Type"]], row[at["MAC"]].lower(), channel, signal, when, name,
+                   not re.search("WEP|WPA|RSN|SAE|OWE|PSK", security))
 
 
 def read_sightings(path):
@@ -284,6 +303,35 @@ def bluetooth_part(out, ours, phone, whole=None):
             len(set(ours.devices) & set(whole.devices)), len(ours.devices)))
 
 
+def same_maker(one, other):
+    """The first three bytes alike, but for the bit that says an address was made up: as src/twin_watch.h has it."""
+    a, b = (bytes.fromhex(address.replace(":", "")[:6]) for address in (one, other))
+    return a[0] & 0xFD == b[0] & 0xFD and a[1:] == b[1:]
+
+
+def common(heard):
+    """Whether a name was open from two addresses within ten minutes of each other."""
+    last = {}
+    for when, address in sorted(heard):
+        if any(held != address and when - at < COMMON for held, at in last.items()):
+            return True
+        last[address] = when
+    return False
+
+
+def names_part(out, ours):
+    both = own = shared = 0
+    for name, heard in ours.open.items():
+        opened = {address for _, address in heard}
+        pairs = [(a, b) for a in opened for b in ours.locked.get(name, ()) if a != b]
+        if pairs:
+            both += 1
+            own += any(same_maker(a, b) for a, b in pairs)
+            shared += common(heard)
+    out.write("  Network names heard both open and locked: %d; of them by the same maker %d, open from two addresses within ten minutes %d.\n" % (
+        both, own, shared))
+
+
 def recording_part(out, stretch):
     first, last, rows = stretch
     out.write("  Recording: %d passes. Nodes live: %s. Phone connected: %s. Fix: %s.\n" % (
@@ -361,13 +409,17 @@ def channels_part(out, rows, each):
 
 
 def newest(folder, pattern):
-    best = None
-    if folder.is_dir():
-        for path in folder.iterdir():
-            found = re.fullmatch(pattern, path.name)
-            if found and (best is None or int(found.group(1)) > best[0]):
-                best = (int(found.group(1)), path)
-    return None if best is None else best[1]
+    """The file written last, by its date on the card: after DELETE OLD LOGS the numbers begin again, below that of the file open then."""
+    held = [(int(found.group(1)), path) for path in (folder.iterdir() if folder.is_dir() else ())
+            for found in [re.fullmatch(pattern, path.name)] if found]
+    return max(held, key=lambda h: (int(h[1].stat().st_mtime), h[0]))[1] if held else None
+
+
+def higher(path):
+    """The names beside `path` with a higher number and an older date, where which is newest rests on the dates alone."""
+    number_of = lambda p: int(re.search(r"(\d+)\.csv$", p.name).group(1))
+    stem = re.sub(r"\d+\.csv$", "", path.name)
+    return sorted(p.name for p in path.parent.iterdir() if re.fullmatch(re.escape(stem) + r"\d+\.csv", p.name) and number_of(p) > number_of(path))
 
 
 def read_log(path):
@@ -491,6 +543,7 @@ def report(card, wanted=None, phone=None, coverage=None, nodes=None, channels=No
         for part in parts:
             whole = whole.merged(part)
 
+    named = {"coverage": coverage, "nodes": nodes, "channels": channels, "matches": matches}
     coverage = coverage or newest(home / "Logs" / "Coverage", r"lookout_coverage_(\d+)\.csv")
     nodes = nodes or newest(home / "Logs" / "Nodes", r"lookout_nodes_(\d+)\.csv")
     channels = channels or newest(home / "Logs" / "Channels", r"lookout_channels_(\d+)\.csv")
@@ -501,6 +554,8 @@ def report(card, wanted=None, phone=None, coverage=None, nodes=None, channels=No
     out.write("Ride report, counts only.\n")
     for kind, path in (("coverage", coverage), ("nodes", nodes), ("channels", channels), ("matches", matches)):
         out.write("  %s file: %s\n" % (kind, "none found" if path is None else Path(path).name))
+        if path is not None and not named[kind] and higher(path):
+            out.write("    taken by its date; %s has a higher number. Name the file if that one is meant.\n" % higher(path)[-1])
     for index, (n, drive) in enumerate(zip(chosen, drives)):
         minutes = (drive.last - drive.first).total_seconds() / 60
         out.write("\n== Drive %03d: %s to %s UTC, %.1f minutes, rows %s%s\n" % (
@@ -514,6 +569,7 @@ def report(card, wanted=None, phone=None, coverage=None, nodes=None, channels=No
                 ", ".join("%s %d" % item for item in sorted(part.kinds.items()))))
         networks_part(out, "Networks", drive, part)
         bluetooth_part(out, drive, part, whole)
+        names_part(out, drive)
         out.write("\n")
         if matched[index] is None:
             out.write("  No stretch of recording in the coverage file to match this drive.\n")
@@ -543,6 +599,7 @@ def report(card, wanted=None, phone=None, coverage=None, nodes=None, channels=No
                 theirs = theirs.merged(part)
         networks_part(out, "== All %d drives together" % len(drives), ours, theirs)
         bluetooth_part(out, ours, theirs)
+        names_part(out, ours)
     if outside is not None and (outside.kinds or outside.bad):
         out.write("\nPhone rows outside every drive's time: %d (bad rows %d). They are in no count above.\n" % (
             sum(outside.kinds.values()), outside.bad))

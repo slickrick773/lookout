@@ -4,11 +4,14 @@
 #include "arduino_names.h"
 #include "lookout_app.h"
 #include "manager_drive_report.h"
+#include "map_cameras.h"
 #include "manager_way.h"
+#include "skateboard/runtime.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -47,6 +50,33 @@ struct Said final : skateboard::Painter {
     }
     const Word* find(const char* s) const {for(const auto& w:words)if(w.text==s)return &w;return nullptr;}
 };
+// A card with a list of cameras as mapped (src/manager_cameras.h): plate readers, and the other kinds in the second part.
+struct Mapped {
+    struct Place {double north,east;uint8_t kind;};
+    std::vector<uint8_t> file;unsigned begins=0;bool pulled=false;
+    bool begin() {++begins;return !pulled;}
+    void end() {}
+    bool read(uint64_t at,void* into,std::size_t bytes) {assert(at+bytes<=file.size());std::memcpy(into,file.data()+at,bytes);return !pulled;}
+    lookout::manager::cameras::Header header;
+    explicit Mapped(const std::vector<Place>& places):file(512) {
+        namespace squares=lookout::manager::squares;
+        const auto put=[&](uint32_t n) {for(int i=0;i<4;++i)file.push_back(static_cast<uint8_t>(n>>8*i));};
+        std::size_t cells[2]{};unsigned many[4]{};
+        for(int part=0;part<2;++part) {
+            std::map<uint32_t,std::vector<std::pair<squares::Share,uint8_t>>> in;uint32_t first=0;
+            for(const auto& c:places)if((c.kind!=1)==(part==1)){const auto at=squares::share(c.north,c.east);in[(at.y>>20)<<12|at.x>>20].push_back({at,c.kind});++many[c.kind];}
+            cells[part]=in.size();while(file.size()%512)file.push_back(0);
+            for(const auto& c:in){put(c.first);put(first);put(static_cast<uint32_t>(c.second.size()));first+=static_cast<uint32_t>(c.second.size());}
+            while(file.size()%512)file.push_back(0);
+            for(const auto& c:in)for(const auto& r:c.second){put(r.first.x);put(r.first.y);for(const int b:{int(r.second),0,255,255,255,255,255,0})file.push_back(static_cast<uint8_t>(b));}
+        }
+        char head[512];const int n=std::snprintf(head,sizeof head,"lookout-cameras=1\nsource-date=2026-12-20\narea=MADE-UP COUNTY\ncredit=(C) MADE-UP CONTRIBUTORS\ncells=%u\ncameras=%u\nother-cells=%u\npolice=%u\nunconfirmed=%u\n",
+                                                 static_cast<unsigned>(cells[0]),many[1],static_cast<unsigned>(cells[1]),many[2],many[3]);
+        std::fill(file.begin(),file.begin()+512,uint8_t{'\n'});std::copy(head,head+n,file.begin());
+        const auto read=lookout::manager::cameras::parse(reinterpret_cast<const char*>(file.data()),512,file.size(),header);assert(read==lookout::manager::cameras::Read::Good);(void)read;
+    }
+};
+struct NoGuard {void enter() {} void leave() {}};
 bool apart(skateboard::Rect a,skateboard::Rect b) {const auto both=skateboard::intersect(a,b);return both.w<=0 || both.h<=0;}
 bool within(skateboard::Rect a,skateboard::Rect room) {return a.x>=room.x && a.y>=room.y && a.x+a.w<=room.x+room.w && a.y+a.h<=room.y+room.h;}
 DriveReporter::In heard(bool says,bool fixed=true,bool dated=true,int8_t card=1) {
@@ -55,6 +85,7 @@ DriveReporter::In heard(bool says,bool fixed=true,bool dated=true,int8_t card=1)
 }
 }
 int main() {
+    using skateboard::Rect;
     {   // The live states, in the handheld's own order of asking.
         DriveReporter r;DriveCard files;files.card=1;Figures::Shown shown;
         DriveReporter::In none;none.card=1;
@@ -242,8 +273,545 @@ int main() {
         hand=false;turn();assert(app.drive().live().stage==Report::Unavailable && app.drive().waitingForFinish() && reporter.owed());
         hand=true;turn();assert(app.recording() && app.drive().live().stage==Report::Writing && !app.drive().waitingForFinish());
     }
+    // A saved drive's TRACK over the same squares as DRIVE's way: the squares are one page's at a time, and the page
+    // lies on the plain ground where there is no map of it.
+    for(const skateboard::Size size:{skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}}) {
+        namespace recon=lookout::recon;using K=lookout::LookoutApp;using F=lookout::FilesApp;using Way=lookout::manager::Way;namespace squares=lookout::manager::squares;
+        struct Held final : lookout::manager::Squares {        // As the handheld's picture: it draws itself, and says which part was asked for last.
+            uint32_t has=1u<<12|1u<<14|1u<<16;double southOf=90;bool some=true,more=false;int wants=0;uint8_t zoom=0;int64_t left=0,top=0;mutable int drew=0;
+            uint32_t zooms() const override {return has;}
+            uint32_t zoomsAt(squares::Share at) const override {return at.y>=squares::share(southOf,0).y?has:0;}
+            const char* credit() const override {return "(C) SOMEBODY'S MAP OF NOWHERE AT ALL";}
+            void view() override {}
+            const uint16_t* square(uint8_t,uint32_t,uint32_t) override {assert(false);return nullptr;}
+            bool draws() const override {return true;}
+            bool want(uint8_t z,int64_t l,int64_t t,int,int) override {++wants;zoom=z;left=l;top=t;return some;}
+            void draw(skateboard::Painter&,skateboard::Rect,skateboard::Rect,uint8_t z,int64_t l,int64_t t) const override {assert(z==zoom && l==left && t==top);++drew;}
+            bool came(uint32_t) override {const bool was=more;more=false;return was;}
+        } held;
+        const recon::WatchEntry makers[]={{{0x02,0x00,0x5e},"TEST CAMERA",24,recon::watchAlert}};
+        recon::Watchlist list;list.entries=makers;list.count=1;lookout::LookoutFeeds feeds{};feeds.watchlist=&list;
+        skateboard::Input input;auto made=std::make_unique<K>(input,size,feeds);K& app=*made;assert(app.valid());
+        if(size.height>size.width){lookout::SettingsApp::Values v;v.portrait=true;app.loadSettings(v);}
+        uint32_t now=1000;
+        const auto said=[&] {Said s;app.paint(s,size,app.theme());return s;};
+        const auto turn=[&] {const bool drawn=app.tick(now+=1000);while(app.bannerShown())app.perform(app.alertShowing()?K::DismissAlert:K::DismissNodeJoins);return drawn;};
+        auto live=std::make_unique<lookout::drives::Route>(),saved=std::make_unique<lookout::drives::Route>();live->clear();saved->clear();
+        for(int i=0;i<40;++i)live->point(0.5+i*0.0001,0.5+i*0.0002,false);
+        for(int i=0;i<60;++i)saved->point(0.7+i*0.0001,0.7+i*0.0003,false);
+        const uint8_t one[6]={2,0,0x5e,0,0,1},two[6]={2,0,0x5e,0,0,2};
+        const lookout::drives::Heard a{one,false,"",recon::noCompany},b{two,false,"",recon::noCompany};
+        saved->heard(a,1,0.7030,0.7090,-50,"21:57:34");saved->heard(b,1,0.7065,0.7178,-60,"21:58:34");   // The second past the way's end.
+        auto kept=std::make_unique<Way>();Way& way=*kept;way.from(live.get(),&held);way.follow(true);
+        auto drawing=std::make_unique<lookout::manager::MapTrail>();
+        app.driveMap(&way);app.driveMapThere(true);app.trackMap(drawing.get(),&held);
+        app.perform(K::BarDrive);turn();assert(way.mapped() && held.zoom==16 && !app.trackMapShown());
+        const auto liveLeft=held.left;
+        // FILES, a drive, its TRACK. While it is read the way grows on the plain ground and DRIVE's way keeps the squares.
+        app.files().enableFolders();app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+2);app.files().openRecordings();
+        const F::Entry folder{"Drive 003",0,false,0,true};app.filesList(&folder,1,1,0,true);app.perform(F::RowBase);
+        assert(app.driveWanted()==3 && app.driveReading());
+        F::DriveFacts facts;facts.state=F::DriveFacts::Reading;facts.route=saved.get();app.filesDrive(facts);app.perform(F::ButtonB);turn();
+        const auto& track=app.files().trackPage();
+        assert(app.files().page()==F::Track && track.drawn() && !track.mapped() && !app.trackMapShown() && app.driveReading() && said().find("NORTH UP"));
+        // Read through: on the map at the next turn, whole, with the alerts and the flag, and whose map it is.
+        facts.state=F::DriveFacts::Ready;facts.whole=true;app.filesDrive(facts);
+        assert(!track.mapped());assert(turn() && track.mapped() && app.trackMapShown() && !app.driveReading());
+        const auto inside=[&] {
+            const auto room=lookout::TrackPage::room(app.files().contentSize());
+            for(std::size_t i=0;i<track.groupCount();++i){const auto r=track.groupRect(i);assert(r.x>=room.x && r.y>=room.y && r.x+r.w<=room.x+room.w && r.y+r.h<=room.y+room.h);}
+        };
+        const auto asked=[&](double north,double east,std::size_t i) {   // A mark stands where the map says its place is.
+            const auto at=squares::share(north,east);const auto room=lookout::TrackPage::room(app.files().contentSize());
+            assert(track.group(i).x==room.x+squares::pixel(at.x,held.zoom)-held.left && track.group(i).y==room.y+squares::pixel(at.y,held.zoom)-held.top);
+        };
+        assert(track.groupCount()==2 && drawing->end()==lookout::manager::MapTrail::End::Flag && drawing->startShown());inside();asked(0.7030,0.7090,0);asked(0.7065,0.7178,1);
+        {held.drew=0;const auto s=said();assert(held.drew && s.find("(C) SOMEBODY'S MAP OF NOWHERE AT ALL") && !s.find("NORTH UP") && s.find("LIST"));}
+        // DRIVE's way asks for nothing meanwhile, though the board goes on; more of the map come is drawn again.
+        const int before=held.wants;live->point(0.6,0.6,false);way.changed();turn();assert(held.wants==before);
+        held.more=true;assert(turn() && held.wants==before+1 && track.mapped());
+        // A mark's own page, or the list of them, keeps the squares: back on the map at once, with no plain page between.
+        for(const skateboard::Action to:{skateboard::Action{lookout::TrackPage::MarkBase},skateboard::Action{F::Primary}}) {
+            app.perform(to);assert(app.files().page()==(to==F::Primary?F::Marks:F::Mark));turn();assert(app.trackMapShown() && !app.driveReading());
+            app.perform(F::Navigate);assert(track.mapped());held.drew=0;said();assert(held.drew);turn();assert(app.trackMapShown() && track.mapped());
+        }
+        // To DRIVE: drawn at once it has only its ground, never the other's squares; a turn later its own part of the map.
+        app.perform(K::BarDrive);held.drew=0;said();assert(!held.drew);
+        turn();assert(!app.trackMapShown() && way.mapped() && held.left!=liveLeft);held.drew=0;said();assert(held.drew);
+        // The squares taken away while TRACK is open: on the plain ground at once, and on the map again with them.
+        app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+2);
+        if(app.files().page()!=F::Track){app.files().openRecordings();app.filesList(&folder,1,1,0,true);app.perform(F::RowBase);app.filesDrive(facts);app.perform(F::ButtonB);}
+        turn();assert(track.mapped());
+        app.trackMap(drawing.get(),nullptr);assert(!track.mapped() && track.drawn() && track.groupCount()==2 && said().find("NORTH UP"));inside();turn();assert(!track.mapped());
+        app.trackMap(drawing.get(),&held);assert(turn() && track.mapped());
+        // No map there, one that holds only the drive's beginning, no zoom that takes the whole of it, and nothing driven.
+        const auto again=[&] {app.trackMap(drawing.get(),&held);turn();return track.mapped();};
+        held.has=0;assert(!again() && track.drawn() && said().find("NORTH UP"));
+        held.has=1u<<12|1u<<14;held.southOf=0.7001;assert(again());held.southOf=0.6;assert(!again());held.southOf=90;
+        held.some=false;assert(!again() && track.drawn());held.some=true;
+        held.has=1u<<18;assert(!again() && track.drawn());held.has=1u<<12|1u<<14|1u<<16;assert(again());
+        facts.route=nullptr;app.filesDrive(facts);turn();assert(!track.mapped() && !track.drawn() && !app.trackMapShown());
+        // The card gone: said, with nothing of the map left.
+        facts.route=saved.get();app.filesDrive(facts);turn();assert(track.mapped());
+        F::DriveFacts none;none.state=F::DriveFacts::NoCard;app.filesDrive(none);assert(!track.drawn());turn();assert(!app.trackMapShown() && said().find("NO CARD"));
+    }
+    // Cameras as mapped on a saved drive's map: DRIVE's marks by DRIVE's rules, out of the one room DRIVE has them from. On the
+    // handheld the card's task reads them; on the 4.3" board the page's own loop.
+    for(const skateboard::Size size:{skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}}) {
+        namespace manager=lookout::manager;namespace recon=lookout::recon;namespace squares=manager::squares;using K=lookout::LookoutApp;using F=lookout::FilesApp;using C=manager::MappedCamera;
+        struct Ground final : manager::Squares {              // One dark square, everywhere, at the zooms given.
+            std::vector<uint16_t> one=std::vector<uint16_t>(squares::pixels,0x10A2);uint32_t has=1u<<14;
+            uint32_t zooms() const override {return has;}
+            const char* credit() const override {return "(C) SOMEBODY'S MAP OF NOWHERE AT ALL";}
+            void view() override {}
+            const uint16_t* square(uint8_t,uint32_t,uint32_t) override {return one.data();}
+        } ground;
+        // Round the saved drive: a reader by itself, one where something was told, a police camera, one on a reader's pole and a spot. Round DRIVE's place: one of each of two.
+        const std::vector<Mapped::Place> places={{0.7020,0.7030,1},{0.7030,0.7090,1},{0.7050,0.7060,1},{0.7050,0.7060,2},{0.7010,0.7130,2},{0.7052,0.7120,3},{0.5010,0.5060,1},{0.5020,0.5040,2}};
+        Mapped card(places);const bool hand=size.width!=800;
+        std::vector<C> memory(2*1024);std::vector<uint8_t> block(512);
+        manager::CameraRelay<NoGuard,Mapped> relay(card,memory.data(),1024,block.data());manager::CameraCache<Mapped> cache(card,memory.data(),2048,block.data());
+        auto& list=hand?static_cast<manager::MappedCameras&>(relay):static_cast<manager::MappedCameras&>(cache);
+        const auto told=[&](const manager::cameras::Header& h) {if(hand)relay.card(h);else cache.card(h);};
+        const recon::WatchEntry makers[]={{{0x02,0x00,0x5e},"TEST CAMERA",24,recon::watchAlert}};
+        recon::Watchlist watch;watch.entries=makers;watch.count=1;lookout::LookoutFeeds feeds{};feeds.watchlist=&watch;
+        skateboard::Input input;auto made=std::make_unique<K>(input,size,feeds);K& app=*made;assert(app.valid());
+        if(size.height>size.width){lookout::SettingsApp::Values v;v.portrait=true;app.loadSettings(v);}
+        uint32_t now=1000;
+        const auto turn=[&] {const bool drawn=app.tick(now+=1000);while(app.bannerShown())app.perform(app.alertShowing()?K::DismissAlert:K::DismissNodeJoins);return drawn;};
+        const auto service=[&] {return hand && relay.serve(now);};       // The card's own task, after every writer.
+        const auto settled=[&](int turns=10) {while(turns--){turn();service();}turn();};   // Until what the marks are has been said, and more.
+        const auto said=[&] {Said s;app.paint(s,size,app.theme());return s;};
+        const auto glass=[&] {std::vector<uint16_t> all(static_cast<std::size_t>(size.width)*size.height);skateboard::RasterPainter p(all.data(),size.width,0,size.height);app.paint(p,size,app.theme());return all;};
+        auto live=std::make_unique<lookout::drives::Route>(),saved=std::make_unique<lookout::drives::Route>();live->clear();saved->clear();
+        for(int i=0;i<40;++i)live->point(0.5+i*0.0001,0.5+i*0.0002,false);
+        for(int i=0;i<60;++i)saved->point(0.7+i*0.0001,0.7+i*0.0003,false);
+        const uint8_t one[6]={2,0,0x5e,0,0,1};saved->heard({one,false,"",recon::noCompany},1,0.7030,0.7090,-50,"21:57:34");
+        auto kept=std::make_unique<manager::Way>();auto& way=*kept;way.from(live.get(),&ground);way.cameras(&list);
+        auto drawing=std::make_unique<manager::MapTrail>();const auto& track=app.files().trackPage();
+        const auto open=[&] {
+            app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+2);if(app.files().page()==F::Track)return;
+            app.files().enableFolders();app.files().openRecordings();const F::Entry folder{"Drive 003",0,false,0,true};app.filesList(&folder,1,1,0,true);app.perform(F::RowBase);
+            F::DriveFacts facts;facts.state=F::DriveFacts::Ready;facts.whole=true;facts.route=saved.get();app.filesDrive(facts);app.perform(F::ButtonB);
+        };
+        // With no list given, and with one that has nothing in it (no file on the card, or not a good one): the page as it was, to the pixel.
+        app.driveMap(&way);app.driveMapThere(true);app.trackMap(drawing.get(),&ground);open();settled();
+        assert(app.trackMapShown() && track.mapped() && !drawing->markCount() && !card.begins);const auto bare=glass();const auto bareBox=track.groupRect(0);
+        app.trackMap(drawing.get(),&ground,&list);settled();assert(track.mapped() && glass()==bare && !card.begins);
+        // DRIVE's own marks first: its part of the list is what the room holds.
+        told(card.header);way.changed();app.trackMap(drawing.get(),&ground,&list);app.perform(K::BarDrive);settled();
+        const std::size_t liveMarks=way.map().markCount();assert(way.mapped() && way.map().zoom()==14 && liveMarks==2 && card.begins==1);
+        // The saved drive's: all there are round it, each where the map says its place is, and what they are at the foot.
+        const uint32_t posted=app.notices().posted();open();
+        const auto drawnNow=turn();assert(drawnNow && track.mapped() && app.trackMapShown());
+        if(hand){assert(card.begins==1 && !drawing->marked() && service() && card.begins==2);assert(turn());}   // Its map and way first, and the marks once the card's task has read them.
+        settled();assert(card.begins==2 && !turn());          // Read once, and drawn once more: not again while nothing changes.
+        const auto stands=[&](std::size_t mark,double north,double east) {int x=0,y=0;drawing->at(lookout::drives::Route::millionths(north),lookout::drives::Route::millionths(east),x,y);return std::abs(drawing->mark(mark).x-x)<=1 && std::abs(drawing->mark(mark).y-y)<=1;};
+        const auto drawn=[&](double north,double east,uint8_t kind,bool police=false) {
+            for(std::size_t i=0;i<drawing->markCount();++i)if(drawing->markKind(i)==kind && stands(i,north,east))return drawing->markWithPolice(i)==police;
+            return false;
+        };
+        assert(drawing->zoom()==14 && drawing->markCount()==5 && drawn(0.7020,0.7030,C::PlateReader) && drawn(0.7030,0.7090,C::PlateReader) && drawn(0.7050,0.7060,C::PlateReader,true) && drawn(0.7010,0.7130,C::Police) && drawn(0.7052,0.7120,C::Unconfirmed));
+        const auto footed=[&] {                               // The scale, whose map it is and what the marks are: each to be read, none over another.
+            const auto s=said();const Said::Word* scale=nullptr;for(const auto& w:s.words)if(w.text.size()>3 && (w.text.substr(w.text.size()-3)==" mi" || w.text.substr(w.text.size()-3)==" ft"))scale=&w;
+            const auto letters=[](const Said::Word& w) {const int high=7*w.scale;return Rect{w.box.x,w.box.y+(w.box.h-high)/2,w.box.w,high};};
+            const auto* note=s.find("CAMERAS MAPPED 2026-12-20, ? UNCONFIRMED");const auto* credit=s.find("(C) SOMEBODY'S MAP OF NOWHERE AT ALL");
+            const auto room=lookout::TrackPage::room(app.files().contentSize());
+            return scale && note && credit && apart(letters(*scale),letters(*note)) && apart(letters(*credit),letters(*note)) && apart(letters(*scale),letters(*credit)) && within(letters(*note),room) && within(letters(*scale),room);
+        };
+        assert(footed());
+        // What was told on the drive is on top, whole, with a mapped reader in its very place; and a tap there opens it.
+        const auto marks=glass();const auto box=track.groupRect(0);assert(track.groupCount()==1 && marks!=bare);
+        assert(box.x==bareBox.x && box.y==bareBox.y && box.w==bareBox.w);   // And the drive is no smaller for the marks, nor moved.
+        const auto pixel=[&](const std::vector<uint16_t>& of,skateboard::Rect r,int x,int y) {return of[static_cast<std::size_t>(r.y+y)*size.width+r.x+x];};
+        assert(pixel(marks,box,1,1)==app.theme().danger);for(int y=-1;y<=box.h;++y)for(int x=-1;x<=box.w;++x)assert(pixel(marks,box,x,y)==pixel(bare,bareBox,x,y));
+        for(const uint8_t text:{uint8_t(1),uint8_t(2),uint8_t(0)}){auto v=app.settings().values();v.textSize=text;app.loadSettings(v);settled(2);assert(track.mapped() && footed());}
+        settled();assert(glass()==marks);
+        // Nothing sounds, no bar comes and nothing is told of a camera under a drive that is over.
+        assert(app.notices().posted()==posted && !app.mappedTones() && !app.alertsTold() && !app.warnsTold());
+        // DRIVE's rules of zoom: at 12 the plate readers alone, said first, and then that the others are not there; further out none.
+        ground.has=1u<<12;app.trackMap(drawing.get(),&ground,&list);settled(2);assert(said().find("PLATE READERS AS MAPPED 2026-12-20"));settled();
+        assert(track.mapped() && drawing->zoom()==12 && drawing->markCount()>0 && drawing->kindsMarked()==1u<<C::PlateReader && said().find("POLICE/CITY CAMERAS NOT SHOWN SO FAR OUT"));
+        // What they are is said for its whole time on TRACK itself: a look at the list of what was told, or at one of its own page, takes none of it.
+        for(const skateboard::Action to:{skateboard::Action{F::Primary},skateboard::Action{lookout::TrackPage::MarkBase}}) {
+            app.trackMap(drawing.get(),&ground,&list);settled(2);assert(said().find("PLATE READERS AS MAPPED 2026-12-20"));
+            app.perform(to);assert(app.files().page()==(to==F::Primary?F::Marks:F::Mark));settled(8);app.perform(F::Navigate);assert(app.files().page()==F::Track);
+            settled(4);assert(said().find("PLATE READERS AS MAPPED 2026-12-20"));settled(2);assert(said().find("POLICE/CITY CAMERAS NOT SHOWN SO FAR OUT"));
+        }
+        // Nor does a wait for the card, which may stand back for a recording longer than that: the time begins when a mark is there.
+        if(hand) {
+            told(card.header);app.trackMap(drawing.get(),&ground,&list);for(int i=0;i<9;++i)turn();
+            assert(track.mapped() && !drawing->marked() && service() && turn() && drawing->marked());
+            settled(4);assert(said().find("PLATE READERS AS MAPPED 2026-12-20"));settled(2);assert(said().find("POLICE/CITY CAMERAS NOT SHOWN SO FAR OUT"));
+        }
+        ground.has=1u<<11;app.trackMap(drawing.get(),&ground,&list);settled();assert(track.mapped() && !drawing->markCount() && said().find("CAMERAS NOT SHOWN THIS FAR OUT"));
+        ground.has=1u<<14;app.trackMap(drawing.get(),&ground,&list);settled();assert(glass()==marks);
+        // Back on DRIVE the room is DRIVE's again, and on TRACK once more it is the saved drive's.
+        app.perform(K::BarDrive);settled();assert(way.map().markCount()==liveMarks && !app.trackMapShown());open();settled();assert(glass()==marks);
+        // A card that will not be read: the map and the way stay, and the page says that some are missing. Asked again, they are there.
+        told(card.header);card.pulled=true;app.trackMap(drawing.get(),&ground,&list);settled();
+        assert(track.mapped() && !drawing->markCount() && said().find("SOME CAMERAS NOT SHOWN"));card.pulled=false;settled(90);assert(glass()==marks);
+        // CLOSER: from where only some are marked, or none, to where all kinds are, and the words at the foot are of what is shown each time; and WHOLE has its own words back at once.
+        struct Far {uint32_t has;uint8_t whole;const char* words;};
+        for(const Far f:{Far{1u<<12|1u<<16,12,"POLICE/CITY CAMERAS NOT SHOWN SO FAR OUT"},Far{1u<<11|1u<<16,11,"CAMERAS NOT SHOWN THIS FAR OUT"}}) {
+            ground.has=f.has;app.trackMap(drawing.get(),&ground,&list);settled();const auto far=glass();
+            assert(track.mapped() && drawing->zoom()==f.whole && said().find(f.words));
+            app.perform(lookout::TrackPage::Closer);settled(3);                          // Round the match, on the reader there.
+            const auto s=said();bool mapped=false,missing=false;for(const auto& w:s.words){mapped|=w.text.find("MAPPED 2026-12-20")!=std::string::npos;missing|=w.text.find("NOT SHOWN")!=std::string::npos;}
+            assert(track.closer() && drawing->zoom()==16 && drawing->kindsMarked()>>C::PlateReader&1 && mapped && !missing);
+            app.perform(lookout::TrackPage::Closer);settled(3);assert(!track.closer() && drawing->zoom()==f.whole && said().find(f.words) && glass()==far);
+        }
+        ground.has=1u<<14;app.trackMap(drawing.get(),&ground,&list);settled();assert(glass()==marks);
+        // The squares given back, as while another drive is read: the plain ground, and nothing asked of the list.
+        const unsigned begins=card.begins;app.trackMap(drawing.get(),nullptr);way.cameras(nullptr);way.from(live.get(),nullptr);settled();assert(!track.mapped() && track.drawn() && said().find("NORTH UP") && card.begins==begins);
+    }
+    // CLOSER on a saved drive's map: by a finger where it would land, at every size and text size, on squares that draw themselves
+    // as the handheld's do and on squares handed over as the 4.3" board's are.
+    for(const skateboard::Size size:{skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}})for(uint8_t text=0;text<3;++text) {
+        namespace manager=lookout::manager;namespace recon=lookout::recon;namespace squares=manager::squares;using K=lookout::LookoutApp;using F=lookout::FilesApp;using T=lookout::TrackPage;using Way=manager::Way;
+        using Share=squares::Share;
+        struct Ground final : manager::Squares {
+            std::vector<uint16_t> one[2]={std::vector<uint16_t>(squares::pixels,0x10A2),std::vector<uint16_t>(squares::pixels,0x1082)};
+            uint32_t has=0x1FC00;std::array<double,4> of{-90,-180,90,180};bool draw_=false,some=true;   // The zooms there are, and what of the world: south, west, north and east.
+            uint32_t zooms() const override {return has;}
+            uint32_t zoomsAt(Share at) const override {const auto a=squares::share(of[2],of[1]),b=squares::share(of[0],of[3]);return at.x>=a.x && at.x<=b.x && at.y>=a.y && at.y<=b.y?has:0;}
+            const char* credit() const override {return "(C) SOMEBODY'S MAP OF NOWHERE AT ALL";}
+            const char* creditAt(Share at) const override {return zoomsAt(at)?credit():"";}
+            void view() override {}
+            const uint16_t* square(uint8_t,uint32_t c,uint32_t r) override {return some?one[(c^r)&1].data():nullptr;}
+            bool draws() const override {return draw_;}
+            bool want(uint8_t,int64_t,int64_t,int,int) override {return some;}
+            void draw(skateboard::Painter& p,skateboard::Rect,skateboard::Rect strip,uint8_t,int64_t,int64_t) const override {p.fill(strip,0x10A2);}
+        } ground;
+        ground.draw_=size.width!=800;
+        const recon::WatchEntry makers[]={{{0x02,0x00,0x5e},"TEST CAMERA",24,recon::watchAlert}};
+        recon::Watchlist watch;watch.entries=makers;watch.count=1;lookout::LookoutFeeds feeds{};feeds.watchlist=&watch;
+        skateboard::Input input;auto made=std::make_unique<K>(input,size,feeds);K& app=*made;assert(app.valid());
+        {lookout::SettingsApp::Values v;v.portrait=size.height>size.width;v.textSize=text;app.loadSettings(v);}
+        uint32_t now=1000;
+        const auto turn=[&](int turns=1) {while(turns--){app.tick(now+=1000);while(app.bannerShown())app.perform(app.alertShowing()?K::DismissAlert:K::DismissNodeJoins);}};
+        const auto said=[&] {Said s;app.paint(s,size,app.theme());return s;};
+        const auto glass=[&] {std::vector<uint16_t> all(static_cast<std::size_t>(size.width)*size.height);skateboard::RasterPainter p(all.data(),size.width,0,size.height);app.paint(p,size,app.theme());return all;};
+        // Where the page stands on the glass, and what is there to touch.
+        const auto find=[&](skateboard::Action wanted) {
+            Rect box{};const auto hits=app.hits(size);
+            for(int y=0;y<size.height;++y)for(int x=0;x<size.width;++x)if(hits.at({x,y})==wanted) {
+                if(!box.w)box={x,y,1,1};
+                const int right=std::max(box.x+box.w,x+1);box.x=std::min(box.x,x);box.w=right-box.x;box.h=y-box.y+1;
+            }
+            return box;
+        };
+        const auto finger=[&](skateboard::Point down,skateboard::Point up) {
+            const auto g=input.generation();
+            for(const auto& e:{skateboard::PointerEvent{skateboard::PointerPhase::Down,down,g},skateboard::PointerEvent{skateboard::PointerPhase::Move,up,g},skateboard::PointerEvent{skateboard::PointerPhase::Up,up,g}})
+                if(const auto did=app.dispatch(e,true))app.perform(did);
+        };
+        const auto touch=[&](skateboard::Point at) {finger(at,at);};
+        const auto tap=[&](skateboard::Action what) {const Rect r=find(what);assert(r.w);touch({r.x+r.w/2,r.y+r.h/2});};
+        auto route=std::make_unique<lookout::drives::Route>(),live=std::make_unique<lookout::drives::Route>();live->clear();for(int i=0;i<40;++i)live->point(0.5+i*0.0001,0.5+i*0.0002,false);
+        auto drawing=std::make_unique<manager::MapTrail>();const auto& track=app.files().trackPage();
+        uint8_t matches=0;
+        const auto match=[&](double north,double east) {const uint8_t a[6]={2,0,0x5e,0,0,++matches};route->heard({a,false,"",recon::noCompany},1,north,east,-50,"21:57:34");};
+        const auto drove=[&](std::initializer_list<std::array<double,2>> turns,int steps=40) {   // North and east of each turn, and so many places between.
+            route->clear();matches=0;const std::array<double,2>* was=nullptr;
+            for(const auto& t:turns){if(was)for(int i=1;i<=steps;++i)route->point((*was)[0]+(t[0]-(*was)[0])*i/steps,(*was)[1]+(t[1]-(*was)[1])*i/steps,false);else route->point(t[0],t[1],false);was=&t;}
+        };
+        const F::Entry folder{"Drive 003",0,false,0,true};F::DriveFacts facts;facts.state=F::DriveFacts::Ready;facts.whole=true;facts.route=route.get();
+        app.files().enableFolders();
+        const auto open=[&] {                                 // The drive, afresh, from the list of them.
+            app.trackMap(drawing.get(),&ground);app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+2);
+            app.files().openRecordings();app.filesList(&folder,1,1,0,true);app.perform(F::RowBase);app.filesDrive(facts);app.perform(F::ButtonB);turn();
+            assert(app.files().page()==F::Track);
+        };
+        // Either board's side of it: a drive's page away and back is a new asking, and so is a card put back on the 4.3" board. The files are
+        // read again for it, and it says so before it has them: nothing yet, then a part of the way, then all of it.
+        const auto readAgain=[&] {
+            F::DriveFacts some;some.state=F::DriveFacts::Reading;app.filesDrive(some);turn();
+            auto part=std::make_unique<lookout::drives::Route>(*route);part->pointCount=part->pointCount/2+1;part->last=part->points[part->pointCount-1];part->markCount=0;
+            some.route=part.get();some.percent=40;app.filesDrive(some);turn();assert(!track.closer() && !find(T::Closer).w && said().find("READING THE DRIVE 40%"));
+            app.filesDrive(facts);turn();
+        };
+        const auto elsewhere=[&](skateboard::Action page) {   // One of the header's own pages and back, with the boards' answer to it.
+            assert(app.driveWanted()==3);app.perform(page);turn(2);assert(app.driveWanted()==-1 && !app.trackMapShown());
+            app.perform(skateboard::exitAction);turn();assert(app.driveWanted()==3);readAgain();assert(app.files().page()==F::Track && app.trackMapShown());
+        };
+        const auto room=[&] {return T::room(app.files().contentSize());};
+        const auto middle=[&] {const auto g=drawing->ground();return skateboard::Point{g.x+g.w/2,g.y+g.h/2};};
+        const auto inMiddle=[&](double north,double east) {int x=0,y=0;drawing->at(squares::share(north,east),x,y);return std::abs(x-middle().x)<=1 && std::abs(y-middle().y)<=1;};
+        const auto place=[&] {const auto m=middle();return drawing->placeAt(m.x,m.y);};
+        const auto same=[&](Share a,Share b) {return a.x==b.x && a.y==b.y;};
+        // DRIVE's own button, for the size of this one and where it stands.
+        auto kept=std::make_unique<Way>();Way& way=*kept;way.from(live.get(),&ground);way.follow(true);
+        app.driveMap(&way);app.driveMapThere(true);app.perform(K::BarDrive);turn();const Rect follow=find(Way::Follow);assert(follow.w>=skateboard::buttonWidths[0] && follow.h>=skateboard::buttonHeight);
+        const Rect driveRoom=app.drive().wayRoom();
+        struct Under final : skateboard::Painter {             // What was painted in the drive's own colours where the button then went.
+            Rect button;const skateboard::Theme& t;bool there=false,drive=false,covered=false;Under(Rect b,const skateboard::Theme& theme):button(b),t(theme) {}
+            void fill(Rect r,uint16_t c) override {
+                if(r.x==button.x && r.y==button.y && r.w==button.w && r.h==button.h){there=true;return;}
+                if(there || r.w>=button.w || (c!=t.accent && c!=t.success && c!=t.danger && c!=t.bright && c!=t.muted))return;
+                drive=true;covered|=!apart(r,button);
+            }
+            void pixels(int,int,const uint16_t*,int) override {}
+        };
+        const auto clear=[&] {                                // The button is there, and nothing of the drive under it.
+            const auto whole=app.files().contentSize();Under under(track.button(whole),app.theme());track.paint(under,whole,app.theme());
+            assert(track.offered() && under.there && under.drive && !under.covered);
+        };
+        // Not cut (Said looks), and what is at the foot over nothing else there.
+        const auto readable=[&](const char* button) {
+            const auto s=said();const auto* word=s.find(button);const Rect b=find(T::Closer);assert(word && b.w && within(word->box,b));
+            const Said::Word* scale=nullptr;for(const auto& w:s.words)if(w.text.size()>3 && (w.text.substr(w.text.size()-3)==" mi" || w.text.substr(w.text.size()-3)==" ft"))scale=&w;assert(scale);
+            const auto* hint=s.find("TAP MAP TO MOVE");assert((hint!=nullptr)==!std::strcmp(button,"WHOLE"));
+            if(hint){const Rect list=find(F::Primary);assert(apart(hint->box,room()) && (!list.w || apart(hint->box,list)) && hint->box.y>=room().y+room().h);}
+        };
+
+        // Longer than the cameras are marked for whole: CLOSER is there as FOLLOW is on DRIVE, the drive all to be seen beside it.
+        drove({{0.5,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.66}});match(0.51,0.53);match(0.5101,0.5301);match(0.495,0.595);match(0.50,0.64);open();
+        assert(track.mapped() && drawing->zoom()<14 && !track.closer() && track.groupCount()>=2);
+        const Rect button=find(T::Closer);
+        assert(button.w==follow.w && button.h==follow.h && button.x==follow.x && (driveRoom.y!=room().y || button.y==follow.y));
+        clear();readable("CLOSER");assert(said().find("4 ALERT MATCHES"));
+        const auto whole=glass();const auto wholeZoom=drawing->zoom();
+        // To the zoom of every mark, round the first match, and what the button does then is on it.
+        tap(T::Closer);turn();assert(track.closer() && drawing->zoom()==14 && inMiddle(0.51,0.53));readable("WHOLE");
+        {const Rect b=find(T::Closer);assert(b.x==button.x && b.y==button.y && b.w==button.w && b.h==button.h);}
+        assert(find(F::Navigate).w && find(F::Primary).w && find(K::BarHome).w);
+        const auto closer=glass();assert(closer!=whole);
+        // WHOLE: what was shown before, to the pixel; and CLOSER again is the first match again.
+        tap(T::Closer);turn();assert(!track.closer() && drawing->zoom()==wholeZoom && glass()==whole);
+        tap(T::Closer);turn();assert(glass()==closer);
+        // A tap brings what was under it to the middle, at the same zoom; a finger that slid along the map does nothing, nor does one on the map's foot.
+        const auto spot=[&](int across,int down) {const auto g=drawing->ground();return skateboard::Point{g.x+g.w*across/10,g.y+g.h*down/10};};
+        const auto empty=[&](skateboard::Point at) {assert(app.hits(size).at(at)==T::Move);return at;};
+        for(const auto& p:{spot(8,8),spot(6,9),spot(8,1)}) {
+            const auto at=drawing->placeAt(p.x,p.y);touch(empty(p));turn();
+            int x=0,y=0;drawing->at(at,x,y);assert(std::abs(x-middle().x)<=1 && std::abs(y-middle().y)<=1 && drawing->zoom()==14 && track.closer());readable("WHOLE");
+        }
+        {const auto was=place();const auto p=empty(spot(8,8)),q=empty(spot(6,8));finger(p,q);turn();assert(same(place(),was));
+         touch({room().w/2,room().y+room().h-2});turn();assert(same(place(),was));
+         finger(p,{p.x+3,p.y-3});turn();assert(!same(place(),was));}
+        // A match that is on the glass opens its own page, and coming back from it, or from LIST, or from one of the header's own pages, it is as it was left.
+        tap(T::Closer);tap(T::Closer);turn();touch(empty(spot(5,8)));turn();
+        {const auto left=glass();const auto was=place();assert(left!=closer && track.groupCount()==1 && track.group(0).count==2);
+         const Rect mark=track.groupRect(0);touch({mark.x+mark.w/2,mark.y+mark.h/2});turn();assert(app.files().page()==F::Mark);app.perform(F::Navigate);turn();
+         assert(app.files().page()==F::Track && track.closer() && same(place(),was) && glass()==left);
+         tap(F::Primary);turn(3);assert(app.files().page()==F::Marks);app.perform(F::Navigate);assert(glass()==left);turn();assert(glass()==left);
+         for(const skateboard::Action page:{skateboard::Action{K::OpenGps},skateboard::Action{K::OpenStatus}}){elsewhere(page);assert(track.closer() && same(place(),was) && glass()==left);}
+         // The map lent elsewhere and back: the plain ground meanwhile, with no button that would do nothing, and then the same place.
+         app.trackMap(drawing.get(),nullptr);assert(!track.mapped() && track.drawn() && !find(T::Closer).w && !find(T::Move).w && said().find("NORTH UP") && said().find("4 ALERT MATCHES"));
+         app.trackMap(drawing.get(),&ground);turn();assert(glass()==left);}
+        // Another drive opened, and the same one again, is whole.
+        open();assert(!track.closer() && glass()==whole);
+        // Along the drive from its start to its end by taps alone: on where the way leaves the map each time, and no step loses it.
+        drove({{0.5,0.5},{0.51,0.56},{0.49,0.60},{0.50,0.66}});open();assert(said().find("NO ALERT MATCHES"));clear();
+        tap(T::Closer);turn();assert(track.closer() && inMiddle(0.5,0.5) && drawing->startShown());readable("WHOLE");
+        int steps=0;double reached=0.5;
+        for(;steps<60 && reached<0.66;++steps) {
+            const auto g=drawing->ground();double next=reached;skateboard::Point to{};
+            for(int i=0;i<=1600;++i) {                         // The furthest along that a finger can be put on.
+                const double east=0.5+0.16*i/1600,north=east<0.56?0.5+(east-0.5)/6:east<0.60?0.51-(east-0.56)/2:0.49+(east-0.60)/6;int x=0,y=0;drawing->at(squares::share(north,east),x,y);
+                if(skateboard::contains({g.x+4,g.y+4,g.w-8,g.h-8},x,y) && app.hits(size).at({x,y})==T::Move && east>next){next=east;to={x,y};}
+            }
+            if(next<=reached+1e-6)break;
+            touch(to);turn();reached=next;assert(track.closer() && drawing->mapped() && drawing->dotCount());
+        }
+        assert(reached>=0.6599 && steps<=40 && !drawing->startShown() && drawing->endShown());
+        // Too long for the map while it is whole: on the plain ground beside the button, and closer it has the map; back out, the same plain ground.
+        drove({{0.5,0.5},{0.9,2.0},{0.4,2.6},{0.7,3.1}});match(0.8,1.6);open();
+        const bool far=!track.mapped();if(far){assert(said().find("NORTH UP") && track.dotCount());}
+        ground.has=0x1F000;open();assert(!track.mapped() && track.drawn() && said().find("NORTH UP"));clear();readable("CLOSER");
+        {const auto plain=glass();tap(T::Closer);turn();assert(track.closer() && drawing->zoom()==14 && inMiddle(0.8,1.6) && !said().find("NORTH UP"));readable("WHOLE");
+         tap(T::Closer);turn();assert(!track.mapped() && glass()==plain);}
+        // No map on the card: the plain ground, all the page's, with nothing to press or to tap on it, and no word of either.
+        ground.has=0;open();assert(!track.mapped() && !find(T::Closer).w && !find(T::Move).w && !said().find("CLOSER") && !said().find("TAP MAP TO MOVE"));
+        // Nor with maps of elsewhere only. One that holds a later match and not the first is gone to there.
+        ground.has=0x1FC00;ground.of={10,10,11,11};open();assert(!track.mapped() && !find(T::Closer).w);
+        drove({{0.5,0.5},{0.6,0.9}});match(0.52,0.58);match(0.56,0.74);ground.of={0.55,0.72,0.7,1.0};open();assert(find(T::Closer).w);tap(T::Closer);turn();assert(track.closer() && inMiddle(0.56,0.74));
+        // So is one that holds a match and nothing of the drive's own ends and middle, whose whole is on the plain ground.
+        ground.of={0.51,0.57,0.53,0.59};open();assert(!track.mapped());clear();tap(T::Closer);turn();assert(track.closer() && inMiddle(0.52,0.58));
+        ground.of={0.55,0.72,0.7,1.0};open();tap(T::Closer);turn();
+        // Past that map's edge the way goes on over the bare ground, which is said, and a tap comes back.
+        assert(said().find("(C) SOMEBODY'S MAP OF NOWHERE AT ALL"));
+        for(int i=0;i<6 && !said().find("NO MAP HERE");++i) {  // Whose map it is, as long as any of it is on the page.
+            const auto s=said();assert(s.find("(C) SOMEBODY'S MAP OF NOWHERE AT ALL"));touch(empty(spot(2,8)));turn();
+        }
+        assert(track.closer() && drawing->zoom()==14 && !ground.zoomsAt(place()) && said().find("NO MAP HERE") && !said().find("(C) SOMEBODY'S MAP OF NOWHERE AT ALL"));readable("WHOLE");
+        {const auto g=drawing->ground();for(int right=0;right<g.w;right+=2)for(const int down:{0,g.h-1})assert(!ground.zoomsAt(drawing->placeAt(g.x+right,g.y+down)));}
+        for(int i=0;i<6 && !ground.zoomsAt(place());++i){touch(empty(spot(8,3)));turn();}
+        assert(ground.zoomsAt(place()) && said().find("(C) SOMEBODY'S MAP OF NOWHERE AT ALL"));
+        ground.some=false;touch(empty(spot(8,8)));turn();assert(track.closer() && said().find("NO MAP HERE"));readable("WHOLE");ground.some=true;ground.of={-90,-180,90,180};
+        // Already as close when whole, a drive of one place, and one with no place in it: no button, and a tap on the map is nothing.
+        drove({{0.5,0.5},{0.502,0.504}});match(0.501,0.502);open();assert(track.mapped() && drawing->zoom()>=14 && !find(T::Closer).w && !find(T::Move).w && !said().find("CLOSER"));
+        {const auto was=glass();touch(spot(9,9));turn();assert(glass()==was);}
+        drove({{0.5,0.5}});open();assert(track.mapped() && !find(T::Closer).w);
+        route->clear();open();assert(!track.drawn() && !find(T::Closer).w && said().find("NO TRACK IN IT"));
+        // A map with other zooms: the nearest that marks every kind, and with none that does, the deepest, where that is closer.
+        struct Zooms {uint32_t has;int closer;};
+        drove({{0.5,0.5},{0.56,0.7},{0.45,size.width==800?1.3:0.9}});match(0.52,0.58);
+        for(const Zooms z:{Zooms{1u<<9|1u<<13|1u<<16,13},Zooms{1u<<9|1u<<16|1u<<18,16},Zooms{1u<<9|1u<<12|1u<<15,15},Zooms{1u<<9|1u<<11|1u<<12,12},Zooms{1u<<9,-1}}) {
+            ground.has=z.has;open();assert(track.mapped() && drawing->zoom()==9);if(z.closer<0){assert(!find(T::Closer).w);continue;}
+            clear();tap(T::Closer);turn();assert(track.closer() && drawing->zoom()==z.closer && inMiddle(0.52,0.58));touch(empty(spot(8,8)));turn();assert(drawing->zoom()==z.closer);readable("WHOLE");
+        }
+        ground.has=0x1FFFF;
+        // The match first and far from the way; the date line, with the map's own edge a tap away; and far north.
+        drove({{0.5,0.5},{0.51,0.52}});match(1.5,2.5);open();clear();tap(T::Closer);turn();assert(track.closer() && inMiddle(1.5,2.5) && !drawing->startShown() && !drawing->endShown());readable("WHOLE");touch(empty(spot(8,8)));turn();assert(track.closer());
+        // The scale is that of the place shown, not of the drive's end: at 60 north a mile is twice as long on the map.
+        drove({{60.01,0.5},{0.5,0.6}});match(60,0.5);open();tap(T::Closer);turn();assert(inMiddle(60,0.5) && said().find(size.width==800?"0.5 mi":"1000 ft"));
+        drove({{0.5,179.6},{0.52,179.999}});match(0.519,179.998);open();clear();tap(T::Closer);turn();assert(inMiddle(0.519,179.998));
+        for(int i=0;i<4;++i){touch(empty(spot(9,8)));turn();}
+        assert(track.closer() && place().x>=0xFFFFF000u);readable("WHOLE");touch(empty(spot(1,8)));turn();assert(place().x<0xFFFFF000u && track.closer());
+        drove({{84.9,0.5},{85.04,1.4}});match(85.04,1.39);open();clear();tap(T::Closer);turn();assert(track.closer() && drawing->zoom()==14);for(int i=0;i<4;++i){touch(empty(spot(9,8)));turn();}readable("WHOLE");
+        // As many matches as a drive keeps, all on the glass and each by itself: every one is there to be touched, and so is all that the frame and the bar have.
+        drove({{0.5,0.5},{0.53,0.9}});for(int i=0;i<32;++i){const int k=(i+20)%32;match(0.52+(k/8-2)*36*360/4194304.0,0.7+(k%8-4)*36*360/4194304.0);}
+        open();tap(T::Closer);turn();assert(track.groupCount()==32);
+        for(const skateboard::Action a:{skateboard::Action{F::Navigate},skateboard::Action{F::Primary},skateboard::Action{T::Closer},skateboard::Action{T::Move},skateboard::Action{K::BarHome},skateboard::Action{K::BarDrive},skateboard::Action{K::BarAlerts},skateboard::Action{K::BarNearby}})assert(find(a).w);
+        {auto list=app.hits(size);assert(list.add({0,0,1,1},1));}   // A notice's bar has room yet.
+        for(std::size_t i=0;i<32;++i){const auto& g=track.group(i);const auto at=app.hits(size).at({g.x,g.y});assert(at==T::MarkBase+g.first || skateboard::contains(find(T::Closer),g.x,g.y));}
+        // The card taken out and put back, as each board says it: the handheld takes the map away and gives it back, and the 4.3" board says there
+        // is no card and reads the drive again. On both the place is kept, and on both another card's drive of that number is shown whole.
+        for(const bool hand:{true,false}) {
+            drove({{0.5,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.66}});match(0.51,0.53);open();const auto whole=glass();tap(T::Closer);turn();touch(empty(spot(8,8)));turn();const auto was=place();const auto left=glass();
+            if(hand){app.trackMap(drawing.get(),nullptr);turn();assert(!track.mapped() && !find(T::Closer).w);app.trackMap(drawing.get(),&ground);turn();}
+            else {F::DriveFacts none;none.state=F::DriveFacts::NoCard;app.filesDrive(none);turn();assert(said().find("NO CARD") && !find(T::Closer).w);readAgain();}
+            assert(track.closer() && same(place(),was) && glass()==left);
+            elsewhere(K::OpenGps);assert(track.closer() && same(place(),was) && glass()==left);
+            // The same start and another end, and the other way about.
+            for(const bool start:{true,false}) {
+                if(!track.closer()){tap(T::Closer);turn();}
+                if(start)drove({{0.5,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.67}});else drove({{0.501,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.67}});
+                match(0.51,0.53);elsewhere(K::OpenGps);assert(track.mapped() && !track.closer());readable("CLOSER");
+            }
+            drove({{0.5,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.66}});match(0.51,0.53);elsewhere(K::OpenGps);assert(glass()==whole);
+        }
+        // A tap put down before the last one's picture is on the glass was put on the picture before it: the map does not move by it, nor does a match open.
+        // The kit's own loop, on a display that takes all it is given. The button is where it was, and is taken.
+        {
+            struct Taken final : skateboard::Display {bool write(Rect,const uint16_t*) override {return true;}} display;
+            drove({{0.5,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.66}});match(0.51,0.53);match(0.50,0.64);open();turn(20);tap(T::Closer);turn();
+            std::vector<uint16_t> strip(static_cast<std::size_t>(size.width)*8);skateboard::Runtime loop(app,size,strip.data(),strip.size());assert(loop.start());
+            const auto settle=[&] {for(int i=0;i<400;++i)loop.step(now,display);assert(!loop.busy());};
+            const auto press=[&](skateboard::Point p) {loop.pointer({skateboard::PointerPhase::Down,p,app.generation()});loop.pointer({skateboard::PointerPhase::Up,p,app.generation()});};
+            const auto begun=[&] {for(int i=0;i<3;++i)loop.step(now,display);assert(loop.busy());};
+            settle();const auto p=empty(spot(8,9));auto at=drawing->placeAt(p.x,p.y);
+            const auto there=[&] {int x=0,y=0;drawing->at(at,x,y);return std::abs(x-middle().x)<=1 && std::abs(y-middle().y)<=1;};
+            press(p);begun();assert(there());press(p);settle();assert(track.closer() && there());
+            // Put down before and let go after is the same; the next, on the new picture, moves it.
+            at=drawing->placeAt(p.x,p.y);press(p);begun();loop.pointer({skateboard::PointerPhase::Down,p,app.generation()});settle();loop.pointer({skateboard::PointerPhase::Up,p,app.generation()});settle();assert(there());
+            at=drawing->placeAt(p.x,p.y);press(p);settle();assert(there());
+            // WHOLE while the map moves is WHOLE, and a match that then comes under the finger is not opened; nor is the map moved by a tap on the whole drive.
+            const Rect b=find(T::Closer);const skateboard::Point button{b.x+b.w/2,b.y+b.h/2};
+            press(p);begun();press(button);settle();assert(!track.closer() && track.mapped());
+            {const auto& g=track.group(1);const skateboard::Point far{g.x,g.y};assert(app.hits(size).at(far)==T::MarkBase+g.first);
+             press(button);begun();press(far);settle();assert(app.files().page()==F::Track && track.closer() && inMiddle(0.51,0.53));
+             press(button);begun();press(far);settle();assert(app.files().page()==F::Track && !track.closer());
+             press(far);settle();assert(app.files().page()==F::Mark);}
+            // Read again, the drive is whole on the plain ground until the map is back. A match touched there, as the closer view is being drawn, moves nothing.
+            app.perform(F::Navigate);turn();if(!track.closer()){tap(T::Closer);turn();}
+            const auto kept=place();F::DriveFacts part;part.state=F::DriveFacts::Reading;part.percent=40;part.route=route.get();app.filesDrive(part);settle();
+            assert(!track.mapped() && track.groupCount());const skateboard::Point old{track.group(0).x,track.group(0).y};assert(app.hits(size).at(old)>=T::MarkBase);
+            app.filesDrive(facts);for(int i=0;i<4000 && !app.trackMapShown();++i)loop.step(now+=20,display);
+            assert(app.trackMapShown());begun();press(old);settle();assert(app.files().page()==F::Track && track.closer() && same(place(),kept));
+            press(empty(spot(8,9)));settle();assert(track.closer() && !same(place(),kept));
+        }
+        // The end's flag is where the drive ends and nowhere else: not where the way leaves the page.
+        {
+            const auto bright=[&] {                            // Nothing else on the ground is that colour but the button's own word.
+                const auto all=glass();const auto g=drawing->ground();const Rect b=find(T::Closer);int n=0;
+                for(int y=g.y;y<g.y+g.h;++y)for(int x=g.x;x<g.x+g.w;++x)n+=!skateboard::contains(b,x,y) && all[static_cast<std::size_t>(y)*size.width+x]==app.theme().bright;
+                return n;
+            };
+            drove({{0.5,0.5},{0.5,0.66}});open();assert(bright());tap(T::Closer);turn();
+            assert(track.closer() && !drawing->endShown() && drawing->dotCount() && drawing->dot(drawing->dotCount()-1).x>=drawing->ground().w-1 && !bright());
+            for(int i=0;i<60 && !drawing->endShown();++i){touch(empty(spot(9,5)));turn();}
+            assert(drawing->endShown() && bright());
+        }
+        // A match on the ground's last rows is cut at the page's foot, whose words stay as they are.
+        {
+            drove({{0.5,0.5},{0.52,0.56},{0.49,0.60},{0.50,0.66}});match(0.51,0.53);open();tap(T::Closer);turn();
+            const auto foot=[&] {const auto all=glass();const auto g=drawing->ground();return std::vector<uint16_t>(all.begin()+(g.y+g.h)*size.width,all.begin()+(room().y+room().h)*size.width);};
+            const auto was=foot();const auto g=drawing->ground();const auto low=drawing->placeAt(g.x+g.w/4,g.y+g.h-1);
+            match(squares::north(low.y),low.x/4294967296.0*360-180);app.filesDrive(facts);turn();
+            assert(track.closer() && track.groupCount()==2 && track.groupRect(1).y<g.y+g.h && track.groupRect(1).y+track.groupRect(1).h>g.y+g.h+2 && foot()==was);
+        }
+        // On a map the button takes no zoom and no map from a drive. Without it, for what it would be:
+        auto alone=std::make_unique<manager::MapTrail>();
+        const auto asWithout=[&] {
+            std::vector<Share> beside;for(std::size_t i=0;i<route->markCount;++i)beside.push_back(squares::share(route->marks[i].north*1e-6,route->marks[i].east*1e-6));
+            alone->end(manager::MapTrail::End::Flag);alone->saved(beside.data(),beside.size());const bool there=alone->place(room(),skateboard::sized(skateboard::slick,size).textScale,*route,&ground);
+            return there==track.mapped() && (!there || alone->zoom()==drawing->zoom());
+        };
+        const auto pixels=[&](int zoom,double wide,double high,bool down) {   // A drive so many pixels across and down, round its own top left corner.
+            const double across=360.0/(256.0*(1<<zoom)),east=wide*across,south=high*across;
+            if(down)drove({{0.5+south,0.5},{0.5,0.5},{0.5,0.5+east}});else drove({{0.5+south,0.5},{0.5+south,0.5+east},{0.5,0.5+east}});
+        };
+        {
+            ground.has=1u<<11|1u<<14;const int scale=skateboard::sized(skateboard::slick,size).textScale;const Rect b=track.button(app.files().contentSize());open();
+            const auto g=drawing->ground();const double wide=g.w-14*scale,high=g.h-20*scale-2;
+            // Moved over it is clear, with the way down the right of the button: so it is moved, at its own zoom.
+            pixels(11,wide-b.x-b.w-4,high-4,true);open();assert(track.mapped() && drawing->zoom()==11 && asWithout());clear();
+            {int x=0,y=0,moved=0;alone->at(route->points[0].north,route->points[0].east,x,y);drawing->at(route->points[0].north,route->points[0].east,moved,y);assert(x<b.x+b.w+7*scale && moved>x);}
+            // It all but fills the page, and no moving would clear it: it is where it was, at its zoom.
+            for(const bool down:{true,false}) {
+                pixels(11,wide-(down?4:30),high-4,down);open();assert(track.mapped() && drawing->zoom()==11 && asWithout() && track.offered());
+                int x=0,y=0,was=0,wasY=0;alone->at(route->last.north,route->last.east,was,wasY);drawing->at(route->last.north,route->last.east,x,y);assert(x==was && y==wasY);
+            }
+        }
+        {   // As wide as the page, so nothing is won by moving it right: moved down it is clear of the button, at its own zoom.
+            const int scale=skateboard::sized(skateboard::slick,size).textScale;const Rect b=track.button(app.files().contentSize());const auto g=drawing->ground();int cleared=0;
+            for(int high=10;high<g.h-20*scale-2;high+=3) {
+                pixels(11,g.w-14*scale-4,high,false);open();if(!track.mapped() || drawing->zoom()!=11)continue;
+                assert(asWithout());int x=0,y=0,was=0;alone->at(route->points[0].north,route->points[0].east,x,was);drawing->at(route->points[0].north,route->points[0].east,x,y);
+                assert(y>=was);cleared+=y>was && was<b.y+b.h+7*scale && y>=b.y+b.h+7*scale;
+            }
+            assert(cleared>3);
+        }
+        // Drives of many shapes, whole, on a map and on the plain ground: each at the zoom it had, and on the plain ground nothing of any is under the button.
+        uint32_t seed=7+text;const auto any=[&] {seed=seed*1664525u+1013904223u;return (seed>>8)/16777216.0;};
+        int offered=0,plain=0;
+        for(int i=0;i<80;++i) {
+            ground.has=i%2?0x1FFFF:1u<<14;route->clear();matches=0;double north=0.5,east=0.5;const double step=0.002+any()*0.02;const int long_=20+static_cast<int>(any()*200);double heading=any()*6.283;
+            for(int k=0;k<long_;++k){heading+=(any()-0.5)*0.9;north+=std::sin(heading)*step;east+=std::cos(heading)*step;route->point(north,east,k%50==49);if(k%37==5)match(north+(any()-0.5)*step,east+(any()-0.5)*step);}
+            open();assert(asWithout());if(track.offered()){(track.mapped()?offered:plain)++;if(!track.mapped())clear();}
+        }
+        assert(offered>30 && plain>30);
+    }
+    {   // The 4.3" board's squares, kept in a few places that both pages write over: each page's own picture is there when it is back.
+        using K=lookout::LookoutApp;using F=lookout::FilesApp;using Way=lookout::manager::Way;namespace squares=lookout::manager::squares;
+        constexpr skateboard::Size size{800,480};constexpr std::size_t places=20;
+        struct Told {                                          // A square is one colour, by its number, so no two near each other are alike.
+            bool read(uint8_t zoom,uint32_t column,uint32_t row,uint16_t* into) {std::fill_n(into,squares::pixels,static_cast<uint16_t>(column*2654435761u>>16^row*40503u^zoom*977u));return true;}
+        } reader;
+        std::vector<uint16_t> memory(places*squares::pixels);
+        auto made=std::make_unique<lookout::manager::SquareCache<Told>>(reader,memory.data(),places,1u<<12|1u<<14|1u<<16,"A MAP OF NOWHERE");auto& cache=*made;
+        skateboard::Input input;auto board=std::make_unique<K>(input,size,lookout::LookoutFeeds{});K& app=*board;
+        uint32_t now=1000;
+        const auto turn=[&] {app.tick(now+=1000);while(app.bannerShown())app.perform(app.alertShowing()?K::DismissAlert:K::DismissNodeJoins);};
+        const auto glass=[&] {   // The page's own part: the header's clock and the like go on.
+            std::vector<uint16_t> all(static_cast<std::size_t>(size.width)*size.height);skateboard::RasterPainter p(all.data(),size.width,0,size.height);app.paint(p,size,app.theme());
+            return std::vector<uint16_t>(all.begin()+size.width*100,all.begin()+size.width*300);
+        };
+        auto live=std::make_unique<lookout::drives::Route>(),saved=std::make_unique<lookout::drives::Route>();live->clear();saved->clear();
+        for(int i=0;i<40;++i)live->point(0.5+i*0.0001,0.5+i*0.0002,false);
+        for(int i=0;i<60;++i)saved->point(0.7+i*0.0001,0.7+i*0.0003,false);
+        auto kept=std::make_unique<Way>();Way& way=*kept;way.from(live.get(),&cache);way.follow(true);
+        auto drawing=std::make_unique<lookout::manager::MapTrail>();app.driveWay(&way);app.trackMap(drawing.get(),&cache);
+        app.perform(K::BarDrive);for(int i=0;i<10;++i)turn();   // Until whose map it is has been said.
+        const auto drive=glass();const auto readsFirst=cache.reads();
+        app.files().enableFolders();app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+2);app.files().openRecordings();
+        const F::Entry folder{"Drive 003",0,false,0,true};app.filesList(&folder,1,1,0,true);app.perform(F::RowBase);
+        F::DriveFacts facts;facts.state=F::DriveFacts::Ready;facts.whole=true;facts.route=saved.get();app.filesDrive(facts);app.perform(F::ButtonB);turn();
+        assert(app.trackMapShown() && app.files().trackPage().mapped() && cache.reads()>readsFirst);const auto track=glass();assert(track!=drive);
+        // Another part of the map, by way of the live page's own zoom: with so few places kept, the first page's are written over.
+        for(int i=0;i<30;++i){live->point(0.5+i*0.01,0.6,false);way.changed();turn();}
+        assert(glass()==track);
+        live->clear();for(int i=0;i<40;++i)live->point(0.5+i*0.0001,0.5+i*0.0002,false);way.changed();
+        app.perform(K::BarDrive);turn();assert(!app.trackMapShown() && way.mapped() && glass()==drive);
+        app.perform(K::BarHome);app.perform(K::OpenMenu);app.perform(K::MenuBase+2);
+        if(app.files().page()!=F::Track){app.files().openRecordings();app.filesList(&folder,1,1,0,true);app.perform(F::RowBase);app.filesDrive(facts);app.perform(F::ButtonB);}
+        turn();assert(glass()==track);
+    }
     // The handheld's two pages, both ways up and at every text size SETTINGS has: automatic, small and large.
-    using K=lookout::LookoutApp;using D=lookout::DriveApp;using Way=lookout::manager::Way;using skateboard::Rect;
+    using K=lookout::LookoutApp;using D=lookout::DriveApp;using Way=lookout::manager::Way;
     for(const skateboard::Size size:{skateboard::Size{480,320},skateboard::Size{320,480}})for(uint8_t text=0;text<3;++text) {
         skateboard::Input input;auto made=std::make_unique<K>(input,size,lookout::LookoutFeeds{});K& app=*made;assert(app.valid());
         lookout::SettingsApp::Values v;v.portrait=size.height>size.width;v.textSize=text;app.loadSettings(v);
@@ -273,9 +841,16 @@ int main() {
         app.driveMap(&way);app.tick(now+=1000);
         assert(!app.drive().mapShown() && !find(D::ShowMap).w && !find(D::ShowChannels).w && !find(Way::Follow).w && find(D::Primary).w && find(D::OpenLowBand).w);
         assert(frame()==without);
+        // A map on the card and no memory for it: said where MAP would be, clear of the other button, and gone when there is some or no card.
+        app.driveMapNoRoom(true);assert(app.tick(now+=1000) && frame()!=without && !find(D::ShowMap).w && find(D::OpenLowBand).w);
+        {const auto s=said();const auto* first=s.find("NO MEMORY");const auto* last=s.find("FOR A MAP");const Rect other=find(D::ButtonA);
+         assert(first && last && other.w && apart(first->box,other) && apart(last->box,other) && apart(first->box,last->box) && s.find("NETWORKS BY CH"));}
+        app.driveMapNoRoom(true);app.driveMapNoRoom(false);assert(app.tick(now+=1000) && frame()==without);
+        app.driveMapNoRoom(true);
         // A map: DRIVE is on it, and the channels are a tap away and the map a tap from them.
         app.driveMapThere(true);app.tick(now+=1000);
-        assert(app.drive().mapShown() && way.mapped() && find(Way::Follow).w && find(D::ShowChannels).w && !find(D::ShowMap).w && !find(D::OpenLowBand).w);
+        assert(app.drive().mapShown() && way.mapped() && find(Way::Follow).w && find(D::ShowChannels).w && !find(D::ShowMap).w && !find(D::OpenLowBand).w && !said().find("NO MEMORY"));
+        app.driveMapNoRoom(false);
         tap(find(D::ShowChannels));app.tick(now+=1000);
         {const Rect map=find(D::ShowMap),poi=find(D::ButtonA);
          assert(!app.drive().mapShown() && map.w>=skateboard::buttonWidths[0] && map.h>=skateboard::buttonHeight && apart(map,poi) && poi.w);

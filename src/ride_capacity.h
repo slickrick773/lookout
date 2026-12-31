@@ -2,7 +2,7 @@
 #include <cstddef>
 
 // How much a ride may meet before the recording and the phone feed start giving things up.
-// The first ride (2026-11-26, 12.8 minutes in a city) met 8,441 things and outran both: the
+// The first ride (12.8 minutes in a city) met 8,441 things and outran both: the
 // row table held 4,096, and the phone feed's 512 waiting networks were full 555 times.
 // Both live in external memory. tests/ride_capacity_test.cpp holds them to a ride of that kind.
 namespace lookout {
@@ -18,9 +18,9 @@ constexpr std::size_t phoneFeedCapacity=2048;
 // link gives them a line in four; one unheard for a minute is dropped and counted as stale.
 constexpr std::size_t phoneDeviceFeedCapacity=512;
 // The recording's queue between the scanners and the card (external memory). Rows wait here
-// while the card is busy, and through a card error until the file is open again. Two drives on
-// 2026-11-27 met that error fifteen times; each recovered in 1.3 to 7.1 seconds, and twice the
-// 64 KB queue of the time ran out of room first (130 and 274 rows refused). At those drives'
+// while the card is busy, and through a card error until the file is open again. On two
+// drives such an error was over in 1.3 to 7.1 seconds, and twice a
+// 64 KB queue ran out of room first. At those drives'
 // three kilobytes or so a second this holds over two minutes.
 constexpr std::size_t recordingQueueBytes=512*1024;
 }

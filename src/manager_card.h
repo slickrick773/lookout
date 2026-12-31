@@ -10,7 +10,7 @@
 // folders is the same one: what it wrote there (rec_, alerts_ and clients_ files) stays where it is, is
 // listed with the rest, and is not moved or renamed.
 //
-// And the card's part of FILES: a folder's list, one file deleted, the old match logs deleted. The page speaks
+// And the card's part of FILES: a folder's list, one file deleted, the old logs deleted. The page speaks
 // in the handheld's paths ("/Lookout/Drives"); `root` is where the card is ("/card" on the board, a folder at
 // the desk). What the page may reach is the Lookout folder and the files at the card's top: the card's other
 // folders (the map's) are not listed and nothing in them is deleted from here.
@@ -20,8 +20,10 @@
 // meanwhile: not measured on a board.
 // No clock and no radio. One caller: the card's task.
 #include "card_folders.h"
+#include "card_hidden.h"
 #include "files_app.h"
 #include "free_number.h"
+#include "old_logs.h"
 #include "saved_card.h"
 #include <bitset>
 #include <cerrno>
@@ -30,6 +32,7 @@
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
+#include <iterator>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -146,7 +149,7 @@ template<class OpenNow> Listed list(const char* root,const FilesApp::Listing& qu
     const bool withFolders=query.folder[0] || !query.drives;
     for(struct dirent* entry;(entry=readdir(folder));) {
         const char* name=entry->d_name;
-        if(name[0]=='.' || std::strlen(name)>=sizeof out[0].name)continue;
+        if(name[0]=='.' || std::strlen(name)>=sizeof out[0].name || lookout::cardfiles::hidden(name))continue;
         char file[pathRoom+40];struct stat facts{};
         if(std::snprintf(file,sizeof file,"%s/%s",path,name)>=static_cast<int>(sizeof file) || stat(file,&facts)!=0)continue;
         FilesApp::Entry e{};
@@ -162,36 +165,59 @@ template<class OpenNow> Listed list(const char* root,const FilesApp::Listing& qu
     found.kilobytes=static_cast<uint32_t>(bytes/1000);found.read=true;
     return found;
 }
-// One file deleted, by the page's path: in the Lookout folder or at the card's top, and not being written.
+// One file deleted, by the page's path: in the Lookout folder or at the card's top, and not being written. A recording's
+// marks go with it, as on the handheld.
 template<class OpenNow> bool removeFile(const char* root,const char* page,OpenNow openNow) {
     char path[pathRoom];struct stat facts{};
     if(!page[0] || !(inLookout(page) || topFile(page)) || openNow(page) || !onCard(path,sizeof path,root,page))return false;
-    return stat(path,&facts)==0 && S_ISREG(facts.st_mode) && unlink(path)==0;
+    if(stat(path,&facts)!=0 || !S_ISREG(facts.st_mode) || unlink(path)!=0)return false;
+    if(lookout::cardfiles::marksOf(path))unlink(path);
+    return true;
 }
-// Every match log not being written: the ones in the log's folder, and the ones from before this board had
-// folders. The names first and then the deleting: a folder is not changed while it is read. How many went.
-template<class OpenNow> unsigned purge(const char* root,OpenNow openNow) {
-    struct Kind {const char* folder;const char* prefix;};
-    unsigned gone=0;
-    for(const Kind kind:{Kind{alerts,"skateboard_matches_"},Kind{folders::home,"alerts_"}}) {
-        char path[pathRoom];
-        if(!onCard(path,sizeof path,root,kind.folder))continue;
-        for(;;) {
-            static constexpr std::size_t most=32;
-            char names[most][32];std::size_t held=0;unsigned removed=0;
-            DIR* folder=opendir(path);
-            if(!folder)break;
+// This board's own log from before it had folders, in the Lookout folder: alerts_NNNN.csv or clients_NNNN.csv and no other
+// name, as a file of the owner's may well begin with such a word.
+inline bool earlyLog(const char* name) {
+    const char* rest=!strncasecmp(name,"alerts_",7)?name+7:!strncasecmp(name,"clients_",8)?name+8:nullptr;
+    if(!rest)return false;
+    for(int i=0;i<4;++i)if(rest[i]<'0' || rest[i]>'9')return false;
+    return !strcasecmp(rest+4,".csv");
+}
+// Every old log not being written: what the handheld clears, by the same list (src/old_logs.h), and the match logs and the
+// clients files from before this board had folders. A few files a step, as the task that deletes is the one that writes a
+// drive, and the nodes' frames wait for it meanwhile. The names first and then the deleting: a folder is not changed while
+// it is read.
+class Purge {
+public:
+    static constexpr std::size_t most=4;
+    void begin() {at_=0;gone_=0;}
+    unsigned gone() const {return gone_;}                     // How many went.
+    // True once there is nothing left to do.
+    template<class OpenNow> bool step(const char* root,OpenNow openNow) {
+        static constexpr std::size_t shared=std::size(oldlogs::folders);
+        if(at_>shared)return true;
+        const bool early=at_==shared;const char* from=early?folders::home:oldlogs::folders[at_];
+        char path[pathRoom],names[most][32];std::size_t held=0;unsigned removed=0;
+        DIR* folder=onCard(path,sizeof path,root,from)?opendir(path):nullptr;
+        if(folder) {
             for(struct dirent* entry;held<most && (entry=readdir(folder));) {
-                char page[pathRoom];
-                if(strncasecmp(entry->d_name,kind.prefix,std::strlen(kind.prefix)) || std::strlen(entry->d_name)>=sizeof names[0])continue;
-                if(folders::join(page,sizeof page,kind.folder,entry->d_name) && !openNow(static_cast<const char*>(page)))std::snprintf(names[held++],sizeof names[0],"%s",entry->d_name);
+                char page[pathRoom];const char* name=entry->d_name;
+                if(!(early?earlyLog(name):oldlogs::named(name)) || std::strlen(name)>=sizeof names[0])continue;
+                if(folders::join(page,sizeof page,from,name) && !openNow(static_cast<const char*>(page)))std::snprintf(names[held++],sizeof names[0],"%s",name);
             }
             closedir(folder);
-            for(std::size_t i=0;i<held;++i){char page[pathRoom];if(folders::join(page,sizeof page,kind.folder,names[i]) && removeFile(root,page,openNow))++removed;}
-            gone+=removed;
-            if(!removed || held<most)break;
         }
+        for(std::size_t i=0;i<held;++i){char page[pathRoom];if(folders::join(page,sizeof page,from,names[i]) && removeFile(root,page,openNow))++removed;}
+        gone_+=removed;
+        if(!removed || held<most)++at_;                       // None would go, or that was the last of them: the next folder.
+        return at_>shared;
     }
-    return gone;
+private:
+    std::size_t at_=0;unsigned gone_=0;
+};
+// All of it at once.
+template<class OpenNow> unsigned purge(const char* root,OpenNow openNow) {
+    Purge all;
+    while(!all.step(root,openNow)){}
+    return all.gone();
 }
 }

@@ -35,7 +35,9 @@ struct DeviceKind {
     // A public address is tried by its maker first; then, public or random, the maker number
     // and name the device has advertised so far. A name that arrives later is tried then.
     // One heard by Bluetooth Classic is tried the same way: its address is always its own.
+    // The holder's own list may name any address, a random one too: he read it somewhere.
     static uint16_t match(const Watchlist& list,const Row& r) {
+        if(list.own && list.own->address(r.address))return list.ownNumber();
         const uint16_t address=r.random?0:list.match(r.address);
         const uint16_t advertised=list.matchBle(r.company,r.name,r.service,r.makerData);
         return list.stronger(advertised,address)?advertised:address;
@@ -50,7 +52,11 @@ struct DeviceKind {
             const uint16_t candidate=list.matchBle(r.company,r.name,service,r.company!=noCompany?r.makerData:uint16_t(0xFFFF));
             if(list.stronger(candidate,best)){best=candidate;selected=service;}
         }
-        r.service=selected;return best;
+        r.service=selected;
+        // The holder's own list goes by the name as it came, which the row holds the start of alone. A shortened one
+        // answers to "begins with" and no more.
+        if(list.own && list.own->name(OwnEntry::Ble,h.name,{bleNameMost,h.shortenedName}))return list.ownNumber();
+        return best;
     }
     static void start(Row& r) {r.company=noCompany;r.makerData=0xFFFF;}
     static void write(Row& r,const Sighting& h) {
@@ -70,7 +76,10 @@ using DeviceTracker=TableTracker<DeviceKind>;
 // against the address entries; any is tried against the network-name entries. This is how
 // equipment that joins networks and never is one, a body camera say, gets heard.
 struct ProbeKind : DeviceKind {
+    // Of the name asked for no more than twelve bytes are known, underscores for those that cannot be printed
+    // (heard_devices.h): one that long is on the holder's own list if an entry begins with it.
     static uint16_t match(const Watchlist& list,const Row& r) {
+        if(list.own && (list.own->address(r.address) || list.own->name(OwnEntry::Wifi,r.name,{sizeof r.name-1,false,true})))return list.ownNumber();
         if(!r.random)if(const uint16_t which=list.match(r.address))return which;
         return list.matchName(r.name);
     }

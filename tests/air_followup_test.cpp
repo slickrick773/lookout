@@ -1,6 +1,7 @@
 // The air alerts, taken further: a per-network flood window, an event's level held steady while it goes on,
 // and the typed path (row, notice, match log, DETAILS wording). Made-up frames and addresses throughout.
 #include "lookout_app.h"
+#include "twin_room.h"
 #include "drive_summary.h"
 #include "name_watchlist.h"
 #include <cassert>
@@ -93,17 +94,18 @@ int main() {
         f.frame(pb,36,-60,6,1200+Findings::listMs+1);
         assert(raisedOf(f,1200+Findings::listMs+1,pwnagotchiWord)!=r2);   // After a long quiet: new.
     }
-    {   // A twin's level is steady while it keeps being seen, fresh after a long quiet.
-        Findings f;const uint8_t open[6]={2,0,0,0,0,1},lock[6]={2,0,0,0,0,3};
+    {   // A twin's level is steady while it keeps being seen, and an hour without it makes a new time.
+        WatchedAir f;const uint8_t open[6]={2,0,0,0,0,1},lock[6]={6,0,0,0,0,3};
         const Net pair[]={{"HOME",open,false},{"HOME",lock,true}};
-        const uint32_t t=1000+Findings::holdMs;                              // A twin is held holdMs before it is told.
+        const uint32_t t=1000+TwinWatch::holdMs;                              // A twin is held holdMs before it is told.
         f.networks(pair,2,nullptr,nullptr,1000);assert(!raisedOf(f,1000,twinWord));
         f.networks(pair,2,nullptr,nullptr,t);const uint32_t r1=raisedOf(f,t,twinWord);assert(r1);
         f.networks(pair,2,nullptr,nullptr,t+1000);assert(raisedOf(f,t+1000,twinWord)==r1);
-        const uint32_t late=t+1000+Findings::listMs+1;
-        f.networks(pair,2,nullptr,nullptr,late);assert(!raisedOf(f,late,twinWord));   // After the quiet it is held afresh,
-        f.networks(pair,2,nullptr,nullptr,late+Findings::holdMs);
-        const uint32_t r2=raisedOf(f,late+Findings::holdMs,twinWord);assert(r2 && r2!=r1);   // and is a new time.
+        assert(!raisedOf(f,t+1000+Findings::listMs,twinWord));
+        const uint32_t late=t+1000+TwinWatch::quietMs;
+        f.networks(pair,2,nullptr,nullptr,late);assert(!raisedOf(f,late,twinWord));   // After the hour it is held afresh,
+        f.networks(pair,2,nullptr,nullptr,late+TwinWatch::holdMs);
+        const uint32_t r2=raisedOf(f,late+TwinWatch::holdMs,twinWord);assert(r2 && r2!=r1);   // and is a new time.
     }
     {   // A flood's level is steady while frames keep coming, fresh after the quiet.
         Findings f;uint8_t de[36];const uint8_t a[6]={0x0A,0,0,0,0,9};deauth(de,a);uint32_t ms=1000;
@@ -175,11 +177,11 @@ int main() {
         assert(row && row->seen);
     }
     {   // Two different twins in successive passes within a minute are two episodes, not the first inherited.
-        Findings f;
-        const uint8_t lockA[6]={2,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={2,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
+        WatchedAir f;
+        const uint8_t lockA[6]={6,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={6,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
         const Net passA[]={{"ALPHA",lockA,false},{"ALPHA",openA,true}};
         const Net passB[]={{"BETA",lockB,false},{"BETA",openB,true}};
-        const uint32_t tA=1000+Findings::holdMs,tB=tA+1000+Findings::holdMs;   // Each held holdMs before it is told.
+        const uint32_t tA=1000+TwinWatch::holdMs,tB=tA+1000+TwinWatch::holdMs;   // Each held holdMs before it is told.
         f.networks(passA,2,nullptr,nullptr,1000);f.networks(passA,2,nullptr,nullptr,tA);const uint32_t rA=raisedOf(f,tA,twinWord);assert(rA);
         f.networks(passB,2,nullptr,nullptr,tA+1000);assert(raisedOf(f,tA+1000,twinWord)==rA);   // B held: A is still the one told.
         f.networks(passB,2,nullptr,nullptr,tB);const uint32_t rB=raisedOf(f,tB,twinWord);
@@ -190,11 +192,11 @@ int main() {
         f.networks(passB,2,nullptr,nullptr,tB+1000);assert(raisedOf(f,tB+1000,twinWord)==rB);   // Same twin again: one episode.
     }
     {   // Through LookoutApp: the second, different twin is told afresh and does not inherit the first's ACK.
-        skateboard::Input input;Findings air;auto* app=airApp(input,air);
-        const uint8_t lockA[6]={2,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={2,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
+        skateboard::Input input;WatchedAir air;auto* app=airApp(input,air);
+        const uint8_t lockA[6]={6,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={6,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
         const Net passA[]={{"ALPHA",lockA,false},{"ALPHA",openA,true}};
         const Net passB[]={{"BETA",lockB,false},{"BETA",openB,true}};
-        const uint32_t tA=1000+Findings::holdMs,tB=tA+1000+Findings::holdMs;
+        const uint32_t tA=1000+TwinWatch::holdMs,tB=tA+1000+TwinWatch::holdMs;
         air.networks(passA,2,nullptr,nullptr,1000);app->tick(1000);
         assert(noticeCount(*app,twinWord)==0);                             // Held: nothing told yet.
         air.networks(passA,2,nullptr,nullptr,tA);app->tick(tA);
@@ -308,11 +310,11 @@ int main() {
         f.drainLog(append);assert(attempts==2 && told.count()==1);
     }
     {   // An evil twin says which network it wears: live, whole, and the next twin's in its place.
-        Findings f;const uint8_t lock[6]={2,0,0,0,0,1},open[6]={2,0,0,0,0,2},lock2[6]={2,0,0,0,0,3},open2[6]={2,0,0,0,0,4};
+        WatchedAir f;const uint8_t lock[6]={6,0,0,0,0,1},open[6]={2,0,0,0,0,2},lock2[6]={6,0,0,0,0,3},open2[6]={2,0,0,0,0,4};
         const char* whole="ABCDEFGHIJKLMNOPQRSTUVWXYZ012345";                       // Thirty-two letters, a name's most.
         const Net first[]={{whole,lock,false},{whole,open,true}},second[]={{"CAFE",lock2,false},{"CAFE",open2,true}};
         Findings::Event ev[8];
-        const uint32_t t1=1000+Findings::holdMs,t2=t1+1000+Findings::holdMs;
+        const uint32_t t1=1000+TwinWatch::holdMs,t2=t1+1000+TwinWatch::holdMs;
         f.networks(first,2,nullptr,nullptr,1000);f.networks(first,2,nullptr,nullptr,t1);
         assert(f.events(ev,8,t1)==1 && !std::strcmp(ev[0].name,whole));
         f.networks(second,2,nullptr,nullptr,t1+1000);
@@ -338,23 +340,23 @@ int main() {
     }
     {   // The name waits for the card with its episode, in room the caller gives; without that room the line has none.
         static char room[Findings::logCapacity*Findings::nameCap];
-        const uint8_t lock[6]={2,0,0,0,0,1},open[6]={2,0,0,0,0,2};const Net pair[]={{"HARBOR CAFE",lock,false},{"HARBOR CAFE",open,true}};
-        Findings kept;kept.logNames(room);
+        const uint8_t lock[6]={6,0,0,0,0,1},open[6]={2,0,0,0,0,2};const Net pair[]={{"HARBOR CAFE",lock,false},{"HARBOR CAFE",open,true}};
+        WatchedAir kept;kept.logNames(room);
         uint8_t pb[36];beacon(pb,pwnagotchiSender);kept.frame(pb,36,-60,6,900);
-        kept.networks(pair,2,nullptr,nullptr,1000);kept.networks(pair,2,nullptr,nullptr,1000+Findings::holdMs);
+        kept.networks(pair,2,nullptr,nullptr,1000);kept.networks(pair,2,nullptr,nullptr,1000+TwinWatch::holdMs);
         std::vector<Findings::Event> queued;kept.drainLog([&](const Findings::Event& e){queued.push_back(e);return true;});
         assert(queued.size()==2 && !queued[0].name[0] && !std::strcmp(queued[1].name,"HARBOR CAFE"));
-        Findings bare;bare.networks(pair,2,nullptr,nullptr,1000);bare.networks(pair,2,nullptr,nullptr,1000+Findings::holdMs);
+        WatchedAir bare;bare.networks(pair,2,nullptr,nullptr,1000);bare.networks(pair,2,nullptr,nullptr,1000+TwinWatch::holdMs);
         queued.clear();bare.drainLog([&](const Findings::Event& e){queued.push_back(e);return true;});
         assert(queued.size()==1 && !queued[0].name[0]);
-        Findings::Event live[8];assert(bare.events(live,8,1000+Findings::holdMs)==1 && !std::strcmp(live[0].name,"HARBOR CAFE"));   // The page still has it.
+        Findings::Event live[8];assert(bare.events(live,8,1000+TwinWatch::holdMs)==1 && !std::strcmp(live[0].name,"HARBOR CAFE"));   // The page still has it.
     }
     {   // On the page: the twin's network on the card and in DETAILS, whole; its reason said once; a Pwnagotchi has none.
-        skateboard::Input input;Findings air;auto* app=airApp(input,air);
-        const uint8_t lock[6]={2,0,0,0,0,1},open[6]={2,0,0,0,0,2};
+        skateboard::Input input;WatchedAir air;auto* app=airApp(input,air);
+        const uint8_t lock[6]={6,0,0,0,0,1},open[6]={2,0,0,0,0,2};
         const char* name="HARBOR CAFE GUEST WIFI";                                    // Longer than a row's own name has room for.
         const Net pair[]={{name,lock,false},{name,open,true}};
-        const uint32_t told=1000+Findings::holdMs;
+        const uint32_t told=1000+TwinWatch::holdMs;
         air.networks(pair,2,nullptr,nullptr,1000);air.networks(pair,2,nullptr,nullptr,told);
         uint8_t pb[36];beacon(pb,pwnagotchiSender);air.frame(pb,36,-60,6,told);app->tick(told);
         const auto opened=[&](uint32_t key){

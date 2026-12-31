@@ -12,6 +12,7 @@
 // handheld each works for: NODES counts them all, and a tile says what a node is doing, not whose it is.
 #include "node_diagnostics.h"
 #include "drive_route.h"
+#include "driven_way.h"
 #include "drive_track_page.h"
 #include "manager_map.h"
 #include "skateboard/core/node_link.h"
@@ -54,6 +55,10 @@ public:
         // stays. One already under way when this handheld is first heard, or still under way after a silence, begins nothing. A handheld
         // whose numbers have gone back has restarted, and what it records then is another.
         const bool again=any_ && p.sequence<last_.sequence && link::positionsMissed(last_.sequence,p.sequence)>restartOver;
+        // A recording ended: the way stays that drive's, and its end is the last place heard while it was recording. Where the handheld
+        // is in the word that says so is no part of the drive: that word comes a second on, or, with words missed, as long after as
+        // it was unheard. One that never had a place leaves what was drawn as it is.
+        if(any_ && (last_.marks&link::Recording) && !(p.marks&link::Recording) && !freshOwed_ && route_.pointCount){finished_=true;stood_=false;}
         if(!(p.marks&link::Recording))freshOwed_=false;
         else if(any_ && (again || !(last_.marks&link::Recording)))freshOwed_=true;
         bool broke=!any_;
@@ -65,6 +70,14 @@ public:
         }
         std::memcpy(from_,from,3);any_=true;at_=nowMs;last_=p;signal_=signal;++heard_;
         if(!(p.marks&link::HasFix)){gapNext_=true;return true;}
+        if(finished_ && !(p.marks&link::Recording)) {
+            // The end is left by the handheld's own distance (driven_way.h), but from the first place heard after it and not from the
+            // flag: a handheld unheard for the last of its drive is far from the flag when it is heard again, and has left nothing.
+            const drives::Route::Point at{drives::Route::millionths(link::degreesOf(p.latitudeE7)),drives::Route::millionths(link::degreesOf(p.longitudeE7)),false};
+            if(!stood_){stood_=true;stoodAt_=at;}
+            if(drives::Route::apart(stoodAt_,at)<drives::DrivenWay::leftM)return true;
+            clearTrail();                              // It has been left: from here on as with nothing recorded.
+        }
         if(freshOwed_)clearTrail();
         // A place after a break is joined to the last one by a dashed line: the way between is not known.
         route_.point(link::degreesOf(p.latitudeE7),link::degreesOf(p.longitudeE7),(broke || gapNext_) && route_.any);
@@ -78,9 +91,12 @@ public:
         if(!at){at=&about_[aboutNext_];aboutNext_=(aboutNext_+1)%(mostOthers+1);}
         at->used=true;std::memcpy(at->from,from,3);at->said=said;
     }
-    void clearTrail() {route_.clear();route_.spacing=spacingMetres;gapNext_=freshOwed_=false;places_=0;}
+    void clearTrail() {route_.clear();route_.spacing=spacingMetres;gapNext_=freshOwed_=finished_=stood_=false;places_=0;}
     void clear() {clearTrail();any_=chosen_=false;heard_=missed_=others_=0;at_=0;last_={};std::memset(from_,0,3);}
     bool any() const {return any_;}
+    // The way is that of a drive that is over, and its newest place that drive's end. Not while another is being recorded, though until
+    // that one has a place the old way is still what is drawn.
+    bool finished() const {return finished_ && !(last_.marks&link::Recording);}
     const link::PositionNow& last() const {return last_;}
     uint32_t heard() const {return heard_;}
     uint32_t missed() const {return missed_;}
@@ -170,9 +186,10 @@ private:
     About about_[mostOthers+1]{};std::size_t aboutNext_=0;     // The one followed and the others; the oldest place is given up first.
     Other other_[mostOthers]{};std::size_t otherCount_=0;uint32_t othersOver_=0;
     drives::Route route_;
+    drives::Route::Point stoodAt_{};                   // With `stood_`: the first place heard after the drive that is over.
     link::PositionNow last_{};
     uint8_t from_[3]{};
-    bool any_=false,gapNext_=false,freshOwed_=false,chosen_=false;int8_t signal_=0;uint32_t fixAt_=0,turned_=0;
+    bool any_=false,gapNext_=false,freshOwed_=false,finished_=false,stood_=false,chosen_=false;int8_t signal_=0;uint32_t fixAt_=0,turned_=0;
     uint32_t heard_=0,missed_=0,others_=0,places_=0,at_=0;
 };
 
@@ -389,6 +406,7 @@ private:
             spot.north=link::degreesOf(o.last.latitudeE7);spot.east=link::degreesOf(o.last.longitudeE7);spot.quiet=!handFresh_[i];
         }
         const Layout l=layout(size_);
+        map_.end(heard_.finished()?MapTrail::End::Flag:MapTrail::End::Dot);
         // Over a map if there is one under the way; the plain drawing when there is not.
         map_.place({l.track.x,l.head,l.track.w,l.track.h-l.head},theme_.textScale,heard_.route(),maps_,following_?MapTrail::View::Following:MapTrail::View::Whole,spots,spotCount);
         if(map_.mapped())return;                               // The plain drawing is not shown over a map: not laid out for nothing.

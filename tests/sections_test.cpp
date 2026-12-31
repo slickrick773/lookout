@@ -360,7 +360,7 @@ int main() {
                 sum.cardErrors=13;app.driveFacts(facts);assert(all().has("13 ERRORS") && b.drawn().has("SAVED, CARD RECOVERED"));
                 sum.rowsLost=274;sum.atLeast=true;sum.networks=sum.devices=1234567;app.driveFacts(facts);
                 {const auto page=all();assert(page.has("274") && page.has("SAVED WITH GAPS") && page.has("1,234,567 OR MORE"));}
-                for(auto state:{Facts::BeingRecorded,Facts::NoFiles,Facts::NoCard,Facts::Failed}){Facts none;none.state=state;app.driveFacts(none);assert(!b.drawn().cut && !b.drawn().has("SAVED") && !b.drawn().has("NONE"));}
+                for(auto state:{Facts::BeingRecorded,Facts::NoFiles,Facts::NoCard,Facts::Failed,Facts::NoMemory}){Facts none;none.state=state;app.driveFacts(none);assert(!b.drawn().cut && !b.drawn().has("SAVED") && !b.drawn().has("NONE"));}
                 // TRACK: the way driven, with a mark for each thing on the alert list. Names and addresses made up.
                 {
                     static drives::Route way;way.clear();
@@ -421,6 +421,13 @@ int main() {
                         const auto f=drawing.flag(inside);
                         assert(drawing.drawn() && f.x>=0 && f.y>=TrackPage::room(inside).y && f.x+f.w<=inside.width && f.y+f.h<=inside.height && !b.drawn().cut);
                     }
+                    // No memory to read it through: said as that and not as the card's fault, the figures its own file gave stay, and
+                    // SEND and TRACK too: TRACK asks again.
+                    Facts unread;unread.state=Facts::NoMemory;unread.summary=own.summary;app.driveFacts(unread);
+                    {const auto page=b.drawn();assert(page.has("NO MEMORY TO READ IT") && page.has("NOT READ") && !page.has("NO TRACK IN IT") && !page.has("CARD READ FAILED") && !drawing.drawn() && !page.cut && !page.shrunk);}
+                    asked=app.driveAsked();b.tap(b.chip());
+                    {const auto page=all();assert(app.page()==F::Drive && page.has("2,218") && page.has("NO MEMORY TO READ IT") && page.has("SEND") && page.has("TRACK") && !page.has("SAVED"));}
+                    b.tap(b.detailButton(1));assert(app.page()==F::Track && app.wantsTrack() && app.driveAsked()==asked+1 && b.drawn().has("READING THE CARD"));
                     // The card gone while it was read: said here, and there is no way to ask for from the drive's page.
                     Facts none;none.state=Facts::NoCard;app.driveFacts(none);assert(b.drawn().has("NO CARD") && !drawing.drawn());
                     b.tap(b.chip());assert(app.page()==F::Drive && !b.drawn().has("TRACK"));
@@ -430,7 +437,7 @@ int main() {
                 b.act(F::Primary);assert(app.page()==F::Files && app.wantsDrive()==-1 && app.wantsList()==listsBefore+1 && folders::folderId(app.listing().folder)==1003);
                 const F::Entry own{"Summary.csv",200,false};
                 app.list(&own,1,1,0,true);b.tap(b.row(0));assert(app.page()==F::File && b.drawn().has("SUMMARY") && !b.drawn().has("SEND"));
-                b.act(F::Navigate);b.act(F::Navigate);assert(app.page()==F::Drive && app.wantsDrive()==3 && app.driveAsked()==3 && !app.wantsTrack() && b.drawn().has("READING THE CARD"));
+                b.act(F::Navigate);b.act(F::Navigate);assert(app.page()==F::Drive && app.wantsDrive()==3 && app.driveAsked()==4 && !app.wantsTrack() && b.drawn().has("READING THE CARD"));
                 b.act(F::Navigate);assert(app.page()==F::Files && !std::strcmp(app.listing().folder,folders::drives));
                 // SEND on the drive's own page: it asks, and the recording is that drive's.
                 {

@@ -5,6 +5,7 @@
 #include "name_watchlist.h"
 #include "device_tracker.h"
 #include "lookout_app.h"
+#include "twin_room.h"
 #include "network_tracker.h"
 #include "node_health.h"
 #include <atomic>
@@ -225,7 +226,7 @@ int main() {
         assert(!std::strcmp(label(0x01AB,0xFD5F),"CAM GLASSES") && !*label(0x01AB,0) && !*label(0x058E,0));   // Meta's maker number alone: a headset.
         assert(!std::strcmp(label(0x0D53,0),"SMART GLASSES") && !std::strcmp(label(recon::noCompany,0x3300),"GUNSHOT SENSOR"));
         {   // Camera glasses, made-up addresses.
-            // Meta's service alone, or Luxottica's number alone, marks; both at once are HIGH (the owner's ruling, 2026-12-17).
+            // Meta's service alone, or Luxottica's number alone, marks; both at once are HIGH.
             const auto glasses=list.matchBle(0x01AB,"",0xFD5F);assert(list.tier(glasses)==recon::watchCorroborate);
             lookout::DeviceTracker near;near.watch(&list);
             lookout::DeviceTracker::Sighting pair{{0x42,0,0,0,0,7},"",true,0x01AB,-84};pair.service=0xFD5F;
@@ -407,7 +408,7 @@ int main() {
     {   // Air events reach the alert list as the detector's own alerts, at their own tiers (src/air_alerts.h),
         // not through the name matcher: an actual row and tier, not a rising count.
         using K=lookout::LookoutApp;
-        static lookout::airalert::Findings air;
+        static WatchedAir air;
         skateboard::Input input;
         static const lookout::recon::Watchlist wl{nullptr,0,nullptr,0,lookout::nameWatchShippedEntries,lookout::nameWatchShipped};
         lookout::LookoutFeeds feeds{};feeds.watchlist=&wl;feeds.air=&air;
@@ -425,11 +426,11 @@ int main() {
         const auto* fl=app->alerts().findMatch(0xA1000003u);                    // DEAUTH FLOOD: a high, at the flooded network.
         assert(fl && fl->evidence==2 && !std::strcmp(fl->name,"DEAUTH FLOOD") && !std::memcmp(fl->address,net,6) && fl->channel==36);
         assert(!*app->alerts().airNameOf(*fl));                                  // On no list of networks yet: its address is all there is.
-        const uint8_t open[6]={2,0,0,0,0,1},lock[6]={2,0,0,0,0,3};
+        const uint8_t open[6]={2,0,0,0,0,1},lock[6]={6,0,0,0,0,3};
         const lookout::airalert::Net pair[]={{"HOME",open,false},{"HOME",lock,true}};const int8_t sg[]={-40,-55};const uint8_t ch[]={1,6};
         air.networks(pair,2,sg,ch,3100);app->tick(3100);
         assert(!app->alerts().findMatch(0xA1000002u));                          // Held first (holdMs), not told.
-        const uint32_t told=3100+lookout::airalert::Findings::holdMs;
+        const uint32_t told=3100+lookout::airalert::TwinWatch::holdMs;
         air.frame(pwn,sizeof pwn,-55,6,told-100);for(int i=0;i<30;++i)air.frame(de,sizeof de,-44,36,told-900+i*20);   // The other two, still going.
         air.networks(pair,2,sg,ch,told);app->tick(told);
         const auto* tw=app->alerts().findMatch(0xA1000002u);                    // EVIL TWIN: a medium, under the open twin's address.
@@ -1359,8 +1360,9 @@ int main() {
         app.live(two,2);app.perform(A::TabBase+1);
         assert(app.page()==A::Pick && app.listModel().count==2 && !app.huntTarget(target) && !app.wantsTurn());
         app.perform(A::RowBase+1);
-        assert(app.page()==A::Hunt && !std::strcmp(app.finderModel().subject,"SECOND") && !std::strcmp(app.finderModel().reading,"-60 dBm"));
+        assert(app.page()==A::Hunt && !std::strcmp(app.finderModel().subject,"SECOND") && !std::strcmp(app.finderModel().reading,"NOTHING YET") && !std::strcmp(app.finderModel().trend,"LISTENING"));
         assert(app.huntTarget(target) && target[5]==8);                       // The product follows the one picked.
+        app.huntSignal(-62,1000);assert(!std::strcmp(app.finderModel().reading,"-62 dBm"));
         app.perform(A::Navigate);assert(app.page()==A::Pick && !app.huntTarget(target));      // The arrow: back to the list.
         app.perform(A::RowBase);assert(app.page()==A::Hunt && app.huntTarget(target) && target[5]==7);
         app.perform(A::TabBase+1);assert(app.page()==A::Pick);                // So does the tab, to pick another.
@@ -1380,13 +1382,14 @@ int main() {
             a.address[0]=0x02;a.address[5]=1;a.heardAtMs=1000;
             std::strcpy(a.why,"TEST TAG");
             app.huntClock(1000);app.live(&a,1);app.hunt(0);
-            assert(app.huntLevel()==70);
+            assert(app.huntLevel()==-1 && app.huntSignal(-60,1000) && app.huntLevel()==70);
             app.huntClock(3999);assert(app.huntLevel()==70);
             assert(app.huntClock(4000) && app.huntLevel()==-1);
             assert(app.huntTableAgeMs()==3000);
             HuntText lost;app.paint(lost,size,app.theme());assert(lost.lost);
             uint8_t address[6];assert(app.huntTarget(address)); // Continue following for recovery.
             app.live(&a,1);assert(app.huntLevel()==-1);         // Republishing old data cannot revive it.
+            {auto late=a;late.heardAtMs=4000;late.signal=-45;app.live(&late,1);assert(app.huntLevel()==-1 && app.huntTableAgeMs()==0);app.live(&a,1);}   // Nor can new: a list's reading may be a node's.
             assert(app.huntSignal(-60,4000) && app.huntLevel()==70);
             assert(app.huntTableAgeMs()==3000); // Fresh follow must not falsify table age.
             HuntText recovered;app.paint(recovered,size,app.theme());assert(!recovered.lost);
@@ -1394,7 +1397,8 @@ int main() {
             app.huntClock(7000);assert(app.huntLevel()==70);    // Same signal renews freshness.
             app.huntClock(9999);assert(app.huntLevel()==-1);
             // A new free hunt gets its own age and cannot inherit the previous signal.
-            app.huntDevice("TEST FREE",a.address,-60,9999);assert(app.huntLevel()==70);
+            app.huntDevice("TEST FREE",a.address,-60,9999);assert(app.huntLevel()==-1);
+            assert(app.huntSignal(-60,9999) && app.huntLevel()==70);
             app.huntClock(12999);assert(app.huntLevel()==-1);
             assert(app.huntSignal(-60,12999) && app.huntLevel()==70);
             // Wi-Fi follows the existing sixty-second stale-row threshold.
@@ -1405,7 +1409,7 @@ int main() {
             a.heardAtMs=73000;app.live(&a,1);assert(app.huntLevel()==70);
             // Millisecond wrap uses elapsed unsigned time.
             app.open(A::Alerts);a.ble=true;a.heardAtMs=0xFFFFFF00u;
-            app.huntClock(a.heardAtMs);app.live(&a,1);app.hunt(0);
+            app.huntClock(a.heardAtMs);app.live(&a,1);app.hunt(0);app.huntSignal(-60,a.heardAtMs);
             app.huntClock(a.heardAtMs+2999u);assert(app.huntLevel()==70);
             app.huntClock(a.heardAtMs+3000u);assert(app.huntLevel()==-1);
             app.open(A::Alerts);assert(app.huntLevel()==-1 && !app.huntTarget(address));
@@ -1457,6 +1461,7 @@ int main() {
         assert(devices.pass(nullptr,0,64000));app.tick(64000);assert(app.huntLevel()==-1);
         app.loadSettings(lookout::SettingsApp::Values{});app.tick(66000);assert(app.huntLevel()==-1);
         assert(networks.pass(&ap,1,68000));app.tick(68000);assert(app.huntLevel()==70);
+        const S nearer=heard(1,"TEST AP",-50);assert(networks.pass(&nearer,1,70000));app.tick(70000);assert(app.huntLevel()==90);     // A Wi-Fi target's table moves the meter, whoever heard it.
     }
     {   // The hunt's level: only on the HUNT page, only for a thing still heard, and it follows the signal.
         using K=lookout::LookoutApp;using A=lookout::AlertsApp;using D=lookout::DeviceTracker::Sighting;
@@ -1470,11 +1475,12 @@ int main() {
         assert(app->huntLevel()==-1);                                   // Not on the page.
         app->perform(K::BarAlerts);assert(app->huntLevel()==-1);
         app->perform(A::RowBase+0);app->perform(A::ButtonA);            // Open the alert, then HUNT.
-        assert(app->alerts().page()==A::Hunt && app->huntLevel()==50);  // -70 dBm is half way from -95 to -45.
-        cam.signal=-50;assert(devices.pass(&cam,1,3000));app->tick(4000);assert(app->huntLevel()==90);
-        cam.signal=-30;assert(devices.pass(&cam,1,6000));app->tick(6000);assert(app->huntLevel()==100);
-        // A firmware following the device gives a fresher signal than the table; it is what the meter and
-        // the beep use, the page asks to be drawn, and a new table does not put the stale figure back.
+        assert(app->alerts().page()==A::Hunt && app->huntLevel()==-1);  // The table's reading, which may be a node's, is not the meter's.
+        cam.signal=-50;assert(devices.pass(&cam,1,3000));app->tick(4000);assert(app->huntLevel()==-1);
+        app->huntSignal(-70);assert(app->huntLevel()==50);              // -70 dBm is half way from -95 to -45.
+        cam.signal=-30;assert(devices.pass(&cam,1,6000));app->tick(6000);assert(app->huntLevel()==50);
+        // A firmware following the device gives the signal; it is what the meter and
+        // the beep use, the page asks to be drawn, and a new table does not put its own figure there.
         uint8_t target[6]{};assert(app->huntTarget(target) && target[4]==6 && target[5]==1);
         app->huntSignal(-60);assert(app->huntLevel()==70 && app->tick(6100));
         app->huntSignal(-60);assert(!app->tick(6150));                  // No change: nothing to draw.
@@ -1482,6 +1488,37 @@ int main() {
         app->huntSignal(-58);assert(app->huntLevel()==74);
         app->perform(K::BarHome);assert(app->huntLevel()==-1);          // Left the page: the beeping stops.
         assert(!app->huntTarget(target));
+    }
+    {   // FIND on a Bluetooth device with a node beside it, on either board: the node hands the device over loud every two seconds, and
+        // only what the board's own radio hears is on the page and in the beep. What else the page says of it stays.
+        using K=lookout::LookoutApp;using A=lookout::AlertsApp;using D=lookout::DeviceTracker::Sighting;
+        static const recon::BleWatchEntry ble[]={{recon::noCompany,"","BODY CAM",recon::watchAlert,0xFC81}};
+        static const recon::Watchlist list{nullptr,0,ble,1};
+        for(const skateboard::Size size:{skateboard::Size{480,320},skateboard::Size{320,480},skateboard::Size{800,480}})for(const bool own:{false,true}) {
+            NetworkTracker networks;lookout::DeviceTracker devices;devices.watch(&list);
+            skateboard::Input input;
+            const auto app=std::make_unique<K>(input,size,lookout::LookoutFeeds{&networks.store(),&networks.pins(),&devices.store(),&devices.pins(),&list});
+            D cam{{0x02,0,0,0,6,1},"MADE UP",true,recon::noCompany,-45};cam.service=0xFC81;
+            assert(devices.pass(&cam,1,0));app->tick(2000);
+            app->perform(K::BarAlerts);app->perform(A::RowBase);app->perform(A::ButtonA);
+            const auto& model=app->alerts().finderModel();
+            assert(app->alerts().page()==A::Hunt && app->huntLevel()==-1 && !std::strcmp(model.reading,"NOTHING YET") && !std::strcmp(model.trend,"LISTENING"));
+            for(uint32_t ms=2100;ms<=40000;ms+=100) {
+                app->huntClock(ms);
+                if(own && ms%1000==500)app->huntSignal(-85,ms,true,-85);
+                if(ms%2000==0){assert(devices.pass(&cam,1,ms));app->tick(ms);}
+                assert(!std::strcmp(model.subject,"BODY CAM") && app->huntTableAgeMs()<=2000);
+                if(ms<6000)continue;
+                if(own)assert(app->huntLevel()==20 && model.level==20 && !std::strcmp(model.reading,"-85 dBm") && !std::strcmp(model.trend,"STEADY") && !std::strncmp(model.best,"BEST -85 dBm",12));
+                else assert(app->huntLevel()==-1 && model.level==0 && !std::strcmp(model.reading,"SIGNAL LOST") && !std::strcmp(model.trend,"NOT HEARD") && !model.best[0]);
+                for(std::size_t i=0;i<model.traceCount;++i)assert(!model.trace[i] || (own && model.trace[i]==-85));
+            }
+            // Back on its own page, the list's hearing is all there: what it is, by which radio, how strong and how long ago.
+            app->perform(A::Navigate);assert(app->alerts().page()==A::Alert);
+            const auto* row=app->alerts().findMatch(app->alerts().focusKey());
+            assert(row && row->ble && !std::strcmp(row->kind,"BLE") && !std::strcmp(row->name,"MADE UP") && row->heardAtMs==40000);
+            app->perform(A::Navigate);assert(app->alerts().listModel().count==1);
+        }
     }
     {   // The names Lookout ships: each is matched whatever its capitals, is a high alert, and is in the family its label says.
         using S=NetworkTracker::Sighting;
@@ -1499,7 +1536,7 @@ int main() {
             (lookout::family::ofLabel(list.label(w))==lookout::family::Cameras?cameras:other)++;
         }
         assert(cameras==4 && other==1);                                      // The attack tool is in no family: always told.
-        assert(lookout::nameWatchShipped==21 && !std::strcmp(lookout::nameWatchShippedEntries[20].label,"DRONE ID"));   // air events are not names, 2026-12-21.
+        assert(lookout::nameWatchShipped==21 && !std::strcmp(lookout::nameWatchShippedEntries[20].label,"DRONE ID"));   // air events are not names.
         {   // Dash and action cameras by the name of their own network: an alert, in the cameras family; one letter off, or a name that only looks alike, is nothing.
             static NetworkTracker cams;cams.watch(&list);
             const S road[]={{{0x02,0,0,0,9,1},"BlackVue750X-TEST01",6,20,1,-50},{{0x02,0,0,0,9,2},"viofo_a129_test",36,20,1,-50},{{0x02,0,0,0,9,3},"70mai_TEST_0001",1,20,1,-50},
@@ -1535,7 +1572,7 @@ int main() {
         assert(app->child()==K::Recon && app->recon().page()==R::Device && app->recon().frameModel().tabCount==3 && app->recon().huntable());
         app->perform(R::TabBase+2);
         uint8_t target[6]{};
-        assert(app->child()==K::Alerts && app->alerts().page()==A::Hunt && app->huntLevel()==70 && app->huntTarget(target) && target[4]==7 && target[5]==1);
+        assert(app->child()==K::Alerts && app->alerts().page()==A::Hunt && app->huntLevel()==-1 && app->huntTarget(target) && target[4]==7 && target[5]==1);
         app->huntSignal(-45);assert(app->huntLevel()==100 && app->tick(2100));
         app->perform(K::OpenGps);app->perform(skateboard::exitAction);
         assert(app->child()==K::Alerts && app->huntTarget(target));

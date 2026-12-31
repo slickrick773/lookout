@@ -8,7 +8,7 @@
 //   const outcome = await step.run(done);     // { ok, why, text, ... }; `done` is kept for a next run
 //   step.stop();                              // from a button, at any time
 //
-// Desk-built: tested against the handheld's logic through a made-up port, on no board yet.
+// Its tests run it against the handheld's own logic through a made-up port.
 import { ALLOWED, CardPut, Refused, Silent, Stopped, WORDS } from './card_put.mjs';
 
 const pause = ms => new Promise(done => setTimeout(done, ms));

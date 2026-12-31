@@ -74,6 +74,12 @@ def copied(path, target):
     return target
 
 
+def held(maps, name):
+    """The maps a board counts in that folder, files and folders from before them, but for the one called `name`."""
+    return [e.name for e in os.scandir(maps) if e.name != name and not e.name.startswith(".")
+            and (e.name.endswith(".map") or os.path.isfile(os.path.join(e.path, map_pack.MANIFEST)))]
+
+
 def to_card(path, card):
     """Copies the map to the card's maps folder and reads it back. Returns where it is."""
     if not os.path.isdir(card):
@@ -84,10 +90,9 @@ def to_card(path, card):
     if shutil.disk_usage(card).free < size + CHUNK:
         raise ValueError("the card has no room for %s" % map_pack.size_text(size))
     os.makedirs(maps, exist_ok=True)
-    held = [e.name for e in os.scandir(maps) if e.name != os.path.basename(path) and not e.name.startswith(".")
-            and (e.name.endswith(".map") or os.path.isfile(os.path.join(e.path, map_pack.MANIFEST)))]
-    if len(held) >= map_pack.PACKS_MOST:
-        raise ValueError("the card has %d maps, and the board reads %d: take one off first" % (len(held), map_pack.PACKS_MOST))
+    others = held(maps, os.path.basename(path))
+    if len(others) >= map_pack.PACKS_MOST:
+        raise ValueError("the card has %d maps, and the board reads %d: take one off first" % (len(others), map_pack.PACKS_MOST))
     return copied(path, target)
 
 

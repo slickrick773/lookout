@@ -76,6 +76,14 @@ int main() {
         m.alert=false;m.address[5]=9;length=manager::matches::line(text,sizeof text,m);tally.matched(text,length);
         manager::poi::Ask ask;ask.ms=12000;ask.number=1;ask.networks=4;ask.devices=2;
         length=manager::poi::row(text,sizeof text,ask,&at);tally.matched(text,length);
+        {   // What a line told, for what is kept of earlier drives: the list's word, the radio, and nothing for a row marked only.
+            uint8_t a[6];bool bluetooth=false;char list[manager::Tally::listRoom];
+            const char* told="5,BT CLASSIC,A MADE-UP LIST WORD LONGER THAN ITS ROOM,WARN,02:00:00:00:00:07,,,-50,,\n";
+            assert(manager::Tally::told(told,std::strlen(told),a,bluetooth,list) && bluetooth && a[0]==2 && a[5]==7 && std::strlen(list)==sizeof list-1);
+            told="5,WIFI,DEAUTH FLOOD,ALERT,02:00:00:00:00:07,,,-50,,\n";
+            assert(manager::Tally::told(told,std::strlen(told),a,bluetooth,list) && !bluetooth && !std::strcmp(list,"DEAUTH FLOOD"));
+            told="5,WIFI,MADE UP,CORROBORATE,02:00:00:00:00:07,,,-50,,\n";assert(!manager::Tally::told(told,std::strlen(told),a,bluetooth,list));
+        }
         tally.matched("123,WIFI\n",9);                                                   // Cut short: passed over.
         tally.word(70000);tally.word(130000);
         const auto sum=tally.ended(1234,{4,9});

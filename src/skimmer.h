@@ -16,7 +16,7 @@
 #include <cstring>
 namespace lookout::skimmer {
 inline constexpr const char* word="SKIMMER?";                  // Twelve letters are all a row has, and the mark is meant.
-inline constexpr uint8_t level=2;                              // A high, by the owner's ruling (2026-12-28). The "?" stays: it may be one.
+inline constexpr uint8_t level=2;                              // A high. The "?" stays: it may be one.
 // 20:YY:MM, two decimal digits in each: from 2010 to 2029, and a month there is.
 inline bool dated(const uint8_t a[6]) {
     const auto digits=[](uint8_t b){return (b>>4)<=9 && (b&15)<=9;};

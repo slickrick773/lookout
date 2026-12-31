@@ -37,7 +37,7 @@ UPLOAD, WI-FI + KEYS shows each field as SET, NOT SET or NEW, never its value, a
 - **One drive:** FILES, DRIVES, tap the drive, SEND.
 - **Several drives:** FILES, DRIVES, SELECT, tick each one (up to 32), SEND. SEND is there once something is ticked. One run for all of them.
 - **One recording kept outside the drives' folders:** FILES, tap the recording, SEND. It asks, naming the file. All three go to every service that has a key and has not had it.
-- **All that are due:** UPLOAD (SETTINGS, or the third tab of FILES: the same page), SEND ALL. It asks, saying how many recordings. These go to all three services. WDG Wars joined last (2026-12-16), so the first SEND ALL sends it every recording on the card it has not had.
+- **All that are due:** UPLOAD (SETTINGS, or the third tab of FILES: the same page), SEND ALL. It asks, saying how many recordings. These go to all three services. WDG Wars joined last, so the first SEND ALL sends it every recording on the card it has not had.
 - Stop a recording first; the page says so if one is on.
 
 The handheld then restarts with its scanning, Bluetooth and node link off, joins the network, sends, and restarts into Lookout with the result on UPLOAD (`n OF m SENT`). It counts drives, not sends to each service: one drive goes to every service it is owed to before the next begins, and is sent when all of them have it. A drive one of them refused, or that is still owed, is not in the first number; the services' own lines say which. The detector is off for the length of the run. CANCEL on the page ends a run; what was already sent stays marked. A run ends by itself when fifteen minutes bring what is in hand (one piece of a long recording, its packing, or the reading through) no tenth further.
@@ -86,7 +86,7 @@ WI-FI + KEYS is the last row: SET UP while no network is chosen, CHECK IT after 
 
 ## Speed
 
-One connection has at most 5.7 KB on its way at a time (the framework's send buffer, fixed when it was built), so the far service is the slow one: on 2026-12-16 WiGLE took 56 KB/s, WarDrift 212 and WDG Wars 242, on the same network. So WiGLE gets a zip, and the radio does not doze during a run. WarDrift answers only when it has gone through the file (15 s for 0.9 MB); the page says WAITING.
+One connection has at most 5.7 KB on its way at a time (the framework's send buffer, fixed when it was built), so the far service is the slow one: in one run WiGLE took 56 KB/s, WarDrift 212 and WDG Wars 242, on the same network. So WiGLE gets a zip, and the radio does not doze during a run. WarDrift answers only when it has gone through the file (15 s for 0.9 MB); the page says WAITING.
 
 Measured on the handheld before there were pieces, on recordings that went as one zip: 2.6 MB packed to 0.43 MB in 6.3 s and sent in 8.5 s; 5.4 MB packed to 0.89 MB in 12.4 s. So about six to one, and about 50 KB/s of packed bytes on the way.
 

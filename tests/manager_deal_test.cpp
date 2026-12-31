@@ -42,6 +42,16 @@ int main() {
         bool five=false;for(unsigned i=0;i<p.count;++i)five=five || p.channels[i]>14;
         assert(five);
     }
+    {   // How far apart a node's last two visits were, for how old a drone's place from it may be (src/drone_age.h): not known of one that has called once.
+        Deal deal;
+        assert(deal.hello(a,s,1000,true,p));auto seen=deal.seen(deal.place(a),1500);assert(seen.live && seen.radio==link::radioBefore && seen.apartMs==UINT32_MAX);
+        deal.radio(a,link::BluetoothLe|link::BluetoothClassic);
+        assert(deal.hello(a,s,4300,true,p));seen=deal.seen(deal.place(a),4400);assert(seen.apartMs==3300 && seen.radio==(link::BluetoothLe|link::BluetoothClassic));
+        assert(deal.hello(b,s,5000,true,p) && deal.hello(a,s,14300,true,p) && deal.seen(deal.place(a),14400).apartMs==10000 && deal.seen(deal.place(b),14400).apartMs==UINT32_MAX);
+        assert(deal.hello(a,s,14320,true,p) && deal.seen(deal.place(a),14400).apartMs==10000);       // The same visit's Hello, said again.
+        // One in the place of another that has gone.
+        assert(deal.hello(c,s,14320+Deal::goneMs,true,p) && deal.place(c)==0 && deal.seen(0,14320+Deal::goneMs).apartMs==UINT32_MAX);
+    }
     {   // Those that look for networks: not a node with no Wi-Fi to sweep with, which alone leaves the board to its own
         // scan, nor one that listens for Bluetooth, nor one that is lent.
         Deal deal;link::Status zero;zero.build=lookout::NodeRoles::firstClassic;

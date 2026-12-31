@@ -41,7 +41,7 @@ inline constexpr const char* markNames[serviceCount]={"wigle","wardrift","wdgwar
 // A service with no published description to build against is never sent to.
 inline constexpr bool described[serviceCount]={true,true,true};
 // Whether SEND ALL sends to this service; one left out takes part only when recordings are named.
-// All three since 2026-12-16, by the owner's word: the first SEND ALL after that sends WDG Wars
+// All three: SEND ALL sends each of them
 // every recording on the card it has not had.
 inline constexpr bool inSendAll[serviceCount]={true,true,true};
 inline bool takesPart(Service s,bool oneRecording) {return oneRecording || inSendAll[static_cast<std::size_t>(s)];}
@@ -622,7 +622,7 @@ inline Verdict judge(Service s,int status,const char* body) {
         // Its public pages promise the upload's figures in a good answer and name no member that
         // says it went well. So a 200 is believed only if `ok` or `success` is true and neither is
         // false; any other 200 leaves the file unmarked. 202 is its word for a file taken in and
-        // waiting its turn: the first real one (2026-12-16, 0.9 MB) was answered so without being
+        // waiting its turn: the first real one, of 0.9 MB, was answered so without being
         // asked to, and it went up. It has the file, so it is marked; what comes of
         // it in the queue is not asked for.
         const int ok=jsonFlag(body,"ok"),success=jsonFlag(body,"success");

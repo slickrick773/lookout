@@ -28,8 +28,8 @@ Both signed node images, 2.9 MB, took 42 seconds on a handheld that went on scan
 
 | `why` | When |
 | --- | --- |
-| `name` | Any name but `vendors.bin`, `lookout_node_1..3.bin`, `lookout_node_1..3.upd`, `lookout_board_1.bin`, `lookout_board_1.upd` (the 4.3" board's own update), `lookout_board_2.bin`, `lookout_board_2.upd` (the handheld's), and the card pack's `lookout_card.json` and `vendors_notice.txt`. Any path. |
-| `size` | No bytes; more than 8 MB of names, 3,264 KB of image (what a node's flash holds), 6,080 KB of a board's own image, 1,023 bytes of description, 64 KB of list or notice; a piece past the end. |
+| `name` | Any name but `vendors.bin`, `lookout_node_1..3.bin`, `lookout_node_1..3.upd`, `lookout_board_1.bin`, `lookout_board_1.upd` (the 4.3" board's own update), `lookout_board_2.bin`, `lookout_board_2.upd` (the handheld's), the card pack's `lookout_card.json` and `vendors_notice.txt`, and your own `lookout_watch.txt` ([what it is](WATCH_NAMES.md)). Any path. |
+| `size` | No bytes; more than 8 MB of names, 3,264 KB of image (what a node's flash holds), 6,080 KB of a board's own image, 1,023 bytes of description, 2,048 bytes of watch names, 64 KB of list or notice; a piece past the end. |
 | `nocard` | No card is mounted. |
 | `recording` | A recording is running or closing. One that starts in the middle of a file drops the file. |
 | `update` | The handheld has restarted to update its nodes. |
@@ -50,7 +50,7 @@ upset the link. The tools give up on a piece after eight answers missed, two sec
 - With no file arriving, a pass of that task looks at the port once. With one arriving, each pass stays on the port up to 150 ms, asleep a millisecond at a time when nothing is there, then serves the other writers and waits its usual 50 ms.
 - The card is written 8 KB at a time, about every 55 pieces. Each write holds the bus the display shares for as long as a write takes.
 - The line, the logic and the 8 KB buffer are one block of 8.8 KB in external memory.
-- After new makers' names, what is held is let go and read again once the computer has been quiet five seconds.
+- After new makers' names, what is held is not used any more, and the new file is read once the computer has been quiet five seconds.
 
 ## The flasher
 

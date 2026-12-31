@@ -12,7 +12,7 @@ int main() {
     assert(wantsSetting(20,noon));
     // Agreeing, and a second or two either way: left alone.
     assert(!wantsSetting(noon,noon) && !wantsSetting(noon,noon+2) && !wantsSetting(noon,noon-2));
-    // The night of 2026-12-12: set from a sentence 310 s old, then the live ones come.
+    // A clock wrong all night: set from a sentence 310 s old, then the live ones come.
     assert(wantsSetting(noon-310,noon) && wantsSetting(noon-3,noon));
     // A sentence up to the stale limit old is behind a right clock: left alone, so the clock
     // does not step back and forward with every late read.

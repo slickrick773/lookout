@@ -8,6 +8,7 @@
 #include "manager_matches.h"
 #include "manager_poi.h"
 #include "manager_record.h"
+#include "met_before.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -258,7 +259,7 @@ int main() {
 
     // FILES. What this board wrote before it had folders stays in the Lookout folder; the card's other folders are not shown.
     spit(on("/Lookout/alerts_0001.csv"),manager::matches::header);spit(on("/Lookout/rec_0001.csv"),"WigleWifi-1.6\n");
-    spit(on("/vendors.bin"),"made up");fs::create_directories(on("/maps/12"));spit(on("/maps/12/1.565"),"made up");
+    spit(on("/vendors.bin"),"made up");spit(on("/Lookout_Watch.txt"),"wifi=Home\n");fs::create_directories(on("/maps/12"));spit(on("/maps/12/1.565"),"made up");
     const char* open="/Lookout/Logs/Alerts/skateboard_matches_001.csv";
     const auto openNow=[&](const char* page){return !strcasecmp(page,open) || !strcasecmp(page,"/Lookout/Drives/Drive 002/Sightings.csv");};
     F::Entry list[F::most];F::Listing q;
@@ -288,19 +289,99 @@ int main() {
         got=cf::list("build/manager-card/no-card",q,list,openNow);assert(!got.read && got.total==0);
         assert(cf::newDrive("build/manager-card/no-card")==-1);
     }
+    {   // What FILES leaves out, by the rule the handheld lists by (src/card_hidden.h): the keys, the marks, the owner's own watch names.
+        using lookout::cardfiles::hidden;using lookout::cardfiles::marksOf;
+        const char* kept[]={"lookout_upload.cfg","lookout_upload.tmp","lookout_upload.old","lookout_watch.txt","lookout_wardrive_007.upl","LOOKOUT_UPLOAD.CFG"};
+        for(const char* name:kept)assert(hidden(name));
+        for(const char* name:{"lookout_upload.txt","my_lookout_upload.cfg","lookout_wardrive_007.csv","Sightings.csv","Track.gpx","Summary.csv","vendors.bin",".upl","upl"})assert(!hidden(name));
+        for(const char* name:kept)spit(on((std::string("/")+name).c_str()),"made up");
+        spit(on("/Lookout/Drives/Drive 000/Sightings.upl"),"made up");spit(on("/Lookout/lookout_upload.cfg"),"made up");
+        q={};got=cf::list(root,q,list,openNow);
+        assert(got.read && got.total==2 && has(list,got.count,"vendors.bin",false));
+        q={};std::snprintf(q.folder,sizeof q.folder,"/Lookout/Drives/Drive 000");
+        got=cf::list(root,q,list,openNow);assert(got.read && got.total==3 && !has(list,got.count,"Sightings.upl",false));
+        q={};std::snprintf(q.folder,sizeof q.folder,"%s",folders::home);
+        got=cf::list(root,q,list,openNow);assert(got.read && !has(list,got.count,"lookout_upload.cfg",false));
+        // A recording deleted takes its marks with it, in a drive's folder or at the card's top; nothing else does.
+        char path[96];
+        const auto marks=[&](const char* page) {std::snprintf(path,sizeof path,"%s",page);return marksOf(path);};
+        assert(marks("/Lookout/Drives/Drive 007/Sightings.csv") && !std::strcmp(path,"/Lookout/Drives/Drive 007/Sightings.upl"));
+        assert(marks("/lookout_wardrive_007.csv") && !std::strcmp(path,"/lookout_wardrive_007.upl"));
+        assert(!marks("/Lookout/Drives/Drive 007/Track.gpx") && !marks("/Lookout/Drives/Drive 007/Summary.csv") && !marks("/lookout_track_007.gpx") && !std::strcmp(path,"/lookout_track_007.gpx"));
+        fs::create_directories(on("/Lookout/Drives/Drive 020"));
+        for(const char* leaf:{"Sightings.csv","Sightings.upl","Track.gpx"})spit(on((std::string("/Lookout/Drives/Drive 020/")+leaf).c_str()),"made up");
+        spit(on("/lookout_wardrive_007.csv"),"made up");
+        assert(cf::removeFile(root,"/Lookout/Drives/Drive 020/Track.gpx",openNow) && fs::exists(on("/Lookout/Drives/Drive 020/Sightings.upl")));
+        assert(cf::removeFile(root,"/Lookout/Drives/Drive 020/Sightings.csv",openNow) && !fs::exists(on("/Lookout/Drives/Drive 020/Sightings.upl")));
+        assert(cf::removeFile(root,"/lookout_wardrive_007.csv",openNow) && !fs::exists(on("/lookout_wardrive_007.upl")) && fs::exists(on("/lookout_upload.cfg")));
+        fs::remove_all(on("/Lookout/Drives/Drive 020"));fs::remove(on("/Lookout/Drives/Drive 000/Sightings.upl"));fs::remove(on("/Lookout/lookout_upload.cfg"));
+        for(const char* name:kept)fs::remove(on((std::string("/")+name).c_str()));
+    }
     // DELETE: one file, by the page's path; never one being written, never outside what the page may reach.
     assert(!cf::removeFile(root,"/Lookout/Drives/Drive 002/Sightings.csv",openNow) && fs::exists(on("/Lookout/Drives/Drive 002/Sightings.csv")));
     assert(!cf::removeFile(root,"/maps/12/1.565",openNow) && !cf::removeFile(root,"/Lookout/../maps/12/1.565",openNow) && fs::exists(on("/maps/12/1.565")));
     assert(!cf::removeFile(root,"/Lookout/Drives/Drive 007",openNow) && !cf::removeFile(root,"",openNow) && !cf::removeFile(root,"/Lookout/none.csv",openNow));
     assert(cf::removeFile(root,"/Lookout/rec_0001.csv",openNow) && !fs::exists(on("/Lookout/rec_0001.csv")));
     assert(cf::removeFile(root,"/vendors.bin",openNow) && !fs::exists(on("/vendors.bin")));
+    {   // What DELETE OLD LOGS looks in: the card's top and every log folder there is (card_folders.h) but the captures'.
+        const auto looked=[](const char* path) {for(const char* each:oldlogs::folders)if(!std::strcmp(each,path))return true;return false;};
+        size_t logs=0;char path[64];
+        for(const char* each:folders::logFolders)if(each) {
+            assert(folders::join(path,sizeof path,folders::logs,each));
+            const bool kept=!std::strcmp(each,"Captures");
+            assert(looked(path)==!kept);logs+=!kept;
+        }
+        assert(logs==6 && looked("/") && std::size(oldlogs::folders)==logs+1);
+        for(const char* each:{"skateboard_matches_001.csv","lookout_journal_001.txt","lookout_coverage_001.csv","lookout_nodes_001.csv","lookout_clients_001.csv","lookout_channels_001.csv"})assert(oldlogs::named(each));
+        for(const char* each:{"lookout_capture_001.pcap","lookout_wardrive_001.csv","lookout_wardrive_001.upl","lookout_track_001.gpx","lookout_upload.cfg","lookout_watch.txt","Sightings.csv","Track.gpx","Summary.csv","vendors.bin"})assert(!oldlogs::named(each));
+    }
+    // What was met on earlier drives (met_before.h): listed with the Lookout folder's files, left by a drive's deleting and by DELETE
+    // OLD LOGS, and gone when it is the one deleted.
+    spit(on(met::path),"made-up");
+    q={};std::snprintf(q.folder,sizeof q.folder,"%s",folders::home);
+    got=cf::list(root,q,list,openNow);assert(got.read && has(list,got.count,"Met before.bin",false));
+    assert(cf::removeFile(root,"/Lookout/Drives/Drive 002/Summary.csv",openNow));
     // DELETE OLD LOGS: the match logs not being written, old and new; nothing of a drive's.
     assert(cf::purge(root,openNow)==2);
     assert(!fs::exists(on("/Lookout/alerts_0001.csv")) && !fs::exists(on("/Lookout/Logs/Alerts/skateboard_matches_000.csv")) && fs::exists(on(open)));
     assert(fs::exists(on("/Lookout/Drives/Drive 000/Sightings.csv")) && fs::exists(on("/Lookout/Drives/Drive 000/Track.gpx")) && cf::purge(root,openNow)==0);
+    assert(fs::exists(on(met::path)) && cf::removeFile(root,met::path,openNow) && !fs::exists(on(met::path)));
     // More logs than one look holds are all deleted.
     for(int i=10;i<60;++i){char name[80];std::snprintf(name,sizeof name,"/Lookout/Logs/Alerts/skateboard_matches_%03d.csv",i);spit(on(name),"x");}
     assert(cf::purge(root,openNow)==50);
+    {   // A few a step, so that what a drive is sent meanwhile is written between two; and none is missed for it.
+        for(int i=10;i<31;++i){char name[80];std::snprintf(name,sizeof name,"/Lookout/Logs/Alerts/skateboard_matches_%03d.csv",i);spit(on(name),"x");}
+        cf::Purge old;old.begin();unsigned before=0,steps=0;
+        for(bool done=false;!done;++steps){done=old.step(root,openNow);assert(old.gone()-before<=cf::Purge::most);before=old.gone();}
+        assert(old.gone()==21 && steps>=6 && steps<40 && old.step(root,openNow) && old.gone()==21);
+    }
+    {   // The folders the handheld clears, and the logs a card has at its top from before there were folders; whatever else is there stays.
+        const char* logs[]={"/skateboard_matches_003.csv","/lookout_journal_003.txt","/lookout_coverage_003.csv","/lookout_nodes_003.csv","/lookout_clients_003.csv","/lookout_channels_003.csv",
+                            "/Lookout/Logs/Alerts/skateboard_matches_090.csv","/Lookout/Logs/Scan journals/lookout_journal_090.txt",
+                            "/Lookout/Logs/Coverage/lookout_coverage_090.csv","/Lookout/Logs/Nodes/lookout_nodes_090.csv",
+                            "/Lookout/Logs/Clients/lookout_clients_090.csv","/Lookout/Logs/Channels/lookout_channels_090.csv",
+                            "/Lookout/alerts_0002.csv","/Lookout/clients_0002.csv"};                    // The last two as this board named them before it had folders.
+        const char* stays[]={"/lookout_wardrive_003.csv","/lookout_wardrive_003.upl","/lookout_track_003.gpx","/lookout_upload.cfg","/lookout_watch.txt","/vendors.bin","/maps/town.map","/maps/cameras.cam","/lookout_capture_003.pcap","/Lookout/rec_0002.csv",
+                             "/Lookout/Drives/Drive 030/Sightings.csv","/Lookout/Drives/Drive 030/Sightings.upl","/Lookout/Drives/Drive 030/Track.gpx","/Lookout/Drives/Drive 030/Summary.csv",
+                             "/Lookout/Logs/Captures/lookout_capture_003.pcap","/Lookout/Logs/Clients/notes.txt","/Lookout/Logs/Channels/notes.txt",
+                             "/Lookout/Logs/Alerts/notes.txt","/Lookout/skateboard_matches_004.csv",
+                             "/Lookout/Clients_2026.xlsx","/Lookout/clients_2026.csv.bak","/Lookout/clients_smith.csv","/Lookout/clients_00021.csv","/Lookout/alerts_mine.txt"};   // The owner's, whatever the first word.
+        const char* writing[]={"/Lookout/Logs/Scan journals/lookout_journal_091.txt","/Lookout/Logs/Coverage/lookout_coverage_091.csv","/Lookout/Logs/Nodes/lookout_nodes_091.csv",
+                               "/Lookout/Logs/Clients/lookout_clients_091.csv","/Lookout/Logs/Channels/lookout_channels_091.csv"};
+        for(const char* folder:{"/Lookout/Logs/Scan journals","/Lookout/Logs/Coverage","/Lookout/Logs/Nodes","/Lookout/Logs/Channels","/Lookout/Logs/Captures","/Lookout/Drives/Drive 030"})fs::create_directories(on(folder));
+        for(const char* each:logs)spit(on(each),"made up");
+        for(const char* each:stays)spit(on(each),"made up");
+        for(const char* each:writing)spit(on(each),"made up");
+        const auto nowOpen=[&](const char* page) {for(const char* each:writing)if(!strcasecmp(page,each))return true;return openNow(page);};
+        assert(cf::purge(root,nowOpen)==std::size(logs));
+        for(const char* each:logs)assert(!fs::exists(on(each)));
+        for(const char* each:stays)assert(fs::exists(on(each)));
+        for(const char* each:writing)assert(fs::exists(on(each)));
+        assert(fs::exists(on(open)) && cf::purge(root,nowOpen)==0);
+        for(const char* each:stays)fs::remove(on(each));
+        for(const char* each:writing)fs::remove(on(each));
+        fs::remove_all(on("/Lookout/Drives/Drive 030"));
+    }
     // Left for the computer's tools: a match log of the last ride, a POI in it.
     {
         std::string log=manager::matches::header;char text[manager::matches::rowRoom];

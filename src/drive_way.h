@@ -1,7 +1,11 @@
 #pragma once
 // The way driven, drawn by the board in a room a page gives it: DRIVE's body. A board with map squares draws
 // it over a map (manager_way.h); one without gives none, and the page is as it was.
+#include "skateboard/presentation.h"
 #include "skateboard/runtime.h"
+#include <algorithm>
+#include <array>
+#include <cstring>
 namespace lookout {
 // A button or a chip laid over the way: tall enough for a caption over a figure in the page's text, and wide
 // enough for its word.
@@ -75,9 +79,12 @@ inline OverClear overClear(skateboard::Rect room,int scale,const char* second,in
     }
     return {{box(left,under,end,o.status.y-gap),box(room.x+gap,under,end,o.counts.y-gap),box(left,o.second.y+high,std::min(right,o.channels.x-gap),foot)},3};
 }
+// The button at the head's left of a room with a map in it: DRIVE's FOLLOW, and CLOSER on a saved drive's.
+inline skateboard::Rect overButton(skateboard::Rect room,int scale) {return {room.x+6,room.y+overDrop(room)+6,overColumn(scale),overHigh(scale)};}
 struct DriveWay {
     virtual void room(skateboard::Rect room,int textScale)=0;  // Where to draw, in the page's own measure. Asked often: nothing is done for the same room again.
     virtual void clear(const skateboard::Rect*,std::size_t) {}  // The parts of it the page leaves clear, on a small screen. None: all of it is to be used.
+    virtual void rest() {}                                      // Another page has what it draws from: it draws nothing until moved() is asked again.
     virtual bool moved(uint32_t nowMs)=0;                       // True once when what it draws has changed.
     virtual void paint(skateboard::Painter& p,const skateboard::Theme& t) const=0;
     virtual void addHits(skateboard::HitList& hits) const=0;    // Its own buttons, if it has any.

@@ -4,8 +4,8 @@
 // A log's file is <stem>_NNN.<extension>, and a new one takes the first number that is free.
 // Asking the card whether each name exists, one after another, searched the folder afresh for
 // every one: with some hundreds of files that was seconds for each writer, with the bus held
-// that the display shares, and the pages stood still (measured 2026-12-08, a write to the
-// display waited 12.8 s). One pass over the folder's names tells the same thing.
+// that the display shares, and the pages stood still (a write to the display
+// waited more than ten seconds). One pass over the folder's names tells the same thing.
 #include <bitset>
 #include <cstddef>
 #include <cstring>

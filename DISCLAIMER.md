@@ -25,14 +25,17 @@ hobby project, not a safety device.
 **A handheld** only listens from the factory. It transmits when you turn PASSIVE SCAN off, turn on NODES, SHARE POSITION or the
 phone bridge, connect a Chameleon Ultra, or tap SEND to upload.
 
-- **SHARE POSITION** says where the handheld is, and hands a 4.3" board the networks and devices it hears, for as long as it is on. Between
+- **SHARE POSITION** says where the handheld is, and hands a 4.3" board the networks and devices it hears, for as long as it is on. Of a drone it hears that is also
+  what the drone broadcasts about itself: where it is and where its pilot is. Between
   [paired boards](docs/PAIR_YOUR_BOARDS.md) it is encrypted. Without pairing, anyone near with the right radio can read it.
 
 **The 4.3" board** transmits from its first start, because NODES starts on there: it answers nodes and handhelds near it. It also
 says each alert out loud by radio for the handhelds beside it, up to 24 times, with the address and name of what it found. Paired,
-only your own boards can read that. SEND ALERTS in SETTINGS, NODES + PHONE, PAIRING switches it off.
+only your own boards can read that. SEND ALERTS in SETTINGS, NODES + PHONE, PAIRING switches it off. Of a drone it told you of it also passes on what the
+drone broadcasts about itself, which includes where it is and where its pilot is; the same switch stops that.
 
-**A powered node** calls for a handheld or a 4.3" board.
+**A powered node** calls for a handheld or a 4.3" board, and hands that board what it hears. Of a drone that includes where it is and where its
+pilot is. Unless your boards are paired, anyone near with the right radio can read it.
 It asks for scan responses only on that board's instruction. It returns to passive scanning after
 15 unanswered visits.
 Powering off the handheld was desk-checked only. If its saved settings cannot be read at power-on it starts as from

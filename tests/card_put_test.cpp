@@ -2,6 +2,7 @@
 // answers and a card of memory out. Made-up contents only.
 #include "card_put.h"
 #include "node_update_plan.h"
+#include "own_watch.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -163,8 +164,9 @@ int main() {
             plan::imagePath(path,sizeof path,board);assert(find(path+1,std::strlen(path+1)));
             plan::descriptionPath(path,sizeof path,board);assert(find(path+1,std::strlen(path+1))->most==descriptionMost);
         }
-        // The names file, two files a board, and the card pack's list and notice.
-        assert(sizeof allowed/sizeof allowed[0]==1+2*plan::boardCount+2*2+2);
+        // The names file, two files a board, the holder's own watch names, and the card pack's list and notice.
+        assert(sizeof allowed/sizeof allowed[0]==1+2*plan::boardCount+2*2+1+2);
+        assert(watchMost==lookout::ownwatch::fileMost && find(lookout::ownwatch::fileName,std::strlen(lookout::ownwatch::fileName))->most==watchMost);
         assert(find("lookout_card.json",17)->most==textMost && find("vendors_notice.txt",18)->most==textMost);
         for(const Allowed& one:allowed)assert(std::strlen(one.name)<nameMost);
         const Bytes small=madeUp(10,1);

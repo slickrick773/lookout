@@ -7,8 +7,8 @@ namespace lookout {
 // lower the card's select line, move a byte and wait: the board's, or a stand-in at the desk.
 //
 // It follows the card library's own first steps, because a card can mount on a whole attempt
-// and still not answer a hastier question (a handheld, 2026-12-12: 21 asked, none
-// answered, the card found only by the sixth-try rule, 22 s after it was lost). Which of the
+// and still not answer a hastier question (one card: 21 asked, none
+// answered, and it was found only by the sixth-try rule, 22 s after it was lost). Which of the
 // differences that card minded is not known, so all three are taken up:
 //   - twenty bytes of clocks before the reset command, where there were ten;
 //   - the card is waited for, select low, until it lets the line go, before each command;

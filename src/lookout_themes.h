@@ -149,7 +149,7 @@ inline constexpr std::array<skateboard::ThemeEntry,18> themeChoices{{
     {"crew-7","CREW",&crewSeven},{"crew-8","CREW",&crewEight},{"crew-9","CREW",&crewNine}
 }};
 // Of the first ten, nine are everyone's; the sixth keeps its place in the list, so no saved setting
-// moves, but is a crew theme since 2026-12-17. Bit 0 of the saved crew setting
+// moves, but is a crew theme. Bit 0 of the saved crew setting
 // opens the eleventh, and so on to the fifteenth; bit 5 opens the sixth.
 inline constexpr std::size_t openThemes=10,crewSixAt=8,crewThemes=9;
 // The theme a crew code opens, by the code's place in crewCodes (crew_app.h).

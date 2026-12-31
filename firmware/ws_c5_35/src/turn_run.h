@@ -20,7 +20,7 @@ struct Faced {float degrees;uint32_t ms;bool wifiHasRadio,turns;};   // The last
 static Faced ring[32];static uint32_t head=0,tail=0;       // About 0.6 s of them.
 static uint32_t reads=0,failed=0,gaps=0;static float drift=0;static bool rested=false;
 // The gyro's drift as last measured at a rest, kept from one FIND to the next and across a restart
-// (seen on a handheld, 2026-12-17: in the hand the first rest came after 115 s, and once not in a minute,
+// (in the hand the first rest can be two minutes in coming,
 // the needle creeping half a degree a second meanwhile). Degrees a second on each of its axes.
 static std::array<float,3> known{};static bool haveKnown=false,knownFresh=false;static std::array<float,3> stored{};
 static lookout::radarhop::Moving moving;                   // Is the holder turning: for RADAR's quick listening (radar_hop_run.h).

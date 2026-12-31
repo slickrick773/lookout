@@ -10,7 +10,7 @@
 // so that nobody needs a card reader. This is the handheld's half as pure logic: lines in,
 // answers out, and the card behind an interface a desk test fills with memory. The computer's
 // halves are tools/card_send.py and web/flasher/card_put.mjs. docs/CARD_OVER_USB.md has the
-// whole of it. Desk-built: on no board yet.
+// whole of it.
 //
 // Every line the computer sends is printable text, so a file's own line ends and zero bytes
 // never reach the port as themselves:
@@ -42,6 +42,7 @@ constexpr uint32_t imageMost=3264u*1024u;          // As src/node_update_plan.h:
 constexpr uint32_t descriptionMost=1023;           // The handheld reads a description into 1,024 bytes.
 constexpr uint32_t vendorsMost=8u*1024u*1024u;     // Makers' names: 2.7 MB when this was written.
 constexpr uint32_t boardMost=0x5f0000u;               // The 4.3" board's own image: what one of its two places holds (partitions_ota.csv).
+constexpr uint32_t watchMost=2048;                 // The holder's own watch names: as much as is read of them (src/own_watch.h).
 constexpr uint32_t textMost=64u*1024u;             // The pack's list and notice: a few kilobytes of text.
 inline constexpr Allowed allowed[]={
     {"vendors.bin",vendorsMost},
@@ -50,6 +51,7 @@ inline constexpr Allowed allowed[]={
     {"lookout_node_3.bin",imageMost},{"lookout_node_3.upd",descriptionMost},
     {"lookout_board_1.bin",boardMost},{"lookout_board_1.upd",descriptionMost},   // That board's update (tools/board_image.py).
     {"lookout_board_2.bin",boardMost},{"lookout_board_2.upd",descriptionMost},   // The handheld's.
+    {"lookout_watch.txt",watchMost},
     {"lookout_card.json",textMost},{"vendors_notice.txt",textMost},     // The card pack's list and its notice (tools/card_pack.py).
 };
 constexpr std::size_t nameMost=24;                 // Longer than any name above.

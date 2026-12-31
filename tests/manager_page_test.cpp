@@ -1,5 +1,6 @@
 // The manager's first page: what it knows from a handheld's Position frames, and how it draws it.
 // Made-up places, all within a degree of nought.
+#include "driven_way.h"
 #include "manager_page.h"
 #include <cassert>
 #include <cstdio>
@@ -67,20 +68,83 @@ int main() {
         const auto heard=h.heard();say(on);assert(h.route().pointCount==1 && h.route().points[0].north==h.route().last.north && !h.route().points[0].gap && h.places()==1 && h.heard()==heard+1);
         for(int i=0;i<4;++i)say(on);
         assert(h.route().pointCount==5);
-        // Ended: the drive stays, and goes on, until another is begun.
-        say(off);say(off);assert(h.route().pointCount==7);say(on);assert(h.route().pointCount==1);
+        // Ended: the drive stays, its end the last place heard while it was recording, and does not go on while the board is about there. Another begun: the way is that one's.
+        const auto end=h.route().last;assert(!h.finished());say(off);assert(h.finished() && h.route().pointCount==5);
+        say(off);say(off);assert(h.finished() && h.route().pointCount==5 && h.route().last.north==end.north);
+        say(on);assert(!h.finished() && h.route().pointCount==1);
         // Begun with no fix: what was drawn stays until the drive's first place, which nothing is joined to.
         for(int i=0;i<3;++i)say(on);
-        say(off);say(blind);say(blind);assert(h.route().pointCount==5);say(on);assert(h.route().pointCount==1 && !h.route().points[0].gap);
+        say(off);assert(h.finished());say(blind);say(blind);assert(!h.finished() && h.route().pointCount==4);say(on);assert(h.route().pointCount==1 && !h.route().points[0].gap);
         // Begun with no fix and ended with none: nothing was driven, and nothing is cleared.
-        say(on);say(off);say(blind);say(0);say(off);assert(h.route().pointCount==4);
+        say(on);say(off);assert(h.finished() && h.route().pointCount==2);say(blind);say(0);north-=0.0015;assert(h.finished());say(off);assert(h.finished() && h.route().pointCount==2);
+        // Ended with no fix: the end is the last place there was, and a fix found close by leaves it there.
+        say(on);say(on);say(0);assert(h.finished() && h.route().pointCount==2);say(off);assert(h.finished() && h.route().pointCount==2);
         // A silence, or a fix lost, in the middle of a drive is a break in it and not a new one.
         say(on);say(on);now+=20000;n+=20;say(on);assert(h.route().pointCount==3 && h.route().points[2].gap);say(blind);say(on);assert(h.route().pointCount==4 && h.route().points[3].gap);
         // The handheld restarted in a drive: it says it is not recording, and what it begins then is another.
-        n=0;say(off);assert(h.route().pointCount==5);say(on);assert(h.route().pointCount==1);
+        n=0;say(off);assert(h.finished() && h.route().pointCount==4);say(on);assert(h.route().pointCount==1);
         // And so with the first word heard of it saying that it records already; numbers that go round, or ten minutes unheard, are no restart.
         n=900;say(on);say(on);assert(h.route().pointCount==3);n=0;say(on);assert(h.route().pointCount==1);
         {Heard far;uint32_t t=0;for(const uint16_t number:{65534,65535,0,1,900}){++t;assert(far.take(one,at(0.5+0.0005*t,0.5,number,on),t*1000));}assert(far.route().pointCount==5);}
+        // The end left by the handheld's 150 metres: the finished way and its flag go, and the way is anew from there, as with nothing recorded.
+        {
+            constexpr double metre=1/111320.0;static_assert(lookout::drives::DrivenWay::leftM==150);
+            Heard left;uint32_t t=0;uint16_t number=0;const auto word=[&](double metres,uint8_t marks,uint32_t after=1000) {t+=after;assert(left.take(one,at(0.5+metres*metre,0.5,++number,marks),t));};
+            for(int i=0;i<=20;++i)word(i*20,on);
+            word(400,off);assert(left.finished() && left.route().pointCount==21);
+            for(int i=0;i<600;++i){word(400+(i%8)*20,off);assert(left.finished() && left.route().pointCount==21);}      // Parked for ten minutes, and its fix wanders.
+            assert(left.route().last.north==lookout::drives::Route::millionths(0.5+400*metre));
+            word(555,off);assert(!left.finished() && left.route().pointCount==1 && !left.route().points[0].gap);
+            word(575,off);assert(!left.finished() && left.route().pointCount==2);
+            word(595,on);assert(left.route().pointCount==1);word(615,on);
+            // The word of the end after some seconds missed, or half a minute: the end is the last place heard before it, and nothing is joined to it.
+            const auto flagAt=[&](double metres) {return left.finished() && left.route().last.north==lookout::drives::Route::millionths(0.5+metres*metre);};
+            word(815,off,9000);assert(flagAt(615) && left.route().pointCount==2);
+            word(835,on);word(855,on);word(1200,off,Heard::otherAfterMs);assert(flagAt(855) && left.route().pointCount==2);
+            // It is left by the same distance from where the handheld was first heard after it.
+            word(1340,off);assert(flagAt(855));word(1060,off,60000);assert(flagAt(855));
+            word(1355,off);assert(!left.finished() && left.route().pointCount==1);
+            // CLEAR TRAIL, or another handheld followed, and there is no end to mark.
+            word(1210,on);word(1230,off);assert(left.finished());left.clearTrail();assert(!left.finished());word(1240,off);assert(!left.finished());
+            word(1250,on);word(1270,off);assert(left.finished());t+=Heard::otherAfterMs;assert(left.take(two,at(0.2,0.2,7),t) && !left.finished());
+        }
+        // A finished drive and silence, beside what the handheld itself draws (driven_way.h): ten minutes at 15 m/s, unheard for the last of
+        // it, then parked and STOP. Both keep the line and the flag, and the board's stands where the drive was last heard.
+        for(const unsigned silent:{0u,20u,29u,30u,31u,60u,590u}) {
+            constexpr double metre=1/111320.0;
+            Heard board;lookout::drives::DrivenWay own;own.placed(0.5,0.5,false,1);own.recorded(true);
+            uint32_t t=1000;uint16_t number=0;double metres=0,heardAt=0;
+            const auto place=[&] {return 0.5+metres*metre;};
+            for(unsigned i=0;i<600;++i) {
+                metres+=15;t+=1000;++number;own.tracked(place(),0.5,15,t);own.placed(place(),0.5,true,1);
+                if(i<600-silent){assert(board.take(one,at(place(),0.5,number,on),t));heardAt=place();}
+            }
+            const auto before=board.route().pointCount;own.recorded(false);
+            for(int i=0;i<600;++i) {                              // And ten minutes parked, its fix wandering.
+                const double here=place()+(i%8)*15*metre;t+=1000;++number;
+                assert(board.take(one,at(here,0.5,number,off),t));own.placed(here,0.5,false,1);
+                assert(own.finished() && board.finished() && board.route().pointCount==before && board.route().last.north==lookout::drives::Route::millionths(heardAt));
+            }
+            metres+=200;t+=1000;++number;assert(board.take(one,at(place(),0.5,number,off),t));own.placed(place(),0.5,false,1);
+            assert(!own.finished() && !board.finished() && board.route().pointCount==1);
+        }
+        // STOP pressed and driven on, the next word heard so many seconds later: the flag is at the drive's end all the same.
+        for(const unsigned gap:{1u,5u,10u,20u,29u,45u}) {
+            constexpr double metre=1/111320.0;Heard board;uint32_t t=1000;uint16_t number=0;double metres=0;
+            for(int i=0;i<200;++i){metres+=15;t+=1000;assert(board.take(one,at(0.5+metres*metre,0.5,++number,on),t));}
+            const int32_t last=lookout::drives::Route::millionths(0.5+metres*metre);
+            metres+=15*gap;t+=1000*gap;number=static_cast<uint16_t>(number+gap);assert(board.take(one,at(0.5+metres*metre,0.5,number,off),t));
+            assert(board.finished() && board.route().last.north==last);
+        }
+        {   // A new recording with no fix yet, as in a garage: no flag from its first word on, on either; the old line waits for the first place.
+            constexpr double metre=1/111320.0;Heard board;lookout::drives::DrivenWay own;uint32_t t=1000;uint16_t number=0;
+            own.recorded(true);
+            for(int i=0;i<20;++i){t+=1000;assert(board.take(one,at(0.5+i*20*metre,0.5,++number,on),t));own.tracked(0.5+i*20*metre,0.5,20,t);own.placed(0.5+i*20*metre,0.5,true,1);}
+            own.recorded(false);t+=1000;assert(board.take(one,at(0.5+380*metre,0.5,++number,off),t) && board.finished() && own.finished());
+            own.recorded(true);
+            for(int i=0;i<30;++i){t+=1000;assert(board.take(one,at(0,0,++number,blind),t) && !board.finished() && !own.finished() && board.route().pointCount==20);}
+            t+=1000;assert(board.take(one,at(0.5+400*metre,0.5,++number,on),t) && !board.finished() && board.route().pointCount==1);
+        }
         // First heard with a recording under way: from there on.
         Heard late;assert(late.take(one,at(0.5,0.5,9,on),1) && late.take(one,at(0.5005,0.5,10,on),1000) && late.route().pointCount==2);
         // Another handheld's recording, not followed, clears nothing of this one's.

@@ -179,7 +179,7 @@ int main() {
     }
 
     // A network on channel 6 whose loudest place lies low in it is still named channel 6: the channel is read at
-    // the middle of what is loud, not at the one loudest place (it read "CH 5" on a board, 2026-12-18).
+    // the middle of what is loud, not at the one loudest place (it read "CH 5" on a board).
     {
         using lookout::SpectrumPage;
         auto w=std::make_unique<Sweep>(0);auto t=std::make_unique<Transform>();auto land=std::make_unique<lookout::SpectrumTerrain>();

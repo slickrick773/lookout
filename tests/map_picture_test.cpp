@@ -104,9 +104,12 @@ void same(Picture& p,Filler& fill,SquareCache<Kept>& kept,const Shape& shape,con
     static MapTrail a,b;                                   // As the page's: kept from one placing to the next.
     a.over(over);b.over(over);
     const MapTrail::Spot spots[]={{route.last.north*1e-6+0.0002,route.last.east*1e-6+0.0003,false}};
+    // Around: a little way back from the end, so that the way runs through the room and off it.
+    const auto back=[&](MapTrail& m) {if(view==MapTrail::View::Around)m.around(squares::share(route.last.north*0.9e-6+route.points[0].north*0.1e-6,route.last.east*0.9e-6+route.points[0].east*0.1e-6),14);};
+    back(a);back(b);
     const bool there=a.place(shape.room,2,route,&kept,view,spots,1);
     b.place(shape.room,2,route,&p,view,spots,1);
-    fill.all();
+    fill.all();back(b);
     const bool also=b.place(shape.room,2,route,&p,view,spots,1);
     assert(there==also && a.miss()==b.miss());
     if(!there)return;
@@ -126,7 +129,7 @@ void asKept() {
     const auto none=[](uint8_t,uint32_t c,uint32_t r) {return (c+r)%3==0;};
     for(int turn=0;turn<2;++turn) {
         cards(1u<<0|1u<<3|1u<<10|1u<<12|1u<<14|1u<<16,turn?+none:nullptr);
-        for(const auto& shape:shapes)for(const auto view:{View::Whole,View::Following}) {
+        for(const auto& shape:shapes)for(const auto view:{View::Whole,View::Following,View::Around}) {
             for(int i=0;i<12;++i) {
                 const double north=roll(1800)*1e-3-0.9,east=roll(1800)*1e-3-0.9,far=(i%4==0?0.05:0.003)*(roll(200)-100)/100;
                 same(p,fill,kept,shape,ride(north,east,north+far,east-far*0.7,10),view,i%2);

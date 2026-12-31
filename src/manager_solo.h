@@ -7,7 +7,7 @@
 //
 // A handheld says its place once a second, and three stays with their rests take about a second too: left to
 // themselves the two fall into step, and the board is away at every word for as long as they stay so (seen on
-// the board, 2026-12-27: forty seconds without one). So the board is home whenever the next word is due, going by
+// the board: forty seconds without one). So the board is home whenever the next word is due, going by
 // the last one heard; and with none heard its stays begin unevenly, so that no beat of theirs can hide a handheld.
 //
 // Solo says when to scan and which channel is next. SoloList keeps what one stay heard, each network once, and

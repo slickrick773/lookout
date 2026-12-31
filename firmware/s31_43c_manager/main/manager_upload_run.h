@@ -62,7 +62,7 @@ static void onEvent(void*,esp_event_base_t base,int32_t id,void* data) {
     if(base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED) {
         addressed.store(false);
         // Only while the network is wanted: the board's own leaving ends in this event too, and its reason (36, station leaving)
-        // was put over the one that said why the joining failed (2026-12-27).
+        // was put over the one that said why the joining failed.
         if(data && wanted.load()) {
             const uint32_t why=static_cast<wifi_event_sta_disconnected_t*>(data)->reason;
             uint32_t none=0;firstReason.compare_exchange_strong(none,why);lastReason.store(why);

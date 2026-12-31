@@ -162,6 +162,8 @@ def one_file(work):
     os.makedirs(town)
     squares(town, box, (12, 13, 14), "(C) A MADE-UP MAP, NOT A PLACE")
     run("make", town, "--name", "MADE-UP TOWN", "--source-date", "2026-12-20", "--box", *map(str, box), "--style", "LOOKOUT DARK 1")
+    for hidden in (("14", ".DS_Store"), ("14", "._" + os.listdir(os.path.join(town, "14"))[0]), ("._14",)):    # A Mac's own, as it leaves them on a card.
+        open(os.path.join(town, *hidden), "w").close()
     code, said = run("pack", town)
     path = os.path.join(work, "one", "made-up-town.map")
     assert code == 0 and "read back whole" in said and os.path.exists(path) and not os.path.exists(path + ".part"), said

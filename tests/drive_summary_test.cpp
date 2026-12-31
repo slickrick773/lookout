@@ -1,6 +1,7 @@
 // What a drive came to (src/drive_summary.h): made-up drives written by the recording's own
 // formatters, read back in pieces of every awkward size, whole and cut short.
 #include "drive_summary.h"
+#include "own_watch.h"
 #include "skateboard/core/wigle.h"
 #include <cassert>
 #include <set>
@@ -89,6 +90,20 @@ int main() {
         // More than there is room for: the first ones stand, and it says there were more.
         rows.clear();for(uint8_t i=0;i<40;++i)wifi({2,0,0x5e,0,1,i},"",-60,10);
         reader.clear();feed(rows,5000,false);assert(route.markCount==drives::Route::mostMarks && route.more && !route.any);
+        // Of those that are on the holder's own list alone the last make way for Lookout's own, and it says so. One of both lists is Lookout's.
+        {
+            static OwnWatch own;auto* to=own.spare();lookout::ownwatch::Parser parser(*to);const std::string text="address=02:00:60\naddress=02:00:5E:00:01:07\n";
+            parser.take(text.data(),text.size());parser.end();own.use();
+            Watchlist both=list;both.own=&own;reader.route(&route,&both);
+            rows.clear();for(uint8_t i=0;i<40;++i)wifi({2,0,0x60,0,1,i},"UNIT",-60,10);
+            for(uint8_t i=0;i<9;++i)wifi({2,0,0x5e,0,1,i},"",-60,10);
+            reader.clear();feed(rows,5000,false);assert(route.markCount==drives::Route::mostMarks && route.more);
+            for(uint8_t i=0;i<drives::Route::mostMarks;++i){const auto& m=route.marks[i];assert(m.address[2]==(i<23?0x60:0x5e) && m.address[5]==(i<23?i:i-23) && m.his==(i<23));}
+            rows.clear();for(uint8_t i=0;i<40;++i)wifi({2,0,0x5e,0,1,i},"",-60,10);
+            wifi({2,0,0x60,0,1,1},"UNIT",-60,10);reader.clear();feed(rows,5000,false);
+            for(const auto& m:route.marks)assert(m.address[2]==0x5e);
+            reader.route(&route,&list);
+        }
         // A gap needs a point before it. The first point never starts a break.
         route.clear();route.point(0,0,true);route.point(0,0,true);
         assert(route.pointCount==2 && !route.points[0].gap && route.points[1].gap);

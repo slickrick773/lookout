@@ -60,7 +60,7 @@ class RadarPage final : public skateboard::Screen {
 public:
     // Drawn; tappable; lit at once in one strip. The kit's list of places to tap holds 48 (HitList::capacity), and
     // the four filters, the header, its symbols, the arrow back and the bar come after the marks: with 40 marks
-    // they found it full and the board took no tap on them (2026-12-18). tests/radar_test.cpp holds the sum.
+    // they found it full and the board took no tap on them. tests/radar_test.cpp holds the sum.
     static constexpr std::size_t most=256,touchable=28,glows=128;
     explicit RadarPage(const RadarView& view):v_(view) {}
     // `big`: a wide screen with room either side of the scope (800 by 480). The scope is in the middle; the counts

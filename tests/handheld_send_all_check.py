@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The handheld's count of what SEND ALL would send, taken as it is written and run at the desk.
 
-It fails if the handheld's count() returns nothing for drives that are due, as it did from 2026-12-16 to
-2026-12-25. It takes count() word for word out of firmware/ws_c5_35/src/upload_run.h, compiles it against
+It fails if the handheld's count() returns nothing for drives that are due, as it once did for
+nine days. It takes count() word for word out of firmware/ws_c5_35/src/upload_run.h, compiles it against
 src/upload_plan.h with made-up stand-ins for the card, and asks it about a card that holds two recordings no
 service has had. Nothing of the handheld is changed. Made-up keys.
 

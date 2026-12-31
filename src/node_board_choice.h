@@ -3,7 +3,7 @@
 //
 // A node used to work for whoever last sent it an Assign. With two boards in reach it fell to one or the other
 // by chance, and one visit its own board missed was enough to move it: it said that Hello to everyone, and
-// whoever answered had it (seen on the bench, 2026-12-24 and 25: a handheld with its NODES on took nodes from
+// whoever answered had it (a handheld with its NODES on took nodes from
 // the board managing them, three times in one evening). Now a board says its standing (Skateboard's
 // core/node_link.h: off, on, take all) and a node goes by it:
 //

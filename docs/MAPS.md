@@ -1,113 +1,223 @@
-# Maps on Lookout
+# Maps, plate readers and city cameras
 
-Put a map on the card and DRIVE shows it under the way you drove. It works on the handheld and on the 4.3" board, with no phone and no internet.
+You make two files on a computer, once and free, and put them on the card of the handheld or the 4.3" board. They give you:
 
-No map comes with Lookout, because everybody drives somewhere else. You make your own once, free, on a Mac or a Linux computer.
+- **A map** under the way you drive, with no phone and no internet.
+- **Marks** where volunteers have mapped plate readers and police and city cameras.
+- **A word before you pass a mapped camera,** about ten seconds ahead.
 
-**You need:** a handheld on v0.8.0 or later, or a 4.3" board on v0.7.0 or later (v0.8.0 for plate readers), a microSD card formatted FAT32, a card reader, and a GPS on the handheld. A map does not go
-to the card through the board's cable.
+None of it comes with Lookout, because everybody drives somewhere else.
 
-## Make a map
+## What you need
 
-1. **Get the map's data.** Download your state or country as an `.osm.pbf` file from [Geofabrik](https://download.geofabrik.de/). It is
-   OpenStreetMap's data.
-2. **Pick your area.** Four numbers in degrees: its south, west, north and east edges. On
-   [openstreetmap.org](https://www.openstreetmap.org/export), Export shows them for what is on the screen. Start with one city.
-3. **Get this project's files.** On its GitHub page: Code, Download ZIP. Unzip it and open a terminal in that folder.
-4. **Set up the tool, once.** On a Mac with [Homebrew](https://brew.sh):
+- Lookout v0.9.0 or later on the board. v0.8.0 has only the map and the plate readers' marks.
+- A microSD card formatted FAT32, and a card reader.
+- A Mac, or a computer with Ubuntu. **The map maker does not run on Windows:** a friend's Mac will do.
+- A GPS on the handheld.
+- **For the 4.3" board, a handheld close by:** the board has no GPS. On the handheld open SETTINGS, NODES + PHONE, FLEET, and turn on **NODES** and
+  **SHARE POS**. On a new one both are off. Until you [pair the two](PAIR_YOUR_BOARDS.md), anyone near can read where you are.
+  [More](BOARD_43.md#set-it-up).
 
-   ```sh
-   brew install cairo pkg-config
-   ```
+## Make them
 
-   On Ubuntu:
-
-   ```sh
-   sudo apt install python3-venv python3-dev gcc libcairo2-dev pkg-config
-   ```
-
-   Then on either:
-
-   ```sh
-   python3 -m venv build/map-tools
-   . build/map-tools/bin/activate
-   python3 -m pip install numpy pycairo
-   ```
-
-5. **Make it.** Put the card in the computer, then:
+1. **Get your state's map data.** Open [Geofabrik's list](https://download.geofabrik.de/). For a US state press North America, then United States
+   of America. Beside your state, or your country, press **.osm.pbf**. Wait until it has finished.
+2. **Get this project's files.** On [its GitHub page](https://github.com/slickrick773/lookout) press **Code**, then **Download ZIP**. Open the ZIP
+   so that it becomes a folder.
+3. **Open a terminal in that folder.** It is a window where you type a line and press Enter.
+   - On a Mac: open the app named Terminal. Type `cd` and a space, drag the folder into the window, and press Enter.
+   - On Ubuntu: open the folder, right-click an empty part of it, and choose Open in Terminal.
+4. **Put the card in the computer.**
+5. **Paste this line and press Enter.** It starts the map maker:
 
    ```sh
-   python3 tools/make_map.py illinois-latest.osm.pbf "CHICAGO" --box 41.80 -87.75 41.95 -87.58 --card /Volumes/CARD
+   python3 tools/map_helper.py
    ```
 
-   Put your own file, map name, four numbers (south, west, north, east) and card in place of these. Give the
-   file's whole path, such as `~/Downloads/illinois-latest.osm.pbf`, unless you moved it into this folder. A card is under `/Volumes` on a
-   Mac, and under `/media/` and your user name on Ubuntu. The tool draws the map, puts it on the card as `maps/chicago.map` and reads it back. A state's file takes a few minutes.
-6. **Eject the card**, put it in the board, and restart the board.
+   If it says that something is missing, paste the lines it shows one at a time, and wait for each to finish. The last one starts it again.
+   - If you are asked for your computer's password, type it and press Enter. **Nothing shows while you type.**
+   - If you are asked whether to continue, type `y` and press Enter.
+   - If a Mac asks whether Terminal may use your Downloads folder or the card, allow it.
+6. **Answer its questions.**
+   - **Which state file?** Type its number, or drag the file into the window.
+   - **Which town?** Type its name. If several have that name, it lists them.
+   - **How much of it?** The town itself, or about ten miles round it too.
+   - **Which card?** Type its number. 0 leaves the files on the computer.
+   - **A list of your own?** Type no, unless you have [made one](#add-a-list-of-your-own).
+7. **Read what it says it will do, and type yes.** It takes minutes, not seconds. To stop, hold Ctrl and press C once.
+8. **Eject the card, put it in the board, and restart the board.** DRIVE shows the map once you are in that area.
 
-In a new terminal, run the `activate` line again before making another map.
+The card's `maps` folder now has your map, and `cameras.cam`, which holds the marks of the whole state file. An older `cameras.cam` and a map of the
+same name are replaced. Nothing else on the card is touched.
 
-**How much room:** a wide map of 10,187 squares is 51 MB on the card. While it is being drawn it needs about thirty times that on the computer.
+- **A second board:** copy both files from `lookout-maps`, a folder inside this project's folder, into a folder named `maps` on its card.
+- **A second town:** do steps 3 to 8 again. A board reads up to sixteen maps and one `cameras.cam`.
+- **Newer marks:** download the state's file again, then do steps 3 to 8. **No marks:** delete `cameras.cam` from the card.
+- **The map stops where your state file stops.** Past the state line it is blank.
 
-**How many:** up to sixteen maps on a card. Each board reads its own card, so for two boards, copy the `maps` folder to both.
+<a id="plate-readers-on-the-map"></a>
 
-## On the handheld
+## Cameras on the map
 
-With a map on its card, DRIVE opens on it.
+A mark means that somebody mapped a camera there on [OpenStreetMap](https://www.openstreetmap.org/copyright), the map of the world that volunteers
+make. Lookout did not hear it.
 
-- **An arrow** is you, moving, and points the way you go. **A dot** is you, stopped. **The checkered flag** is the end of the drive you just
-  finished; it goes once you have left that spot.
-- **FOLLOW** keeps you in the middle. Without it, the page shows the whole drive, until that is too long for the map; then it keeps
-  you in the middle too.
-- **CHANNELS** shows the channel strips in place of the map. **MAP** brings it back.
-- After a start the map can take half a minute: the makers' names are read from the card first.
-- A saved drive's own page shows its track with no map under it.
-
-On the 4.3" board the place is the handheld's, told by radio. A new recording starts a new line, as on the handheld. It has no
-flag, and after STOP the line goes on with you. The dot there
-can also mean the handheld has not been heard for thirty seconds.
-
-## If there is no map
-
-| DRIVE says | Why |
+| Mark | What it is |
 | --- | --- |
-| Nothing: only the channels, as before | The handheld found no map. It must be a `.map` file in the card's `maps` folder |
-| NO MAP ON THE CARD | The same, on the 4.3" board |
-| NO MAP PACK COVERS THIS PLACE | You are outside the area you picked |
-| NO PLACE HEARD YET | No GPS fix yet. On the 4.3" board also: no handheld heard. Turn SHARE POSITION on, on the handheld |
+| A hollow diamond | A plate reader. Closer in, a line points each way it looks, if the mapper said so |
+| A solid triangle, point down | A police or city camera: mapped as run by a police department, or by a town, city, village or county itself |
+| A diamond with a solid middle | Both here, on one pole or too close together to draw apart. Come closer |
+| A question mark | A place from your own list. Nobody has confirmed a camera there |
+
+- **No mark does not mean no camera.** Many are not mapped, some have been moved, and some are gone.
+- Not marked: traffic cameras, a shop's or a home's, and any but a plate reader whose mapper did not say who runs it.
+- Zoomed out, the triangles and question marks go first, then the plate readers, and the page says so. Press FOLLOW, or CLOSER on a saved drive.
+- A question mark too close to a camera's mark is not drawn until you come closer.
+- SETTINGS, ABOUT says how many of each the file holds and how old it is.
+
+## Add a mark that is missing
+
+You add it to OpenStreetMap, and then it is there for everybody.
+
+1. **Go by what you have seen yourself.** Do not copy from another map or a list: OpenStreetMap does not take that without permission.
+2. On [openstreetmap.org](https://www.openstreetmap.org/) press **Sign Up**. It is free, and the name you pick is shown beside what you add.
+3. Zoom in close on the place and press **Edit**. Press **Point**, then click where the pole stands.
+4. In the box on the left type `surveillance`, and choose **Surveillance**.
+5. Under **Surveillance Type** choose **Automatic License Plate Reader**, or **Camera** for any other.
+6. Under **Direction** type which way it looks, if you know: 0 is north, 90 east, 180 south, 270 west.
+7. **For a police or city camera, say who runs it,** or Lookout leaves it out. At the bottom, under **Tags**, press the plus sign. Type
+   `operator` on the left, and who it is on the right, such as `Example Police Department` or `City of Example`.
+8. Press **Save**, say in a few words what you added, and press **Upload**.
+
+If a camera is gone for good, click its point in the same editor and delete it. A day or two later, download your state's file again and do steps 3
+to 8 of [Make them](#make-them).
+
+## Add a list of your own
+
+Some towns publish where they paid for cameras. Such places get a question mark on your map, because a purchase on paper is not a camera on a pole.
+
+1. **Write the list** in Text Editor on Ubuntu, or in TextEdit on a Mac, where you first choose **Format, Make Plain Text**. One place to a line:
+   latitude, a comma, longitude. After a second comma you can write yourself a note. Two made-up places:
+
+   ```text
+   0.501,0.502,corner of First and Main
+   0.507,0.498,by the library
+   ```
+
+   For the two numbers, zoom in close on [openstreetmap.org](https://www.openstreetmap.org/), right-click the place and choose **Show address**.
+   They are on the left, in that order. In America the second begins with a minus: keep it.
+2. **Save it** as `my-list.txt`.
+3. **Do steps 3 to 8 of [Make them](#make-them).** When it asks for a list of your own, type yes, and drag the file into the window.
+
+**Keep the file:** the map maker asks for it each time. If you type no, the new `cameras.cam` is without your places.
+
+A place within 40 m of a mapped camera is left out: it is that camera.
+
+## What each board does
+
+- **An arrow** is you, moving. **A dot** is you, stopped. **A checkered flag** is the end of the drive you just finished: it and the line stay
+  until you are about 500 feet from there.
+- **FOLLOW** keeps you in the middle, close in. Without it, DRIVE shows the whole drive. When that is too long to show, the handheld follows you by
+  itself, and the 4.3" board asks you to press FOLLOW.
+- **The 4.3" board knows only what it hears from the handheld,** so its line, flag and bar can come late or stop short:
+  [why](BOARD_43.md#the-line-the-flag-and-the-bar).
+
+### Told before you pass a camera
+
+About ten seconds before a mapped camera, a bar says **AHEAD**, or **HERE** when you are beside it:
+
+- **MAPPED ALPR:** a plate reader. Two falling notes.
+- **MAPPED CITY CAM:** a police or city camera. One short note.
+
+With both on one pole, MAPPED ALPR. **Not being told does not mean there is no camera.**
+
+- One sound a minute at most, but a plate reader's never waits for a city camera's.
+- It needs a GPS fix, `cameras.cam` on the card, and you moving, but no map. It goes by your direction, so one round a corner is told late,
+  and one close beside your street may be told too.
+- The bar is an outline: it is from the map. An alert's is filled: that was heard.
+- Each is told once, then not until four hours after you were last near it. Some close together are told as one.
+- A question mark is never told.
+- Tap the bar to dismiss it. Hold it to open DRIVE.
+- To switch one off: SETTINGS, ALERTS, MAPPED ALPR or MAPPED CITY CAMS, on each board. TELL ME at NOTHING stops both. ALERT BEEP off stops
+  that board's notes, and its alert beeps.
+- The 4.3" board tells of none with no handheld near, or one without a GPS fix.
+- NO MEMORY FOR IT NOW on those rows, on the handheld: none is told. Restart it if that stays.
+
+## A saved drive's map
+
+FILES, DRIVES, a drive, TRACK shows a saved drive on your map, with the marks the card has now. A square with an exclamation mark or a number is what
+Lookout heard on that drive: tap it.
+
+**The page opens on the whole drive, so a long one has no marks at first.** Press CLOSER, at the left of the map:
+
+- It goes in to where every kind of camera is marked, round the first thing Lookout heard, or the start if it heard nothing.
+- Tap the map to move along the drive: the place you tap comes to the middle. Let the map finish drawing before the next tap.
+- WHOLE takes you back out.
+
+There is no CLOSER when the drive is already shown that close, or when no map on the card holds it.
+
+A drive of many miles is shown whole on plain ground, with no map, until you press CLOSER. NO MAP HERE means you moved past the edge of your map:
+tap back, or press WHOLE.
+
+NO MEMORY TO READ IT, on the handheld: the drive is safe on the card. Press TRACK again, or restart.
+
+## If something looks wrong
+
+### If there is no map
+
+| The board says | What it means, and what to do |
+| --- | --- |
+| Nothing: DRIVE has only the channels | Press MAP, if it is there. If not, wait half a minute, then look on the card for a `.map` file in the folder `maps` |
+| NO MEMORY FOR A MAP | Your map is there, but no memory for it. The handheld keeps trying: if the words stay, restart it |
+| NO MAP ON THE CARD | The 4.3" board found no map. Look on its card for the same |
+| NO MAP PACK COVERS THIS PLACE | You are outside the area you picked. Make a map of this place too |
+| NO MAP SQUARES HERE | The card was taken out, or its map is damaged. Put the card back, or copy the map again |
+| NO PLACE HEARD YET | No GPS fix yet. On the 4.3" board also: no handheld heard. Are NODES and SHARE POS both on, [on the handheld](#what-you-need)? |
 | THE WAY IS WIDER THAN THE MAP: FOLLOW | On the 4.3" board: the drive is too long to show whole. Press FOLLOW |
-| DRIVE TOO LONG TO SHOW WHOLE | The same on the handheld, which follows you by itself. The map is still there |
 
-SETTINGS, ABOUT lists the maps it found. With more than six it names five and counts the rest.
+**A map made before v0.7.0** is a folder of pictures, which the handheld does not read. To make it one file, do steps 2 to 4 of
+[Make them](#make-them), type `python3 tools/map_pack.py pack` and a space, drag the old map's folder in from the card, and press Enter. The new
+file, ending in `.map`, is beside the folder. Then take the folder off.
 
-A map made before v0.7.0 is a folder of pictures. The 4.3" board still reads those; the handheld does not. Make one file of it with
-`python3 tools/map_pack.py pack /Volumes/CARD/maps/chicago`, which puts `chicago.map` beside it, then take the old folder off.
+### If there are no marks
 
-## Plate readers on the map
+| The board says | What it means, and what to do |
+| --- | --- |
+| Nothing: a map with no marks | None is mapped in the part you see, or there is no `cameras.cam` in the card's `maps` folder. If there is, SETTINGS, ABOUT has a line PLATE READERS |
+| NOT SHOWN THIS FAR OUT, NOT SHOWN SO FAR OUT | The page is too far out for them. Press FOLLOW, or CLOSER on [a saved drive](#a-saved-drives-map) |
+| SOME CAMERAS NOT SHOWN, SOME PLATE READERS NOT SHOWN | There are too many here, or the card has not given them yet. Wait a moment, then press FOLLOW, or CLOSER on a saved drive |
+| PLATE READERS AS MAPPED, CAMERAS MAPPED, ? A CAMERA BOUGHT, NOT CONFIRMED | Nothing is wrong: it says what the marks are, and how old |
 
-The map can also mark where volunteers have put plate readers on [OpenStreetMap](https://www.openstreetmap.org/copyright). A mark is a small
-diamond. Closer in, it has a line for each way it looks, if the mapper said so. It means somebody mapped one there, and nothing more:
+### What the map maker says
 
-- Some readers are missing from the data, some have been moved, and some are gone. **No mark does not mean no reader.**
-- It is not something Lookout heard. A mark makes no sound, raises no alert and is in no list.
-- Zoomed far out there are no marks, and the page says so. Press FOLLOW to come closer.
+Most of its messages say what to do. These need a word more, and the last three are the computer's own.
 
-You make this file too, with the same `.osm.pbf` file and the same tool:
-
-```sh
-python3 tools/make_cameras.py "ILLINOIS" illinois-latest.osm.pbf --card /Volumes/CARD
-```
-
-Put your own area, file and card in place of these. For more than one state, name each file, one after the other. It goes on the card as
-`maps/cameras.cam`, beside your maps, and does not count as one of the sixteen. The marks are drawn on a map, so you need one of those too.
-Restart the board.
-
-The marks are as old as the file they came from. For newer ones, download it again and run the command again. To be rid of them, take
-`cameras.cam` off the card.
+| It says | What to do |
+| --- | --- |
+| YOUR FILE HAS NOTHING IN ABOUT … OF THIS MAP | That part is past the state line, water or empty land. If that is fine, type yes. If not, type no, do step 5 again, and pick the town itself |
+| of them on this map | How many of your own list's places are. If there should be more, look for a missing minus |
+| cannot be used: the boards read only a card formatted FAT32 | Use another card, or format this one yourself, which erases it |
+| That card cannot be written | Slide the small switch on the card's holder off LOCK. On a Mac, also allow Terminal in System Settings, Privacy & Security, Files & Folders |
+| A Mac offers to install developer tools | Press Install, wait until it is done, and paste the line again |
+| `command not found: brew` | Set up [Homebrew](https://brew.sh): paste the line that page shows, and do what it says to the end. Then paste the lines again |
+| `can't open file`, `No such file or directory` | The terminal is not in the project's folder. Do step 3 again |
 
 ## Whose data it is
 
 Maps and marks are made from OpenStreetMap's data, © OpenStreetMap contributors, under the
-[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). The board says so on its page. Using them yourself asks nothing of you.
-If you give a map or a plate reader file to someone else, say whose data it is and give them that link. Leave a plate reader file under the
-same licence.
+[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). If you give a file to someone else, say whose data it is, give them that link, and
+leave a camera file under the same licence. If your own list is in it, check that the list's owner lets you pass it on.
+
+## For people who know a terminal
+
+The map maker runs two tools. They take any box, any name, and the marks of several states. After the map maker has run once:
+
+```sh
+. build/map-tools/bin/activate
+python3 tools/make_map.py example-latest.osm.pbf "EXAMPLETON" --box 0.48 0.47 0.52 0.53 --card /Volumes/CARD
+python3 tools/make_cameras.py "EXAMPLE" example-latest.osm.pbf --spots my-list.txt --card /Volumes/CARD
+```
+
+The box is the south, west, north and east edges in degrees: Export on [openstreetmap.org](https://www.openstreetmap.org/export) shows them. For the marks
+of several states, give `make_cameras.py` each file in turn. `make_map.py` takes one. On Ubuntu a card is under `/media/` and
+your user name.

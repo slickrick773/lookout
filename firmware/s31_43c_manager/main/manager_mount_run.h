@@ -71,10 +71,11 @@ static bool attempt(uint32_t now,bool quiet) {
     esp_vfs_fat_sdmmc_mount_config_t mount{};mount.format_if_mount_failed=false;mount.max_files=2;
 #ifdef S31_RECORD
     // Open at once at the most: a square being read, a drive's rows and its track, the match log, the clients'
-    // file, a saved drive read for its page, CAPTURE's file and a node update's image: eight, none to spare.
-    mount.max_files=8;
+    // file, a saved drive read for its page, CAPTURE's file, a node update's image and, within a turn, what was met on
+    // earlier drives (manager_met_run.h): nine, none to spare.
+    mount.max_files=9;
 #ifdef S31_LOGS
-    mount.max_files=13;                                    // And the four diagnostic files (manager_logs_run.h), with one to spare.
+    mount.max_files=14;                                    // And the four diagnostic files (manager_logs_run.h), with one to spare.
 #endif
 #endif
     // What the driver says of an empty slot is said once, at the start: after that the counts say it.
@@ -128,7 +129,7 @@ static void letGo() {
     say();
 }
 // Every five seconds. Counts and times only. loss_by is the writer first refused (1 a drive's rows, 2 its track,
-// 3 the match log, 4 the clients' file, 5 the diagnostic files, 7 the asking), loss_cause its step (1 a write, 2 a sync) times a
+// 3 the match log, 4 the clients' file, 5 the diagnostic files, 6 what was met on earlier drives, 7 the asking), loss_cause its step (1 a write, 2 a sync) times a
 // thousand plus the system's error number (card_loss.h).
 static void line() {
     std::printf("S31CARD,in=%d,error=%d,generation=%lu,attempts=%lu,mounts=%lu,asks=%lu,unanswered=%lu,lost_to_write=%lu,lost_to_ask=%lu,loss_by=%d,loss_cause=%lu,full=%lu,"

@@ -106,6 +106,10 @@
 //           too, which goes only to a node whose Radio frame says Classic. An inquiry transmits, to everyone and
 //           with nothing of the sender's in it; no device is asked its name. A node from before this refuses that
 //           Assign and carries on as it was; a board from before it refuses these frames.
+//   Drone   node to the board it works for: what a drone it heard broadcasts of itself, Remote ID, as it came: the
+//           address it was sent from, then up to four of its messages (core/remote_id.h). For the board to read as
+//           it reads its own hearing, since a node's other frames carry a drone's address and a mark, and nothing it
+//           says. A node or board from before this kind never sends it, or refuses it and carries on.
 //
 // A frame of another version, another network or another shape is refused whole. Numbers of
 // more than a byte go low byte first.
@@ -121,8 +125,8 @@ namespace skateboard::core::nodelink {
 constexpr uint8_t version = 2;            // 2: a Hello also says why and how often the node has started.
 constexpr std::size_t maxFrame = 250, headerSize = 8;
 constexpr uint8_t reportChannel = 1;       // Where a node and its handheld meet. The handheld stays here.
-enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22, Classic = 23, Handheld = 24 };
-constexpr uint8_t lastKind = Handheld;        // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
+enum Kind : uint8_t { Hello = 1, Report = 2, Assign = 3, Detail = 4, Activity = 5, Devices = 6, ScanTotals = 7, Bluetooth = 8, Update = 9, Updated = 10, Radio = 11, Position = 12, Drive = 13, Chip = 14, Alerts = 15, Standing = 16, Claim = 17, Looking = 18, Lend = 19, Lent = 20, Readings = 21, Rows = 22, Classic = 23, Handheld = 24, Drone = 25 };
+constexpr uint8_t lastKind = Drone;        // The last kind there is: one past it is refused, as a board from before a kind refuses that kind.
 
 struct Header {
     uint8_t kind = 0, network = 0;
@@ -903,6 +907,35 @@ inline bool readHandheld(const uint8_t* frame, std::size_t length, HandheldNow& 
     const uint8_t* b = frame + headerSize;
     std::memcpy(out.version, b, 3); out.chip.marks = b[3]; out.chip.celsius = b[3] & HasTemperature ? static_cast<int8_t>(b[4]) : int8_t(0);
     out.upSeconds = detail::get32(b + 5); out.sweeps = detail::get32(b + 9); out.retries = detail::get32(b + 13);
+    return true;
+}
+
+// --- Drone: the address, then Remote ID's own pack: 0xF2, the size of a message, how many, and the messages. The
+// messages go as the drone sent them, so a new reading of them needs no new frame, and what follows the address can be
+// handed to RemoteId::read as it is. A whole frame or none: a length that is not what the count says is refused.
+constexpr std::size_t droneMessage = 25, droneMessagesMost = 4, droneFixed = headerSize + 9;
+constexpr std::size_t droneSize(std::size_t count) { return droneFixed + count * droneMessage; }
+// `messages`: one after another. Zero if there is no room, none of them, too many, or a pack among them.
+inline std::size_t writeDrone(uint8_t* out, std::size_t room, uint8_t network, const uint8_t node[3], const uint8_t address[6], const uint8_t* messages, std::size_t count) {
+    if (!out || !messages || !count || count > droneMessagesMost || room < droneSize(count)) return 0;
+    for (std::size_t i = 0; i < count; ++i) if (messages[i * droneMessage] >> 4 == 0xF) return 0;
+    detail::header(out, Drone, network, node);
+    uint8_t* p = out + headerSize;
+    std::memcpy(p, address, 6); p[6] = 0xF2; p[7] = droneMessage; p[8] = static_cast<uint8_t>(count);
+    std::memcpy(p + 9, messages, count * droneMessage);
+    return droneSize(count);
+}
+struct DroneSaid {
+    uint8_t address[6]{};
+    const uint8_t* pack = nullptr;         // In the frame it was read from, and no longer than that lives.
+    std::size_t size = 0;                  // The pack's, its three bytes first.
+};
+inline bool readDrone(const uint8_t* frame, std::size_t length, DroneSaid& out) {
+    if (!frame || length < droneSize(1) || length > maxFrame || frame[3] != Drone) return false;
+    const uint8_t* p = frame + headerSize;
+    if (p[6] != 0xF2 || p[7] != droneMessage || !p[8] || p[8] > droneMessagesMost || length != droneSize(p[8])) return false;
+    for (std::size_t i = 0; i < p[8]; ++i) if (p[9 + i * droneMessage] >> 4 == 0xF) return false;   // A pack in a pack is nobody's.
+    std::memcpy(out.address, p, 6); out.pack = p + 6; out.size = length - headerSize - 6;
     return true;
 }
 

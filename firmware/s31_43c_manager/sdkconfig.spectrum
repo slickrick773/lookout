@@ -3,5 +3,5 @@
 # 2.4 GHz radio between it, Wi-Fi and Bluetooth. A build folder of its own.
 CONFIG_IEEE802154_ENABLED=y
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
-# Both were already set in a build of this board without this file (read from its sdkconfig, 2026-12-25, ESP-IDF
+# Both were already set in a build of this board without this file (read from its sdkconfig, ESP-IDF
 # 6.1): this file keeps the option from resting on a default. The driver takes its memory only once switched on.

@@ -5,6 +5,7 @@
 // what each says of itself for the NODES pages (node_diagnostics.h), and whether each is getting through its
 // sweeps as the handheld judges that (node_health.h): by the count of sweeps in its Hello, never by its
 // being heard. Counts only. One caller at a time: a board that asks from two tasks guards it.
+#include "drone_age.h"
 #include "node_channel_record.h"
 #include "node_diagnostics.h"
 #include "node_health.h"
@@ -19,7 +20,7 @@
 namespace lookout::manager {
 class Deal {
 public:
-    static constexpr std::size_t most=mostNodes;           // As many as a handheld takes. It was 24 until 2026-12-28: a twenty-fifth was turned away with nothing said on the screen.
+    static constexpr std::size_t most=mostNodes;           // As many as a handheld takes.
     static constexpr uint32_t goneMs=15000;                // How long a silent node counts, as on the handheld.
     static constexpr uint16_t dwellMs=110;
     // A node's Hello: its place is kept or found, the roles dealt again, and `plan` is what to tell it.
@@ -40,6 +41,7 @@ public:
         // the count was of sweeps tried, which says nothing (node_health.h).
         const bool more=n.used && !again && status.build>=4 && static_cast<int32_t>(status.sweeps-n.status.sweeps)>0,wasBluetooth=n.bluetooth;
         if(again){++n.restarts;restarted_={restarted_.count+1,n.status.upSeconds,status.reset};n.channels.restarted();n.chipSaid=false;n.progress.reset();}      // It started again while this board was listening: on what firmware is not known, so how warm it was is let go, and its sweeps are counted anew.
+        n.apartMs=n.used?DroneAge::apart(n.apartMs,now-n.at):UINT32_MAX;
         n.used=true;n.at=now;n.build=status.build;n.status=status;n.signal=signal;
         NodeRoles::One each[most];
         const auto away=[lent](const Node& one){return lent && one.used && !std::memcmp(one.id,lent,3);};
@@ -152,13 +154,14 @@ public:
         }
         return count;
     }
-    // A place as the board knows it, for choosing a node to lend (manager_lend.h). `live` false: nobody there.
-    struct Seen {bool live=false,bluetooth=false;uint8_t id[3]{};uint16_t build=0;uint8_t radio=0;int8_t signal=0;};
+    // A place as the board knows it, for choosing a node to lend (manager_lend.h) and for how old a drone's place from it may
+    // be (drone_age.h): `apartMs` is how far apart its last two visits were, the most there is with only one. `live` false: nobody there.
+    struct Seen {bool live=false,bluetooth=false;uint8_t id[3]{};uint16_t build=0;uint8_t radio=0;int8_t signal=0;uint32_t apartMs=UINT32_MAX;};
     Seen seen(std::size_t place,uint32_t now) const {
         Seen s;
         if(place>=most || !live(nodes_[place],now))return s;
         const Node& n=nodes_[place];
-        s.live=true;s.bluetooth=n.bluetooth;std::memcpy(s.id,n.id,3);s.build=n.build;s.radio=n.radio;s.signal=n.signal;
+        s.live=true;s.bluetooth=n.bluetooth;std::memcpy(s.id,n.id,3);s.build=n.build;s.radio=n.radio;s.signal=n.signal;s.apartMs=n.apartMs;
         return s;
     }
     // The place a node has, or `most`.
@@ -196,7 +199,7 @@ public:
     std::size_t bluetooth(uint32_t now) const {std::size_t n=0;for(const Node& one:nodes_)n+=live(one,now) && one.bluetooth;return n;}
 private:
     struct Node {
-        bool used=false,bluetooth=false,lent=false,detailed=false,chipSaid=false;int8_t chipCelsius=0;uint8_t id[3]{};uint8_t radio=skateboard::core::nodelink::radioBefore;uint16_t build=0,restarts=0;uint32_t at=0;int8_t signal=0;
+        bool used=false,bluetooth=false,lent=false,detailed=false,chipSaid=false;int8_t chipCelsius=0;uint8_t id[3]{};uint8_t radio=skateboard::core::nodelink::radioBefore;uint16_t build=0,restarts=0;uint32_t at=0,apartMs=UINT32_MAX;int8_t signal=0;
         skateboard::core::nodelink::Status status;skateboard::core::nodelink::Diagnostics detail;skateboard::core::nodelink::Plan asked;
         NodeChannels channels;NodeScanProgress progress;
         uint32_t frames=0,rows=0,rowsNew=0,rowsRepeat=0,rowsNoRoom=0;   // Of what it handed over, since this board first heard it: the nodes file's.

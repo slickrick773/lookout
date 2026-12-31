@@ -13,7 +13,7 @@
 // or a Silent. A transfer that breaks leaves the card as it was. stop() ends whatever is
 // waiting with a Stopped, and drop() then has the handheld let go of what it had taken.
 //
-// Desk-built: tested against the handheld's logic through a made-up port, on no board yet.
+// Its tests run it against the handheld's own logic through a made-up port.
 
 const IMAGE_MOST = 3264 * 1024, DESCRIPTION_MOST = 1023, VENDORS_MOST = 8 * 1024 * 1024, TEXT_MOST = 64 * 1024;
 export const ALLOWED = Object.freeze({

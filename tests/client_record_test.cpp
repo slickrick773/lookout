@@ -23,6 +23,9 @@ int main() {
     assert(n && std::string(line)=="91000,probe,02:00:00:00:00:51,0,,\"A,\"\"B\"\" net\",-70,,1,,\n" && fields(line)==11);
     probe.name[0]=0;n=ClientRecord::format(line,sizeof line,91000,true,probe,nullptr);          // Asked for any network.
     assert(n && std::string(line)=="91000,probe,02:00:00:00:00:51,0,,\"\",-70,,1,,\n" && fields(line)==11);
+    std::snprintf(probe.name,sizeof probe.name,"A\r\nB\t\x7F\xC3");                                  // From the air by way of a node: no line's end gets into the file.
+    n=ClientRecord::format(line,sizeof line,91000,true,probe,nullptr);
+    assert(n && std::string(line)=="91000,probe,02:00:00:00:00:51,0,,\"A__B___\",-70,,1,,\n");
     // The largest line fits; too little room gives nothing, not half a line.
     DeviceRow big{};big.id=1;std::memset(big.address,0xFF,6);std::memset(big.name,'"',12);big.signal=-128;big.timesSeen=0xFFFF;big.random=1;
     assert(ClientRecord::format(line,sizeof line,0xFFFFFFFFu,true,big,"-89.123456" ",-179.123456") && fields(line)==11);

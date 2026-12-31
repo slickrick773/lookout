@@ -6,6 +6,7 @@
 // back with a row to its live key, the row is kept with the store full of live rows less serious than it, and
 // two twins keep a name each. Made-up frames, names and addresses throughout.
 #include "lookout_app.h"
+#include "twin_room.h"
 #include "name_watchlist.h"
 #include "network_tracker.h"
 #include <cassert>
@@ -32,7 +33,7 @@ void beacon(uint8_t out[36],const uint8_t sender[6]) {
 }
 // One board at the desk: a list of one camera's name, the air, and the pages.
 struct Board {
-    NetworkTracker networks;Findings air;skateboard::Input input;K* app=nullptr;uint32_t now=1000;
+    NetworkTracker networks;WatchedAir air;skateboard::Input input;K* app=nullptr;uint32_t now=1000;
     explicit Board(const recon::Watchlist& list=::list) {
         networks.watch(&list);
         lookout::LookoutFeeds feeds{};feeds.watchlist=&list;feeds.networks=&networks.store();feeds.networkPins=&networks.pins();feeds.air=&air;
@@ -57,7 +58,7 @@ struct Board {
     // A twin of that name told: its locked network and an open copy in two passes, the time a twin is held apart.
     void twin(const char* name,const uint8_t lock[6],const uint8_t open[6]) {
         const Net pass[]={{name,lock,false},{name,open,true}};
-        air.networks(pass,2,nullptr,nullptr,now);wait(Findings::holdMs);air.networks(pass,2,nullptr,nullptr,now);tick(now+100);
+        air.networks(pass,2,nullptr,nullptr,now);wait(TwinWatch::holdMs);air.networks(pass,2,nullptr,nullptr,now);tick(now+100);
     }
     // The row ALERTS lists for a word at an address, or none.
     const A::LiveAlert* row(const char* word,const uint8_t address[6]) const {
@@ -240,7 +241,7 @@ int main() {
         }
     }
     {   // 8. Two twins, each with its network's name on its page: the first's goes with its row to the past key.
-        Board b;const uint8_t lockA[6]={2,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={2,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
+        Board b;const uint8_t lockA[6]={6,0,0,0,0,1},openA[6]={2,0,0,0,0,2},lockB[6]={6,0,0,0,0,3},openB[6]={2,0,0,0,0,4};
         b.twin("MADE UP ALPHA NETWORK",lockA,openA);
         const auto* r=b.row(twinWord,openA);assert(r && r->key==0xA1000002u);
         b.wait(Findings::listMs+5000);b.twin("MADE UP BETA NETWORK",lockB,openB);

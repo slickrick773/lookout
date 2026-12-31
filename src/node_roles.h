@@ -5,7 +5,7 @@
 namespace lookout {
 // Which radio nodes listen for Bluetooth and nothing else.
 //
-// Measured at one desk (2026-12-05, counts only): a XIAO with its radio on Bluetooth alone
+// Measured at one desk, counts only: a XIAO with its radio on Bluetooth alone
 // heard 62 devices a pass where a handheld beside it, its radio shared with Wi-Fi and the node
 // link, heard 7. So from three nodes up one of them is asked to listen for Bluetooth and hand
 // over what it hears, and the others share the Wi-Fi channels among themselves.

@@ -99,7 +99,7 @@ struct NodeDiagnostics {
     }
     // How warm the chip is. In the table the figure alone, under a heading that gives the unit, and a dash for
     // a node that has not said; on the node's own page with the unit, or UNKNOWN.
-    // Shown in Fahrenheit, by the owner's word (2026-12-24). A node says whole degrees Celsius over the link,
+    // Shown in Fahrenheit. A node says whole degrees Celsius over the link,
     // which is not changed: the figure is turned here, to the nearest whole degree.
     static constexpr int fahrenheit(int celsius) {return (celsius*9+(celsius<0?-2:2))/5+32;}
     void chipCell(char* out,std::size_t room) const {if(chipSaid)std::snprintf(out,room,"%d",fahrenheit(chipCelsius));else std::snprintf(out,room,"-");}

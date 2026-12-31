@@ -14,14 +14,17 @@ namespace lookout {
 //   FILES   scrolling list, newest first: name and size, and how many there are in all.
 //   a file  name, size, what kind it is, whether it is being written now; DELETE, which asks.
 //           A recording that is closed also has SEND, which asks: that one file to the services.
-//   DELETE OLD LOGS, which asks: every alert log and journal that is not being written now.
-//           Recordings (the wardriving files) are the owner's and are never deleted this way.
+//   DELETE OLD LOGS, which asks: every log (alerts, scan journals, coverage, nodes, clients, channels)
+//           that is not being written now (old_logs.h). Recordings (the wardriving files) and captures
+//           are the owner's and are never deleted this way.
 //   a drive what it came to: when, how long and how far, what was met, how many alerts, and whether
 //           the card gave trouble. FILES opens its folder. The figures come from the drive's own
 //           small file, or, for a drive without one, from reading its two files through.
 //           SEND there sends that drive; SELECT under the list ticks several; SEND appears once one is ticked.
 //           TRACK draws the way driven with a mark where each thing on the alert list was loudest
 //           (drive_route.h says which). A mark opens what it was; LIST has them one under another.
+//           CLOSER on its map goes in to where the cameras are marked, a tap on the map moves it, and
+//           WHOLE goes back out. Where it was moved to is kept until a drive is opened from the list.
 //   UPLOAD  a third tab, and the same page from SETTINGS without the tabs: for each service, how many
 //           recordings are due; WI-FI + KEYS, which the host opens; SEND ALL, which asks and says
 //           how many. A service SEND ALL leaves out shows how many it has had, not DUE. Nothing
@@ -104,7 +107,7 @@ public:
 
     // How far the product is with the drive the page asks about (wantsDrive()).
     struct DriveFacts {
-        enum State : uint8_t {Waiting,Reading,Ready,BeingRecorded,NoFiles,NoCard,Failed};
+        enum State : uint8_t {Waiting,Reading,Ready,BeingRecorded,NoFiles,NoCard,Failed,NoMemory};   // NoMemory: no room to read its files; its own small file's figures stay.
         State state=Waiting;uint8_t percent=0;      // Percent of its files, while Reading.
         drives::Summary summary;
         const drives::Route* route=nullptr;         // Where it went, as far as it has been read. The product keeps it.
@@ -162,9 +165,27 @@ public:
     // With it: whether its files are wanted read for the TRACK page, though its figures are known.
     bool wantsTrack() const {return trackWanted_;}
     uint32_t driveAsked() const {return driveAsked_;}
-    void driveFacts(const DriveFacts& facts) {facts_=facts;if(onDrive())rebuild();}
+    void driveFacts(const DriveFacts& facts) {facts_=facts;if(driveRead())track_.read(facts_.route);if(onDrive())rebuild();}
     std::size_t markCount() const {return markCount_;}
     const TrackPage& trackPage() const {return track_;}
+    // A map for the TRACK page to lie on (drive_track_page.h), or none; the page is laid out again. Asked for while
+    // trackMapWanted(): the drive is read through and its page is TRACK, or one of its marks' that leads back there. Until then the way
+    // grows on the plain ground.
+    bool trackMapWanted() const {return (current_==Track || current_==Marks || current_==Mark) && driveRead() && facts_.route && facts_.route->any;}
+    void trackMap(manager::MapTrail* drawing,manager::Squares* squares,int text=1) {track_.map(drawing,squares,text);if(current_==Track)rebuild();}
+    // TRACK's map is one place to touch however large it is, so where the finger came down is kept. One that slid along it moves nothing.
+    skateboard::Action dispatch(skateboard::PointerEvent event,bool ready) override {
+        const skateboard::Point at{event.point.x-origin().x,event.point.y-origin().y};
+        if(event.phase==skateboard::PointerPhase::Down){touched_=at;early_=track_.turning();}
+        const auto action=SectionApp::dispatch(event,ready);
+        // The kit gives back a tap made while a frame was drawn. A button is where it was; a place on the map, or a match, is not.
+        if(early_ && current_==Track && action>=TrackPage::MarkBase && action<=TrackPage::Move && action!=TrackPage::Closer)return 0;
+        return action==TrackPage::Move && std::max(std::abs(at.x-touched_.x),std::abs(at.y-touched_.y))>slidPixels?0:action;
+    }
+    // The kit asks this between frames only, so what CLOSER or a tap on the map changed is on the glass.
+    bool tick(uint32_t nowMs) override {track_.turned();return SectionApp::tick(nowMs);}
+    // The open drive's files have been read through, and nothing more of the card or its memory is wanted for it.
+    bool driveRead() const {return onDrive() && facts_.state==DriveFacts::Ready && facts_.whole;}
     bool recordingsOnly() const {return query_.drives;}
     // Straight to the UPLOAD tab: where the board starts when it has restarted to send.
     // `alone`: from SETTINGS, without the tabs of FILES; its back arrow leads out.
@@ -455,6 +476,8 @@ protected:
         case Track:
             if(action==Navigate)current_=Drive;
             else if(action==Primary && markCount_){current_=Marks;scroll()=0;}
+            else if(action==TrackPage::Closer)track_.pressed();
+            else if(action==TrackPage::Move)track_.move(touched_);
             else if(action>=TrackPage::MarkBase && action<TrackPage::MarkBase+markCount_)openMark(action-TrackPage::MarkBase,Track);
             break;
         case Marks:
@@ -524,9 +547,9 @@ protected:
 private:
     bool folderMode_=false;
     // A drive's folder opens on what the drive came to; its files are one button further.
-    void openDrive(int number) {current_=Drive;scroll()=0;fromDrive_=false;drive_=number;facts_={};trackWanted_=false;++driveAsked_;}
+    void openDrive(int number) {current_=Drive;scroll()=0;fromDrive_=false;drive_=number;facts_={};trackWanted_=false;track_.whole();++driveAsked_;}
     bool onDrive() const {return current_==Drive || current_==SendDrive || current_==Track || current_==Marks || current_==Mark;}
-    bool trackOffered() const {return facts_.state==DriveFacts::Waiting || facts_.state==DriveFacts::Reading || facts_.state==DriveFacts::Ready;}
+    bool trackOffered() const {return facts_.state==DriveFacts::Waiting || facts_.state==DriveFacts::Reading || facts_.state==DriveFacts::Ready || facts_.state==DriveFacts::NoMemory;}   // The last: asked again.
     // Its sightings are closed and there is something in them, as far as is known.
     bool driveSendable() const {return trackOffered() && !uploads_.busy() && (facts_.state!=DriveFacts::Ready || facts_.summary.networks || facts_.summary.devices);}
     void openMark(std::size_t which,Page from) {mark_=which;markFrom_=from;current_=Mark;scroll()=0;}
@@ -575,6 +598,7 @@ private:
         case D::NoFiles: status("NO RECORDING IN IT",R::Warning,skateboard::Glyph::None);break;
         case D::NoCard: status("NO CARD",R::Danger,skateboard::Glyph::None);break;
         case D::Failed: status("CARD READ FAILED",R::Danger,skateboard::Glyph::None);break;
+        case D::NoMemory: status("NO MEMORY TO READ IT",R::Warning,skateboard::Glyph::None);break;
         }
     }
     // The marks shown: all but those of a family the settings have switched off.
@@ -600,7 +624,8 @@ private:
                                                       markCount_?R::Danger:R::Success,skateboard::Glyph::None);
             if(markCount_)primary("LIST",R::AccentHigh,skateboard::Glyph::None);
             track_.place(contentSize(),screen_.width?skateboard::sized(theme(),screen_):theme(),facts_.route,marks_.data(),alerts_.data(),markCount_,
-                         facts_.state==DriveFacts::Waiting || facts_.state==DriveFacts::Reading?"READING":"NO TRACK IN IT");
+                         facts_.state==DriveFacts::Waiting || facts_.state==DriveFacts::Reading?"READING":facts_.state==DriveFacts::NoMemory?"NOT READ":"NO TRACK IN IT");
+            if(track_.closer())status("TAP MAP TO MOVE",R::Muted,skateboard::Glyph::None);   // In the foot, where it lies over nothing. How many matches there are is of the whole drive.
             return;
         }
         if(current_==Marks) {
@@ -627,8 +652,9 @@ private:
         field("ENDING",text("%02X:%02X:%02X",m.address[3],m.address[4],m.address[5]));
     }
     const skateboard::Screen& custom() const override {return track_;}
+    static constexpr int slidPixels=16;
     int drive_=-1;uint32_t driveAsked_=0;bool fromDrive_=false,trackWanted_=false;DriveFacts facts_{};
-    uint8_t zone_=0;skateboard::Size screen_{};MarkWords words_{};TrackPage track_;std::size_t markCount_=0,mark_=0;Page markFrom_=Track;
+    uint8_t zone_=0;skateboard::Size screen_{};MarkWords words_{};TrackPage track_;skateboard::Point touched_{};bool early_=false;std::size_t markCount_=0,mark_=0;Page markFrom_=Track;
     std::array<uint8_t,drives::Route::mostMarks> marks_{};std::array<bool,drives::Route::mostMarks> alerts_{};
     void refreshFolder(){if(query_.folder[0])query_.drives=!std::strncmp(query_.folder,folders::drives,sizeof folders::drives-1);query_.after={};query_.csv[0]=query_.track[0]=0;clearListing();++asked_;}
     void clearListing() {listed_=false;count_=total_=0;scroll()=0;}

@@ -57,6 +57,24 @@ int main() {
         m.nowMs+=2000;m.tapped=true;assert(p.step(m)==Tone::Click);
         m.tapped=false;assert(p.step(m)==Tone::Find);
     }
+    {   // A mapped camera just ahead: a plate reader's notes or a city camera's, once each, a reader's when both came at once.
+        SoundPick p;p.step(n);
+        auto m=n;m.nowMs=9000;m.readers=1;assert(p.step(m)==Tone::Reader && p.step(m)==Tone::None);
+        m.cities=1;assert(p.step(m)==Tone::City && p.step(m)==Tone::None);
+        m.readers=2;m.cities=2;assert(p.step(m)==Tone::Reader && p.step(m)==Tone::None);
+        // An alert, a warn or a notice told in the same turn goes first; it follows when that has ended, and before FIND's beep.
+        m.readers=3;m.alerts=1;m.findLevel=40;assert(p.step(m)==Tone::Alert);
+        m.playing=true;m.nowMs+=500;assert(p.step(m)==Tone::None);
+        m.playing=false;m.nowMs+=100;assert(p.step(m)==Tone::Reader && p.step(m)==Tone::Find);
+        m.findLevel=-1;m.cities=3;m.notices=1;assert(p.step(m)==Tone::Notice && p.step(m)==Tone::City);
+        // Three seconds late it is of one already passed.
+        m.playing=true;m.readers=4;assert(p.step(m)==Tone::None);
+        m.nowMs+=2999;assert(p.step(m)==Tone::None);auto q=p;m.playing=false;assert(q.step(m)==Tone::Reader);
+        m.nowMs+=1;assert(p.step(m)==Tone::None);
+        // SOUND off or VOLUME at nothing: none, and none later.
+        m.sound=false;m.readers=5;assert(p.step(m)==Tone::None);m.sound=true;assert(p.step(m)==Tone::None);
+        m.volume=0;m.cities=4;assert(p.step(m)==Tone::None);m.volume=60;assert(p.step(m)==Tone::Notice && p.step(m)==Tone::None);
+    }
     {   // Silent with FIND closed or its target lost, with SOUND off, and with VOLUME at nothing.
         SoundPick p;p.step(n);
         auto m=n;m.nowMs=20000;m.findLevel=-1;

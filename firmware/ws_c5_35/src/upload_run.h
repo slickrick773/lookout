@@ -13,7 +13,7 @@
 //
 // UPLOAD-ONLY MODE. Lookout running has about 18 KB of internal memory to spare and one TLS
 // connection needs 13 to 16 KB at its peak even with every TLS allocation outside (measured on
-// a bare board, 2026-11-27): with the scans, Bluetooth and the node link up, every handshake
+// a bare board): with the scans, Bluetooth and the node link up, every handshake
 // failed. So SEND restarts the board with a mark in memory a restart keeps. A board that starts
 // with the mark set clears it before anything else (a crash cannot loop), starts no scan, no
 // Bluetooth and no node link, opens the UPLOAD page, makes one run and restarts into Lookout.
@@ -144,8 +144,8 @@ static void cardService() {
     if(op==Op::Join) {
         esp_wifi_get_ps(&powerSaveBefore);
         esp_wifi_scan_stop();
-        // Tries again by itself until joined: at a weak signal the first try can fail (the spare
-        // board at -73 dBm did not join in 25 s with one try, 2026-11-27).
+        // Tries again by itself until joined: at a weak signal the first try can fail (a board
+        // at -73 dBm did not join in 25 s with one try).
         // The name and password go to the driver only once it keeps them in memory: left to its default it
         // writes them to the flash, where a join cut short would leave them (wifi_ram.h). Not joined otherwise.
         if(!c5::wifiInMemory())Serial.println("UPLOAD,join_refused=1,why=wifi_storage");
@@ -339,8 +339,11 @@ static up::Marks marksOf(unsigned number,uint32_t size,bool* known=nullptr) {
     if(known)*known=n>=0;
     return n>0?up::parseMarks(reinterpret_cast<const char*>(io),static_cast<size_t>(n),size):up::Marks{};
 }
+// What a crash must not leave in the flash: made once, in external memory, by the first run.
+struct Secrets {up::Keys keys;up::Request request;char text[up::keysFileLongest];};
+static Secrets* secrets=nullptr;
 static bool loadKeys(up::Keys& keys,View::Ended& why) {
-    char text[up::keysFileLongest];
+    char (&text)[up::keysFileLongest]=secrets->text;
     const int n=card(Op::Keys,nullptr,0,text,sizeof text);
     if(n<0){why=matchlog::cardMounted?View::NoKeysFile:View::NoCard;return false;}
     const unsigned unused=up::parseKeys(text,static_cast<size_t>(n),keys);
@@ -587,13 +590,14 @@ static up::Verdict sendOne(up::Service service,const up::Keys& keys,const Found&
         char sendAs[48];up::bodyName(sendAs,sizeof sendAs,file.number%lookout::folders::firstFolderId,part,count);
         up::Verdict verdict=up::Verdict::Again;int status=0;unsigned tries=0;
         const uint32_t began=millis();
-        // WiGLE is the far one (about 56 KB/s against 220, 2026-12-16) and says it takes a zip. The others do not say so.
+        // WiGLE is the far one (about 56 KB/s against 220) and says it takes a zip. The others do not say so.
         Packed packed;const bool asZip=service==up::Service::Wigle && pack(name,headerBytes,rows.begin,rows.end,packed,way);
         if(cancelled.load())return up::Verdict::Later;
         while(verdict==up::Verdict::Again) {
-            up::Request request=service==up::Service::Wardrift?up::wardriftRequest(keys,sendAs,sendBytes):
+            // Made in its place there, not on this stack and then copied.
+            up::Request& request=*new(&secrets->request) up::Request(service==up::Service::Wardrift?up::wardriftRequest(keys,sendAs,sendBytes):
                                 service==up::Service::WdgWars?up::wdgwarsRequest(keys,sendAs,sendBytes):
-                                asZip?up::wigleRequest(keys,sendAs,packed.is.packedBytes,&packed.is):up::wigleRequest(keys,sendAs,sendBytes);
+                                asZip?up::wigleRequest(keys,sendAs,packed.is.packedBytes,&packed.is):up::wigleRequest(keys,sendAs,sendBytes));
             if(!request.ok())return up::Verdict::Later;
             way.step(rows,asZip?up::Way::SendingPacked:up::Way::Sending,asZip?packed.is.packedBytes:sendBytes);phase(View::Moving,way);
             status=exchange(request,name,headerBytes,rows.begin,rows.end,asZip?&packed:nullptr,way,body,bodyBytes);
@@ -634,7 +638,14 @@ static unsigned owed(const up::Keys& keys,bool& any) {
 }
 
 static void run(bool send) {
-    up::Keys keys;View::Ended ended=View::Never;
+    // Not on this task's stack: a crash writes every stack to flash, and a password would stay there after the card is out.
+    // External memory is not written. The same goes for the request each one is put into.
+    if(!secrets) {
+        void* room=heap_caps_malloc(sizeof(Secrets),MALLOC_CAP_SPIRAM);
+        if(room)secrets=new(room) Secrets;
+    }
+    if(!secrets){Serial.println("UPLOAD,no_memory_for_keys=1");show([](View& v){v.state=View::Idle;});return;}
+    up::Keys& keys=secrets->keys;View::Ended ended=View::Never;
     unsigned sentFiles=0,left=0;
     if(send)cuts->forget();                              // A recording may be another by now.
     if(send)show([](View& v){v.state=View::Starting;v.job=v.jobs=0;v.to=View::services;v.percent=0;for(auto& s:v.service)s.stopped=false;});

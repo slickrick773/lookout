@@ -160,7 +160,7 @@ int main() {
         std::printf("direction: stood three minutes, known %d toward %d covered %d; unseen %d; changed %d\n",stood.known,stood.toward,stood.covered,unseen.known,changed.known);
         assert(stood.known && apart(stood.toward,90)<25 && stood.covered>=Direction::needSectors && !unseen.known && !changed.known);
     }
-    // A Wi-Fi network heard about twice a second, unevenly and now and then twice together (a handheld, 2026-12-18: 8 to
+    // A Wi-Fi network heard about twice a second, unevenly and now and then twice together (8 to
     // 17 frames in 5 s). The gaps between frames are its rhythm, not silence: written down as silence they filled
     // the later half of the first circle with weak readings and the mark sat a quarter turn off.
     {

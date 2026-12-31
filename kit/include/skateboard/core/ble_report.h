@@ -3,8 +3,11 @@
 // (ble_heard.h). A board that listens all the time and keeps no pass of its own reads each report by itself
 // and lets the pass join an advertisement to its scan response (mergeBle).
 //
+// What a drone says of itself in such a report goes to whoever set remoteIdHeard(), from the task that reads it.
+//
 // Pure: no radio, no clock, no allocation.
 #include "skateboard/core/ble_heard.h"
+#include "skateboard/core/remote_id.h"
 #include "skateboard/core/sightings.h"
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +41,7 @@ inline BleHeard bleFromReport(const uint8_t address[6], bool randomAddress, int8
             const uint16_t uuid = static_cast<uint16_t>(field[0] | field[1] << 8);
             bleService(h, fromData, uuid, true);
             if (size >= 3) bleServiceData(h, uuid, field[2]);
+            if (uuid == 0xFFFA) remoteIdFromService(address, field + 2, size - 2);
         } else if ((type == 0x02 || type == 0x03) && size >= 2 && size % 2 == 0) {          // A list of 16-bit services.
             for (std::size_t n = 0; n < size; n += 2) bleService(h, fromData, static_cast<uint16_t>(field[n] | field[n + 1] << 8), false);
         } else if ((type == 0x06 || type == 0x07) && size >= 16 && size % 16 == 0) {        // A list of 128-bit services.

@@ -85,7 +85,8 @@ the one after a close the card refused, look at the last 32 whatever they find
 again. A cut track that no later recording follows, or one more than 32
 recordings back, is still open: add the closing line by hand. A
 card interruption while powered is recovered in place, as for the wardriving
-file. DELETE OLD LOGS leaves tracks alone. On stopping, the serial port gets a
+file. DELETE OLD LOGS leaves tracks alone, and `Lookout/Met before.bin`
+([heard on earlier drives](DETECTION_COVERAGE.md#heard-on-earlier-drives)). On stopping, the serial port gets a
 `TRACK` line of counts: points, files, bytes written, records refused for
 lack of room and errors. Tracks hold positions, so they stay off this
 repository.
@@ -213,7 +214,8 @@ It holds no names and no addresses but the nodes' own.
 exchanging data with a network (kind `client`) or asking for one (kind
 `probe`), and another when the same device is next heard on a different
 network or asking for a different name. It is written whenever a card is in,
-recording or not. It carries raw addresses, as the match log does.
+recording or not. It carries raw addresses, as the match log does. DELETE OLD
+LOGS includes closed clients files.
 
 - `uptime_ms`: the handheld's clock. `kind`: `client` or `probe`.
 - `address`: the device. `random`: 1 when the address is made up, which names
@@ -234,7 +236,8 @@ A probe line does not show the device was ever on the network it asked for.
 With NODES on, `lookout_channels_NNN.csv` gets a line for each channel of each
 live node's plan every ten seconds: what that node did on that channel in those
 ten seconds. A node build before 6 does not say how long it listened or what it
-counted, and its lines carry only `networks`.
+counted, and its lines carry only `networks`. DELETE OLD LOGS includes closed
+channel logs.
 
 - `uptime_ms`: the handheld's clock. `node`: the last three bytes of the node's
   address. `live_nodes`: how many were live.

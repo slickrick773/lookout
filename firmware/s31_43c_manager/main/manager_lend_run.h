@@ -11,7 +11,7 @@
 // Wi-Fi node is always left sweeping, and none is asked while nodes are being given an image or the link is aside.
 // 2.4 GHz targets are followed by this board's own radio, as before. CAPTURE is not carried.
 //
-// Off unless asked for: desk-built, on no board. The cable gets counts and states only: never a channel, a name
+// Off unless asked for. The cable gets counts and states only: never a channel, a name
 // or an address; the node is named by its place in the dealing, from 1.
 #pragma once
 #include "manager_lend.h"
@@ -144,6 +144,8 @@ static void step(uint32_t now,lookout::LookoutApp& app,bool kept) {
             c.live=seen.live;c.bluetooth=seen.bluetooth;c.build=seen.build;c.radio=seen.radio;c.signal=seen.signal;std::memcpy(c.id,seen.id,3);
         }
         portEXIT_CRITICAL(&dealGuard);
+        const bool keyed=Radio::door().hasKey();                 // With a key of its own, a node that has not said it is not asked: a Lend names what is being found.
+        for(std::size_t i=0;i<count;++i)nodes[i].stranger=keyed && nodes[i].live && !Radio::door().knowsNode(nodes[i].id);
         portENTER_CRITICAL(&guard);
         if(hand::any && hand::gives && static_cast<int32_t>(now-hand::at)<static_cast<int32_t>(hand::freshMs)) {
             lend::Candidate& c=nodes[count++];c=lend::Candidate{};

@@ -57,6 +57,7 @@ inline constexpr ThingWords thingWords[]={
     {"GUNSHOT SENSOR",emblem::Sensor,"MAY BE A SENSOR THAT LISTENS FOR GUNSHOTS"},
     {"SENSOR",emblem::Sensor,"A SENSOR FITTED IN A STREET OR ON A POLE"},
     {"ADULT TOY",emblem::Heart,"A TOY FOR ADULTS THAT A PHONE CONTROLS"},
+    {"MY LIST",emblem::Unknown,"SOMETHING YOU ASKED IT TO WATCH FOR"},      // OwnWatch::label.
 };
 // By the kind the list gives, else by the alert's own label.
 inline const ThingWords& thingFor(const char* what,const char* label) {

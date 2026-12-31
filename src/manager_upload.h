@@ -266,8 +266,8 @@ inline bool addMark(const char* root,unsigned number,const char* line,std::size_
 // The board's one radio is where its nodes meet. A node lets go of what it holds after three visits
 // unanswered and forgets its board after fifteen, about forty seconds (firmware/xiao_c5_node), and another
 // board may then take it. A spell on the network was held under that, at 25 seconds, and a drive of 7.5 MB
-// could not be sent at all (2026-12-27). Nodes switched to a handheld and back were all here again in five seconds the
-// same day, so by the owner's ruling the board stays on the network until the drive is sent. `mostMs` is what ends a run that never
+// could not be sent at all. Nodes switched to a handheld and back were all here again in five seconds,
+// so the board stays on the network until the drive is sent. `mostMs` is what ends a run that never
 // would: the radio is then back on the meeting channel for `restMs`, and a body not through is given up for
 // this run and counted. A recording of many bodies outlasts a spell, and is not to be cut for that: a body is
 // begun only with `beginLeastMs` of the spell left and the time a slow one of its length takes, and otherwise
@@ -727,7 +727,7 @@ private:
              put(request.after,request.afterBytes);
         // A service that will not have the file may say so and close while it is still being written: the writing
         // breaks, and what it said is there to be read. Not read, a refusal looked like a bad line and was tried
-        // three times over (2026-12-27).
+        // three times over.
         if(sent || (broke_ && !cancelled_.load())) {
             if(sent){++each_->whole;show([](View& v){v.phase=View::Waiting;});}
             // The answer: a service may take a while over a long file before it says anything.

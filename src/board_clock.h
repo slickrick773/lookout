@@ -1,9 +1,9 @@
 #pragma once
 // When the board's clock is set from the GPS.
 //
-// It was set once a start, from the first sentence that came with a fix. On 2026-12-12 a
-// start that followed five minutes unread found sentences the receiver had stored then: the
-// clock came up 310 s behind and stayed so all night, and with it the capture's frame times
+// Set once a start, from the first sentence that comes with a fix, it can be wrong all night: a
+// start that follows five minutes unread finds sentences the receiver stored then, and the
+// clock comes up 310 s behind and stays so, and with it the capture's frame times
 // and the dates of the card's files. So the clock is set whenever the two disagree.
 //
 // The time the GPS gives here is its last sentence's, and that sentence may have arrived up

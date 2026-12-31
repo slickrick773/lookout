@@ -23,8 +23,11 @@
 // time it listened there (Passing, below) and tells its board, which lists it as its own (Findings::handed): by the
 // network's address, so that one flood is one alert however many nodes and boards heard it. A Pwnagotchi's beacon it
 // hears is told the same way (Beacons, below; Findings::handedBeacon).
+//
+// The open network with a locked one's name, when it is one and when it is told: twin_watch.h.
 #include "serial_module.h"
 #include "skimmer.h"
+#include "twin_watch.h"
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -46,8 +49,8 @@ inline bool throwsOff(const uint8_t* frame,std::size_t length) {
     return kind==0xC0 || kind==0xA0;
 }
 // The sender's own retry of a frame nobody acknowledged. A router telling one device that is gone, or that it never
-// let on, sends each such frame up to seven times over: a run told as a flood on 2026-12-27 was seven frames to
-// one device in ten seconds and fifty retries of them.
+// let on, sends each such frame up to seven times over: seven frames to
+// one device in ten seconds, with fifty retries of them, would be told as a flood.
 inline bool again(const uint8_t* frame) {return frame[1]&0x08;}
 // An air event's key on the pages: the Pwnagotchi's, the twin's, then one for each flood slot. Under them, the
 // keys the pages give an event that is over when another of the same key begins (src/lookout_app.h).
@@ -58,48 +61,8 @@ inline constexpr uint32_t skimmerKeys=0xA1000100u;
 // And those of a serial module known by its factory name (serial_module.h).
 inline constexpr uint32_t moduleKeys=0xA1000200u;
 inline constexpr bool byClassic(uint32_t key) {return (key&0xFFFFFF00u)==skimmerKeys || (key&0xFFFFFF00u)==moduleKeys;}
-// One network of a pass, as much as the twin rule needs.
-struct Net {const char* name;const uint8_t* address;bool open;};
-// A fix copied when an air episode begins. Keeping six decimal places as integers avoids formatting a
-// location in the radio callback; the card writer can run much later, after the handheld has moved.
-struct Location {int32_t latitudeE6=0,longitudeE6=0;bool fixed=false;};
-// What an open network's name says of it in one pass. A copy: a locked network at another address has the name
-// and no other open one does. Shared: a locked one has it and so does another open one, which is a provider's
-// hotspots or a chain's guest network and not a copy. A hidden name is never either.
-enum class Wears : uint8_t {Nothing,Copy,Shared};
-inline Wears wears(const Net* nets,std::size_t count,std::size_t i) {
-    if(!nets[i].open || !nets[i].name || !nets[i].name[0])return Wears::Nothing;
-    bool locked=false,another=false;
-    for(std::size_t j=0;j<count;++j) {
-        if(j==i || !nets[j].name || std::strcmp(nets[i].name,nets[j].name) || !std::memcmp(nets[i].address,nets[j].address,6))continue;
-        if(nets[j].open)another=true;else locked=true;
-    }
-    return !locked?Wears::Nothing:another?Wears::Shared:Wears::Copy;
-}
-// The first open network, from `from` on, whose name a locked network in the same pass also has and no other
-// open network has: an open copy of a locked network. `count` if there is none. Two open networks of one name,
-// or two locked ones, are an ordinary set of access points. A copy is one address; the locked network it
-// copies may be many, and is still found. Two open copies at once are not.
-inline std::size_t openTwin(const Net* nets,std::size_t count,std::size_t from=0) {
-    for(std::size_t i=from;i<count;++i)if(wears(nets,count,i)==Wears::Copy)return i;
-    return count;
-}
-// Whether an open network at another address than `address` has this name in the pass.
-inline bool openElsewhere(const Net* nets,std::size_t count,const char* name,uint64_t address);
-// How long ago a stamp was, by a clock read on another task. A frame is stamped on the radio's task with the
-// time of that moment; the pages ask with a clock they read at the start of their tick, which can be the older
-// of the two. Taken away unsigned, a stamp a few milliseconds ahead read as forty-nine days old, and a flood
-// still running left the list for a tick. A stamp ahead of the clock is no age at all. Only by up to a minute,
-// though: further than that it is a stamp from more than forty-eight days back, and stays old.
-inline constexpr uint32_t aheadMs=60000;
-inline constexpr uint32_t since(uint32_t now,uint32_t stamp) {return stamp-now<=aheadMs?0:now-stamp;}
 inline uint64_t packed(const uint8_t a[6]) {uint64_t v=0;for(int i=0;i<6;++i)v=v<<8|a[i];return v;}
 inline void unpack(uint64_t v,uint8_t a[6]) {for(int i=0;i<6;++i)a[i]=static_cast<uint8_t>(v>>(8*(5-i)));}
-inline bool openElsewhere(const Net* nets,std::size_t count,const char* name,uint64_t address) {
-    for(std::size_t j=0;j<count;++j)
-        if(nets[j].open && nets[j].name && !std::strcmp(nets[j].name,name) && packed(nets[j].address)!=address)return true;
-    return false;
-}
 // A run of frames that throw clients off, as a node on its round can tell it. The rule is the board's own, thirty of one
 // network's in five seconds, with the seconds counted only while the radio was on that channel; and the thirty
 // within half a minute by the clock, so that a few now and a few much later are no run. How much of a real flood that
@@ -219,7 +182,7 @@ public:
     // frames keep coming within `quietMs`, and is a fresh event once that much quiet has passed.
     static constexpr unsigned least=30;
     // Room for a network's name, whole: 32 bytes and the end.
-    static constexpr std::size_t nameCap=33;
+    static constexpr std::size_t nameCap=TwinWatch::nameMost+1;
     static constexpr std::size_t logCapacity=16;             // Episodes that can wait for the card at once.
     static constexpr uint32_t windowMs=5000,quietMs=10000;
     // One a node handed over stays live this long after the node last heard it running: a node is back on a channel every few
@@ -228,15 +191,6 @@ public:
     static constexpr uint32_t handedQuietMs=60000;
     // How long a Pwnagotchi or twin stays listed after it was last seen, with nothing new.
     static constexpr uint32_t listMs=60000;
-    // A twin is held this long before it is told, and dropped untold if another open network turns up with its
-    // name in that time. On its first ride (2026-12-22) the rule told a provider's hotspot once: one open and
-    // one locked in the pass that found it, a second open one five seconds on. Thirty seconds, by the owner's
-    // ruling, is one round of every channel at BALANCE (wifi_dwell.h), whose least visited channels come round
-    // every 26 s; it was twenty for a day, a round at the DRIVING pace of then.
-    static constexpr uint32_t holdMs=30000;
-    // A name found open from two or more addresses is left alone this long, and at most this many are kept.
-    static constexpr uint32_t commonMs=600000;
-    static constexpr std::size_t commonSlots=8;
     // At most this many networks are watched for a flood at once; a Pwnagotchi and a twin are two more events.
     static constexpr std::size_t floodSlots=4,skimmerSlots=4,moduleSlots=4,maxEvents=floodSlots+2+skimmerSlots+moduleSlots;
 
@@ -345,51 +299,27 @@ public:
     uint32_t skimmersNoRoom() const {return skimmersNoRoom_.load(std::memory_order_relaxed);}
     uint32_t modulesTold() const {return modulesTold_.load(std::memory_order_relaxed);}
     uint32_t modulesNoRoom() const {return modulesNoRoom_.load(std::memory_order_relaxed);}
-    // A pass's networks. An open copy among them is held, not told: holdMs later it becomes the live twin event,
-    // unless a pass in between showed its name open from another address, which makes the name a common one.
-    // Called on the scan's task alone, which is the one reader and writer of what is held and of the common
-    // names; what events() reads is atomic, as before.
+    // The memory the evil twin is found with (twin_watch.h), zeroed, the caller's: on a board, its large memory. Give it
+    // once, before the first pass. Without it there is no EVIL TWIN, and the board's serial line says so.
+    void twinRoom(TwinWatch::Room* room) {twins_.room(room);}
+    bool twinsWatched() const {return twins_.ready();}
+    // A pass's networks, for the evil twin. Called on the scan's task alone; what events() reads of it is atomic. The one
+    // last told is the live event, and goes on for as long as it is heard; what else was told before it does not come back.
     void networks(const Net* nets,std::size_t count,const int8_t* signals,const uint8_t* channels,uint32_t ms) {
-        const bool live=twinSeen_.load(std::memory_order_relaxed)!=0 && since(ms,twinAtMs_.load(std::memory_order_relaxed))<listMs;
-        const uint64_t liveAddr=twinAddr_.load(std::memory_order_relaxed);
-        if(held_ && openElsewhere(nets,count,heldName_,heldAddr_)) {
-            common(heldName_,ms);held_=false;twinDropped_.fetch_add(1,std::memory_order_relaxed);
+        TwinWatch::Found found;
+        const auto heard=twins_.pass(nets,count,signals,channels,ms,location_,found);
+        if(heard.again) {
+            twinSignal_.store(heard.signal,std::memory_order_relaxed);twinChannel_.store(heard.channel,std::memory_order_relaxed);
+            twinAtMs_.store(ms,std::memory_order_relaxed);twinSeen_.fetch_add(1,std::memory_order_relaxed);
         }
-        // The twin already told, likewise: it is not told again while its name is a common one.
-        if(live && openElsewhere(nets,count,liveName_,liveAddr))common(liveName_,ms);
-        std::size_t fresh=count;
-        for(std::size_t i=0;i<count;++i) {
-            const Wears w=wears(nets,count,i);
-            if(w==Wears::Shared){common(nets[i].name,ms);continue;}
-            if(w!=Wears::Copy || isCommon(nets[i].name,ms))continue;
-            const uint64_t addr=packed(nets[i].address);
-            const int8_t sig=signals?signals[i]:-127;const uint8_t ch=channels?channels[i]:0;
-            if(live && addr==liveAddr) {                       // The twin told, seen again: the same episode.
-                twinSignal_.store(sig,std::memory_order_relaxed);twinChannel_.store(ch,std::memory_order_relaxed);
-                twinAtMs_.store(ms,std::memory_order_relaxed);twinSeen_.fetch_add(1,std::memory_order_relaxed);
-            } else if(held_ && addr==heldAddr_) {heldSignal_=sig;heldChannel_=ch;}
-            else if(fresh==count)fresh=i;
-        }
-        // A new one, or the told one after a long quiet, or a copy of a DIFFERENT network than the one told:
-        // held from here. One is held at a time; another waits for a pass after this one is told or dropped.
-        if(!held_ && fresh<count) {
-            held_=true;heldAddr_=packed(nets[fresh].address);heldSinceMs_=ms;
-            heldSignal_=signals?signals[fresh]:-127;heldChannel_=channels?channels[fresh]:0;
-            std::memset(heldName_,0,sizeof heldName_);std::strncpy(heldName_,nets[fresh].name,nameCap-1);
-            heldWhere_=location_?location_():Location{};
-            twinHeld_.fetch_add(1,std::memory_order_relaxed);
-        }
-        if(!held_ || since(ms,heldSinceMs_)<holdMs)return;
-        // Held its time and nothing spoke against it: told now, whether or not it is still heard, as where and
-        // when it was first found.
-        held_=false;
+        if(!heard.told)return;
         const uint32_t r=twinRaised_.fetch_add(1,std::memory_order_relaxed)+1;
-        uint8_t address[6];unpack(heldAddr_,address);
-        keepTwinName(heldName_);std::memcpy(liveName_,heldName_,sizeof liveName_);
-        logEpisode(0xA1000002u,r,address,heldSignal_,heldChannel_,twinLevel,twinWord,heldSinceMs_,heldName_,&heldWhere_);
-        twinAddr_.store(heldAddr_,std::memory_order_relaxed);
-        twinSignal_.store(heldSignal_,std::memory_order_relaxed);
-        twinChannel_.store(heldChannel_,std::memory_order_relaxed);
+        keepTwinName(found.name);
+        // On the card as where and when it was found, not where it was told.
+        logEpisode(0xA1000002u,r,found.address,found.signal,found.channel,twinLevel,twinWord,found.foundAt,found.name,&found.where);
+        twinAddr_.store(packed(found.address),std::memory_order_relaxed);
+        twinSignal_.store(found.signal,std::memory_order_relaxed);
+        twinChannel_.store(found.channel,std::memory_order_relaxed);
         twinAtMs_.store(ms,std::memory_order_relaxed);twinSeen_.fetch_add(1,std::memory_order_relaxed);
     }
     // One live air event, ready to become a detector alert in src/lookout_app.h.
@@ -461,9 +391,10 @@ public:
     uint32_t floodsHanded() const {return handed_.load(std::memory_order_relaxed);}   // Tellings of nodes, every one counted.
     uint32_t floods() const {return floodSeq_.load(std::memory_order_relaxed);}
     uint32_t twinsSeen() const {return twinSeen_.load(std::memory_order_relaxed);}
-    // Twins held, and those of them dropped untold because their name turned out a common one.
-    uint32_t twinsHeld() const {return twinHeld_.load(std::memory_order_relaxed);}
-    uint32_t twinsDropped() const {return twinDropped_.load(std::memory_order_relaxed);}
+    // Pairs found and held, those of them that will not be told, and names forgotten early for room (twin_watch.h).
+    uint32_t twinsHeld() const {return twins_.held();}
+    uint32_t twinsDropped() const {return twins_.dropped();}
+    uint32_t twinsPushedOut() const {return twins_.pushedOut();}
 
     // The pending RAM queue for the card writer. Each episode is kept here from the instant it begins until
     // it is recorded, so one that began and ended between two passes — even across a pass longer than the quiet
@@ -606,26 +537,7 @@ private:
     std::atomic<int8_t> pwnSignal_{-127},twinSignal_{-127};
     std::atomic<uint8_t> pwnChannel_{0},twinChannel_{0};
     std::atomic<uint32_t> pwnAtMs_{0},twinAtMs_{0};
-    // The twin held and the common names: the scan's task only.
-    bool held_=false;uint64_t heldAddr_=0;uint32_t heldSinceMs_=0;int8_t heldSignal_=-127;uint8_t heldChannel_=0;
-    char heldName_[nameCap]={},liveName_[nameCap]={};Location heldWhere_{};
-    struct Common{uint32_t name=0,atMs=0;bool used=false;};
-    Common common_[commonSlots];
-    std::atomic<uint32_t> twinHeld_{0},twinDropped_{0};
-    static uint32_t nameKey(const char* name) {uint32_t h=2166136261u;for(;*name;++name)h=(h^static_cast<uint8_t>(*name))*16777619u;return h;}
-    bool isCommon(const char* name,uint32_t ms) const {
-        const uint32_t key=nameKey(name);
-        for(const Common& c:common_)if(c.used && c.name==key && since(ms,c.atMs)<commonMs)return true;
-        return false;
-    }
-    // Kept in the place it has, or an empty one, or the one longest unseen.
-    void common(const char* name,uint32_t ms) {
-        const uint32_t key=nameKey(name);Common* pick=nullptr;
-        for(Common& c:common_)if(c.used && c.name==key){c.atMs=ms;return;}
-        for(Common& c:common_)if(!c.used || since(ms,c.atMs)>=commonMs){pick=&c;break;}
-        if(!pick){pick=&common_[0];for(Common& c:common_)if(since(ms,c.atMs)>since(ms,pick->atMs))pick=&c;}
-        *pick={key,ms,true};
-    }
+    TwinWatch twins_;                                       // The scan's task's, but for its counts.
     Logged ring_[logCap];
     std::atomic<uint32_t> seq_[logCap]{};
     std::atomic<uint32_t> claimed_{0},consumed_{0},logDropped_{0};

@@ -9,7 +9,7 @@
 // and the 8 KB the pieces gather in are one block of external memory.
 //
 // The port says counts and a word (PUT lines, and a PUTLOG line when a file ends). Never a
-// name, never a byte of a file. Desk-built: on no board yet.
+// name, never a byte of a file.
 #pragma once
 #include "card_put.h"
 #include <fcntl.h>
@@ -150,7 +150,7 @@ static void cardService() {
         if(wasActive && !w.logic.active()) {
             // A file has ended, one way or the other. Counts only.
             wasActive=false;
-            if(const char* name=w.logic.finished()){namesChanged=namesChanged || !std::strcmp(name,"vendors.bin");::cardholds::lookAgain();}   // ABOUT and NODE UPDATE read the card again (card_holds_run.h).
+            if(const char* name=w.logic.finished()){namesChanged=namesChanged || !std::strcmp(name,"vendors.bin");::cardholds::lookAgain();if(!std::strcmp(name,lookout::ownwatch::fileName))::ownwatch::lookAgain();}   // ABOUT and NODE UPDATE read the card again (card_holds_run.h).
             Serial.printf("PUTLOG,done=%lu,failed=%lu,lines=%lu,refused=%lu,repeated=%lu,took_ms=%lu,psram_free=%u\n",
                           static_cast<unsigned long>(w.logic.filesDone()),static_cast<unsigned long>(w.logic.filesFailed()),
                           static_cast<unsigned long>(w.logic.linesTaken()),static_cast<unsigned long>(w.logic.linesRefused()),
@@ -160,11 +160,11 @@ static void cardService() {
         if(!w.logic.active() || millis()-began>=sliceMs)break;
         if(!heard)vTaskDelay(1);
     }
-    // New makers' names: what is held is let go, and the card task reads the new file as it
+    // New makers' names: what is held is no longer looked in, and the card task reads the new file as it
     // does after a card has been out. Not while the computer may still be sending.
     if(namesChanged && !w.logic.active() && !matchlog::vendorLookup::loading && millis()-heardAt>=reloadAfterMs) {
         namesChanged=false;
-        matchlog::vendorLookup::drop();matchlog::vendorLookup::loadTries=0;matchlog::vendorLookup::loadAt=0;
+        matchlog::vendorLookup::again();
     }
 }
 #endif

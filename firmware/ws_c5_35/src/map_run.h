@@ -6,14 +6,18 @@
 // waits for the other:
 //   - Packs: two, each with a word that says whose it is. The card's task fills one that is its own and gives it over;
 //     the loop gives it back once the picture and the page have let go of it.
-//   - The picture, the unpacking's room and the plate readers' are one block (Room), some 500 KB of external memory. The loop asks for it once
-//     a card with a map is in, and takes it from the page before it lets it go; the card's task, the only other that
-//     touches it, is the one that frees it, between two squares.
+//   - The picture, the unpacking's room and the plate readers' are one block (Room), some 500 KB of external memory. The loop asks the heap for it once
+//     a card with a map is in, and from then on it is kept: what else needs it for a while is lent it (RoomOf). The loop takes it from
+//     the page before it hands it over, and the card's task, the only other that touches it, takes it over between two squares.
 // Plate readers as mapped (`/maps/cameras.cam`, src/map_cameras.h) are marked over the map: mapped, never heard. What the
 // list says of itself is read with the manifests and goes with the packs; its part under the map is read in a pass of its own.
+// A saved drive's map has the same marks from the same room: one page has the squares and the marks at a time (LookoutApp::stepTrack).
 // It never stands in the way of what else needs that memory: it waits until the makers' names are held, leaves room for
-// all a first recording will ask for, is given back while a saved drive's page is open, and is not there at all in a
-// start that only sends or updates. Without it DRIVE is the page it was.
+// all a first recording will ask for, is lent to a saved drive while that is read, and is not there at all in a
+// start that only sends or updates. Without it DRIVE is the page it was, and when it was refused says so where MAP would be.
+// The same list tells that a mapped plate reader or city camera is just ahead (src/reader_ahead.h), with or without a map on the card, on every page and while a saved drive is
+// read: its own small room (AheadRoom), taken once and only where the map's and all it leaves stay free, is not the map's. The
+// card's task reads for it as for the map. Without that room nothing is told of mapped cameras, SETTINGS says so, and all else is as it was.
 //
 // Maps in one file only (`/maps/<name>.map`): a folder of thousands of squares is passed by. Files are opened through
 // FatFs itself, one at a time and never from one pass to the next, so the card library's count of open files (maxOpen)
@@ -23,15 +27,17 @@
 #include <miniz.h>
 #include "skateboard/presentation.h"
 #include "driven_way.h"
+#include "external_memory.h"
 #include "manager_way.h"
 #include "map_cameras.h"
 #include "map_picture.h"
+#include "reader_ahead.h"
 #include "way_heading.h"
 namespace maprun {
 namespace manager=lookout::manager;namespace packs=manager::packs;namespace picture=manager::picture;
-constexpr const char* folder="/maps",*readersFile="/maps/cameras.cam";
+constexpr const char* folder="/maps",*readersFile="/maps/cameras.cam",*readersName=readersFile+6;   // The last: without the folder.
 constexpr size_t readersMost=1024;                         // Plate readers kept for the part of the map shown: 849 in the densest nine squares of the list this was sized by.
-constexpr size_t leaveFree=800*1024;                       // External memory left beside the map, at the least.
+constexpr size_t leaveFree=lookout::memory::leaveFree;     // External memory left beside the map, at the least: src/external_memory.h.
 constexpr uint32_t askEveryMs=5000,restMs=1000,sayEveryMs=10000;
 constexpr size_t rowsBehind=16*1024;                       // So much of a recording waiting for the card, and no square is read.
 struct Guard {
@@ -41,7 +47,7 @@ struct Guard {
 };
 using Picture=manager::MapPicture<Guard>;
 static FIL* theFile() {static FIL* file=static_cast<FIL*>(heap_caps_calloc(1,sizeof(FIL),MALLOC_CAP_SPIRAM));return file;}
-static void breathe();
+static void breathe();static size_t recordingOwed();
 // The list's own reads, the card's task's: the file open for a run of them, between two squares.
 static std::atomic<uint32_t> readersUs{0};
 struct ReaderFile {
@@ -67,15 +73,37 @@ struct Room {
     uint8_t block[manager::cameras::block];manager::MappedCamera mapped[2*readersMost];
     Readers readers{readerFile,mapped,readersMost,block};
 };
+// For what is just ahead: the plate readers of the few small squares round the board, a quarter of one of the list's own in all below
+// 49 degrees, and in the room they leave the police and city cameras. The four of those they can lie across hold 502 readers at the
+// densest of that list, so no reader in it wants for room; where so many are, some city cameras may (city_out= on MAPAHEAD).
+struct AheadRoom {
+    static constexpr size_t readersMost=512;
+    uint8_t block[manager::cameras::block];manager::MappedCamera mapped[2*readersMost];lookout::ReaderAhead::Told told[lookout::ReaderAhead::most];
+    Readers readers{readerFile,mapped,readersMost,block,lookout::ReaderAhead::askZoom};
+    lookout::ReaderAhead rule{told};
+};
+static std::atomic<AheadRoom*> aheadRoom{nullptr};         // Made by the loop, and there from then on.
+static std::atomic<uint32_t> aheadCard{0};                 // Which mount its list is of.
 enum Whose : uint8_t {OfCard,Given,OfLoop};
-// What stays once a card with a map has been in.
+// What stays once a card with a map, or with the list of plate readers, has been in.
 struct Kept {
     manager::Packs packs[2];manager::cameras::Header readers[2];manager::cameras::Words readersWords;std::atomic<uint8_t> whose[2]{};uint32_t card[2]{};
-    manager::Way way;
-    lookout::SettingsApp::AboutLine about[manager::Packs::linesMost+2]{};
+    manager::Way way;manager::MapTrail track;                  // DRIVE's, and the saved drive's on FILES' TRACK page: the picture is one's at a time.
+    lookout::SettingsApp::AboutLine about[manager::Packs::linesMost+manager::cameras::aboutMost]{};
 };
 static std::atomic<Kept*> kept{nullptr};                   // Made by the card's task.
-static std::atomic<Room*> filling{nullptr},letGoOf{nullptr};
+static std::atomic<Room*> filling{nullptr};
+// Whose the picture's room is, one at a time. It is not given back to the heap for a saved drive or a card taken out: the hole it leaves is a
+// little too small for the heap to take it from again, and a second place for it is not always there (src/external_memory.h).
+//   Nobodys: the heap has it. The loop alone asks for it.   Loops: the picture is in it.
+//   Handed: the loop has done with it, the card's task may yet be at a square of it, and says when it is not.
+//   Spare: nothing is in it. Whoever moves it on from here has it, the loop for the picture or the card's task.
+//   Drives: a saved drive is read in it, by the card's task.   Going: on its way to the heap, for makers' names that need more than they have.
+enum RoomOf : uint8_t {Nobodys,Loops,Handed,Spare,Drives,Going};
+static std::atomic<uint8_t> roomOf{Nobodys};static void* roomAt=nullptr;
+static std::atomic<bool> driveOwn{false};                  // A saved drive is read in memory of its own, as there was no such room: the loop does not ask beside it.
+static bool moved(uint8_t from,uint8_t to) {return roomOf.compare_exchange_strong(from,to,std::memory_order_acq_rel);}
+static bool roomHeld() {return roomOf.load(std::memory_order_acquire)!=Nobodys;}
 static std::atomic<bool> onGlass{false},namesAwaited{true};
 static std::atomic<uint32_t> readersCard{0};               // Which mount the list the picture's marks are read from is of.
 // What the squares cost since the last line, by the card's task; and how long one write to the display took, by the loop.
@@ -131,7 +159,7 @@ static bool namesSettled() {
     return names::loadCard==matchlog::cardGeneration.load() && (names::ready || (!names::loading && names::loadTries>=names::mostTries));
 }
 // The maps on the card, one manifest a pass, once for each mount.
-struct Reading {char names[24][packs::folderMost+1];unsigned count=0,at=0,failed=0;bool listed=false;uint32_t card=0,began=0;int into=-1;char text[packs::manifestMost];};
+struct Reading {char names[24][packs::folderMost+1];unsigned count=0,at=0,failed=0;bool readers=false,listed=false;uint32_t card=0,began=0;int into=-1;char text[packs::manifestMost];};
 static Reading* reading=nullptr;
 static void endReading(uint8_t whose) {
     if(reading->into>=0)kept.load()->whose[reading->into].store(whose,std::memory_order_release);
@@ -159,11 +187,12 @@ __attribute__((noinline)) static bool look() {
             while((result=f_readdir(&dir,&info))==FR_OK && info.fname[0]) {
                 const size_t length=info.fattrib&AM_DIR?0:packs::fileNamed(info.fname);
                 if(length && reading->count<std::size(reading->names))std::snprintf(reading->names[reading->count++],sizeof reading->names[0],"%.*s",static_cast<int>(length),info.fname);
+                reading->readers|=!(info.fattrib&AM_DIR) && !strcasecmp(info.fname,readersName);
             }
             f_closedir(&dir);
             reading->failed=result!=FR_OK;
         } else reading->failed=opened!=FR_NO_PATH && opened!=FR_NO_FILE;
-        if(!reading->count || (reading->failed && !last)) {    // No maps, or the card would not say.
+        if((!reading->count && !reading->readers) || (reading->failed && !last)) {    // No maps and no list, or the card would not say.
             if(!reading->failed || last)readFor=card;
             endReading(OfCard);
             return false;
@@ -202,12 +231,31 @@ __attribute__((noinline)) static bool look() {
                   static_cast<unsigned long>(p.over()),r.failed,again,static_cast<unsigned long>(p.squares()),static_cast<unsigned long>(p.bytes()/1000000ull),static_cast<unsigned long>(now-r.began));
     if(!again)readFor=card;
     k.card[r.into]=card;
-    endReading(!again && p.count()?Given:OfCard);
+    endReading(!again && (p.count() || k.readers[r.into].any)?Given:OfCard);    // The list alone is given too: what is ahead is told without a map.
     return false;
 }
-// Between two squares, and before a saved drive is read: the room the loop has done with.
+// Between two squares, and before a saved drive is read: the room the loop has done with is let go of here too.
 static void letGo() {
-    if(Room* room=letGoOf.load(std::memory_order_acquire)){room->~Room();heap_caps_free(room);letGoOf.store(nullptr,std::memory_order_release);}
+    if(roomOf.load(std::memory_order_acquire)==Handed){static_cast<Room*>(roomAt)->~Room();roomOf.store(Spare,std::memory_order_release);}
+}
+// For makers' names that need more than they have: they come first. The loop asks for it again once they are settled.
+static void toHeap() {
+    letGo();
+    if(moved(Spare,Going)){heap_caps_free(roomAt);roomOf.store(Nobodys,std::memory_order_release);}
+}
+// Where a saved drive is read: in the picture's room, or with none in as much of its own, if all that is to be left is left.
+static void* forDrive(size_t bytes) {
+    letGo();
+    if(moved(Spare,Drives))return roomAt;
+    driveOwn.store(true);
+    const size_t free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM),wants=bytes+leaveFree+recordingOwed();
+    void* at=free>=wants?heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM):nullptr;
+    if(!at){driveOwn.store(false);Serial.printf("DRIVE,room=0,wanted=%u,psram_free=%u\n",static_cast<unsigned>(wants),static_cast<unsigned>(free));}
+    return at;
+}
+static void driveDone(void* at) {
+    if(!at || moved(Drives,Spare))return;
+    heap_caps_free(at);driveOwn.store(false);
 }
 // Anything that comes before a map: a file through the cable, the makers' names, rows or frames that wait for the card.
 static bool standBack() {
@@ -220,12 +268,16 @@ __attribute__((noinline)) static void cardService() {
     if(look())return;
     static uint32_t restFrom=0;static bool resting=false;
     Room* room=filling.load(std::memory_order_acquire);
-    if(!room || !matchlog::cardMounted)return;
+    AheadRoom* ahead=aheadRoom.load(std::memory_order_acquire);
+    if((!room && !ahead) || !matchlog::cardMounted)return;
     const bool seen=onGlass.load();
     if(resting && millis()-restFrom<restMs)return;
     resting=false;
     if(standBack()){if(seen)stoodBack.fetch_add(1,std::memory_order_relaxed);return;}
-    breathAt=micros();                                     // The plate readers whatever page is open: a few blocks, and only where a part of the map not read yet begins.
+    breathAt=micros();
+    if(ahead && aheadCard.load()==matchlog::cardGeneration.load() && ahead->readers.serve(millis()))return;
+    if(!room)return;
+    // The plate readers whatever page is open: a few blocks, and only where a part of the map not read yet begins.
     if(readersCard.load()==matchlog::cardGeneration.load() && room->readers.serve(millis()))return;
     if(!seen)return;
     Files files;files.file=theFile();Inflate inflate{&room->unpacker};
@@ -296,10 +348,11 @@ static void reported(bool recording,uint32_t elapsed) {
     using End=manager::MapTrail::End;
     endSaid=endNow();k->way.end(endSaid==-2?End::Flag:endSaid<0?End::Dot:End::Arrow,endSaid<0?0:static_cast<unsigned>(endSaid));
 }
-static void giveBack(Kept& k) {
+static void handOver(Kept& k) {
     onGlass.store(false);filling.store(nullptr);
+    theScreen().trackMap(&k.track,nullptr);
     k.way.cameras(nullptr);k.way.from(&driven->route,nullptr);k.way.moved(millis());     // Placed again with no map: nothing of the page points into the picture now.
-    letGoOf.store(room,std::memory_order_release);room=nullptr;
+    room=nullptr;roomOf.store(Handed,std::memory_order_release);
     theScreen().driveMapThere(false);
 }
 // What a recording not yet begun since the start will ask for: its tables stay from the first one on (setRecording()).
@@ -308,17 +361,23 @@ static size_t recordingOwed() {
     return (matchlog::gate?0:recordGateSlots*sizeof(skateboard::core::RecordGate::Entry))+(matchlog::recThings?0:sizeof(drives::Distinct)+drives::Distinct::slots*sizeof(uint32_t))+
            (matchlog::recTold?0:sizeof(drives::Distinct)+1024*sizeof(uint32_t));
 }
-static void ask(Kept& k) {
+static bool mapRefused=false;                              // The loop's: the last ask was, and there has been none to take its place.
+// The room from the heap. Not beside a saved drive read in memory of its own: that is soon back, and to be without it now is no refusal.
+static bool fromHeap() {
     static uint32_t askedAt=0;static bool refusedSaid=false;
-    if(letGoOf.load(std::memory_order_acquire) || (askedAt && millis()-askedAt<askEveryMs))return;
-    askedAt=millis()|1;
+    if(driveOwn.load() || (askedAt && millis()-askedAt<askEveryMs))return false;
     const size_t free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     void* at=free>=sizeof(Room)+leaveFree+recordingOwed()?heap_caps_aligned_alloc(alignof(Room),sizeof(Room),MALLOC_CAP_SPIRAM):nullptr;
-    if(!at || !refusedSaid)Serial.printf("MAP,room=%d,wanted=%u,owed=%u,psram_free=%u\n",at!=nullptr,static_cast<unsigned>(sizeof(Room)),static_cast<unsigned>(recordingOwed()),static_cast<unsigned>(free));
-    refusedSaid=!at;
-    if(!at)return;
-    askedAt=0;
-    room=new(at) Room;
+    if(!at && driveOwn.load())return false;                 // One begun in between.
+    askedAt=at?0:millis()|1;
+    if(at || !refusedSaid)Serial.printf("MAP,room=%d,wanted=%u,owed=%u,psram_free=%u\n",at!=nullptr,static_cast<unsigned>(sizeof(Room)),static_cast<unsigned>(recordingOwed()),static_cast<unsigned>(free));
+    refusedSaid=mapRefused=!at;
+    if(at){roomAt=at;roomOf.store(Loops,std::memory_order_release);}
+    return at!=nullptr;
+}
+static void ask(Kept& k) {
+    if(roomHeld()?!moved(Spare,Loops):!fromHeap())return;   // Held, but not free yet: it is had in a turn or two, once the card's task has done with it.
+    room=new(roomAt) Room;
     room->shown.card(k.packs[inUse].zooms(),"",&k.packs[inUse]);
     room->readers.card(k.readers[inUse]);readersCard.store(k.card[inUse]);
 #ifdef LOOKOUT_MAP_DRIVE_BENCH
@@ -328,7 +387,45 @@ static void ask(Kept& k) {
 #endif
     k.way.cameras(&room->readers);
     filling.store(room,std::memory_order_release);
+    theScreen().trackMap(&k.track,&room->shown,&room->readers);
     theScreen().driveMapThere(true);
+}
+// The list the cameras just ahead are told from, or none.
+static void aheadList(const manager::cameras::Header* readers,uint32_t card) {
+    AheadRoom* a=aheadRoom.load(std::memory_order_relaxed);
+    if(!a)return;
+    a->readers.card(readers?*readers:manager::cameras::Header{});aheadCard.store(card);
+}
+// Whether the board is about to pass a mapped plate reader or city camera, once a second. The line is counts alone, and never says where.
+static void aheadStep(const Kept& k) {
+    static uint32_t askedAt=0,saidAt=0,saidTold=0;static bool said=false;
+    const manager::cameras::Header* list=inUse>=0 && k.readers[inUse].any?&k.readers[inUse]:nullptr;
+    const auto& set=theScreen().settings();
+    const lookout::ReaderAhead::Wanted wanted{list && list->cameras && set.mappedReaders(),list && list->police && set.mappedCityCams()};
+    if(!(wanted.readers || wanted.cities)){theScreen().mappedReadersNoRoom(false);return;}
+    const uint32_t now=millis();
+    AheadRoom* a=aheadRoom.load(std::memory_order_relaxed);
+    if(!a) {
+        if(askedAt && now-askedAt<askEveryMs)return;
+        askedAt=now|1;
+        // The map goes before it: with one on the card and its room still to be taken, that much and all it leaves are left.
+        const size_t free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM),owed=(roomHeld() || !k.packs[inUse].count()?0:sizeof(Room))+leaveFree+recordingOwed();
+        void* at=free>=sizeof(AheadRoom)+owed?heap_caps_aligned_alloc(alignof(AheadRoom),sizeof(AheadRoom),MALLOC_CAP_SPIRAM):nullptr;
+        if(at || !said){said=true;Serial.printf("MAPAHEAD,room=%d,wanted=%u,psram_free=%u\n",at!=nullptr,static_cast<unsigned>(sizeof(AheadRoom)),static_cast<unsigned>(free));}
+        theScreen().mappedReadersNoRoom(!at);                  // SETTINGS says it, on those switches' rows.
+        if(!at)return;
+        a=new(at) AheadRoom;aheadRoom.store(a,std::memory_order_release);aheadList(list,k.card[inUse]);
+        saidAt=now;
+    }
+    const auto p=place::now();lookout::ReaderAhead::Fix fix;
+    fix.good=p.fix;fix.north=p.latitude;fix.east=p.longitude;fix.ageMs=p.ageMs;fix.speedSaid=p.speedSaid;fix.mps=p.speedMps;fix.courseSaid=p.courseSaid;fix.degrees=p.courseDegrees;
+    if(const auto telling=a->rule.step(now,fix,a->readers,wanted))theScreen().mappedAhead(a->rule.city(),telling==lookout::ReaderAhead::Here,a->rule.toneDue());
+    if(now-saidAt<(a->rule.tellings()!=saidTold?sayEveryMs:60000u))return;
+    saidAt=now;saidTold=a->rule.tellings();
+    const auto& c=a->readers.counts();
+    Serial.printf("MAPAHEAD,told=%lu,city=%lu,tones=%lu,city_tones=%lu,quiet=%u,whole=%d,narrow=%d,squares=%u,kept=%u,left_out=%lu,city_out=%lu,failed=%lu\n",static_cast<unsigned long>(saidTold),static_cast<unsigned long>(a->rule.cities()),
+                  static_cast<unsigned long>(theScreen().mappedTones()),static_cast<unsigned long>(theScreen().mappedCityTones()),
+                  static_cast<unsigned>(a->rule.quiet()),a->readers.whole(),a->rule.narrow(),static_cast<unsigned>(c.squares),static_cast<unsigned>(c.kept),static_cast<unsigned long>(c.leftOut),static_cast<unsigned long>(c.othersLeftOut),static_cast<unsigned long>(c.failures));
 }
 // Another card's maps, or none (-1): ABOUT, the page and the picture are told, and the last card's packs are given back.
 static void use(Kept& k,int which) {
@@ -340,12 +437,17 @@ static void use(Kept& k,int which) {
     count=manager::cameras::about(readers,k.readersWords,"",lines,count,k.about,std::size(k.about));
     theScreen().aboutLines(count?k.about:nullptr,count);
     k.way.holding(which>=0?k.packs[which].holding():"");
+    if(room)theScreen().trackMap(&k.track,nullptr);        // Whose map it is is in the last card's words.
     if(room){room->shown.card(packs?packs->zooms():0,"",packs);room->readers.card(readers);readersCard.store(which>=0?k.card[which]:0);}
+    aheadList(which>=0?&readers:nullptr,which>=0?k.card[which]:0);
     if(inUse>=0)k.whose[inUse].store(OfCard,std::memory_order_release);
     inUse=which;
     if(which>=0)k.whose[which].store(OfLoop,std::memory_order_relaxed);
     k.way.changed();
+    if(room)theScreen().trackMap(&k.track,&room->shown,&room->readers);
 }
+// The map now shown: DRIVE's or a saved drive's.
+static const manager::MapTrail& onPage(const Kept& k) {return theScreen().trackMapShown()?k.track:k.way.map();}
 // Every ten seconds while the map is on the glass, in three lines half a second apart: the port keeps 256 bytes and never
 // waits, so of one long line the end would be lost.
 #ifdef LOOKOUT_MAP_DRIVE_BENCH
@@ -368,16 +470,16 @@ static void say(Kept& k) {
     }
     if(readersOwed && millis()-saidAt>=1000) {
         readersOwed=false;
-        const auto& c=room->readers.counts();const auto& map=k.way.map();
-        Serial.printf("MAPREADERS,list=%d,whole=%d,squares=%u,kept=%u,left_out=%lu,marks=%u,marks_over=%lu,reads=%lu,failed=%lu,spoiled=%lu,last_us=%lu\n",room->readers.any(),room->readers.whole(),static_cast<unsigned>(c.squares),static_cast<unsigned>(c.kept),
-                      ul(c.leftOut),static_cast<unsigned>(map.markCount()),ul(map.marksOver()),ul(c.reads),ul(c.failures),ul(c.spoiled),ul(readersUs.load()));
+        const auto& c=room->readers.counts();const auto& map=onPage(k);
+        Serial.printf("MAPREADERS,list=%d,whole=%d,squares=%u,kept=%u,left_out=%lu,marks=%u,marks_over=%lu,others_left_out=%lu,reads=%lu,failed=%lu,spoiled=%lu,last_us=%lu\n",room->readers.any(),room->readers.whole(),static_cast<unsigned>(c.squares),static_cast<unsigned>(c.kept),
+                      ul(c.leftOut),static_cast<unsigned>(map.markCount()),ul(map.marksOver()),ul(c.othersLeftOut),ul(c.reads),ul(c.failures),ul(c.spoiled),ul(readersUs.load()));
     }
     if(millis()-saidAt<sayEveryMs)return;
     saidAt=millis();costOwed=readersOwed=true;
     using Got=picture::Got;
     const auto cells=room->shown.cells();const auto of=[&](Got got) {return static_cast<unsigned long>(room->shown.count(got));};
     Serial.printf(MAP_LINE "packs=%u,zoom=%d,squares=%lu,missing=%lu,bad=%lu,card_failed=%lu,dropped=%lu,stood_back=%lu,cells_wanted=%d,cells_there=%d,cells_plain=%d,cells_late=%d\n",static_cast<unsigned>(k.packs[inUse].count()),
-                  k.way.mapped()?k.way.map().zoom():-1,of(Got::Good),of(Got::Missing),of(Got::Bad),of(Got::Card),of(Got::Dropped),ul(stoodBack.exchange(0)),cells.wanted,cells.there,cells.plain,cells.late);
+                  onPage(k).mapped()?onPage(k).zoom():-1,of(Got::Good),of(Got::Missing),of(Got::Bad),of(Got::Card),of(Got::Dropped),ul(stoodBack.exchange(0)),cells.wanted,cells.there,cells.plain,cells.late);
 }
 #undef MAP_LINE
 #ifdef LOOKOUT_MAP_DRIVE_BENCH
@@ -419,7 +521,7 @@ static void benchStep(Kept* k) {
     if(over)std::snprintf(last,sizeof last,"%s",line);
 }
 #endif
-// Every turn of the loop, before the saved drive's page is served: what it needs is then given back first.
+// Every turn of the loop, before the saved drive's page is served: the room it is read in is then handed over first.
 static void step() {
     if(::uploadOnly)return;
     Kept* k=kept.load(std::memory_order_acquire);
@@ -437,10 +539,13 @@ static void step() {
         if(in && k->card[i]==card)next=i;else k->whose[i].store(OfCard,std::memory_order_release);   // Of a card that has gone since.
     }
     if(next>=0 || (inUse>=0 && (!in || k->card[inUse]!=card)))use(*k,next);
-    const bool wanted=inUse>=0 && !namesAwaited.load() && screen.driveWanted()<0;
-    if(!wanted && room)giveBack(*k);
+    const bool wanted=inUse>=0 && k->packs[inUse].count() && !namesAwaited.load() && !screen.driveReading();    // With no map the picture's room is not asked for.
+    if(!wanted && room)handOver(*k);
     else if(wanted && !room)ask(*k);
-    onGlass.store(room && screen.child()==lookout::LookoutApp::Drive && screen.drive().mapShown());
+    if(!wanted)mapRefused=false;                           // No map on the card, or not the time for one: nothing is missing.
+    screen.driveMapNoRoom(mapRefused);                     // DRIVE says it, where MAP would be. The same again changes nothing.
+    onGlass.store(room && ((screen.child()==lookout::LookoutApp::Drive && screen.drive().mapShown()) || screen.trackMapShown()));
     say(*k);
+    aheadStep(*k);
 }
 }

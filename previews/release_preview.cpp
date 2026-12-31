@@ -118,7 +118,7 @@ public:
         wifi_->watch(&shipped);ble_->watch(&shipped);probes_->watch(&shipped);
         wifi_->alertAgainAfter(2);ble_->alertAgainAfter(2);probes_->alertAgainAfter(2);
         feeds.networks=&wifi_->store();feeds.networkPins=&wifi_->pins();feeds.devices=&ble_->store();feeds.devicePins=&ble_->pins();
-        feeds.probes=&probes_->store();feeds.clients=&clients_->store();feeds.air=air_.get();
+        feeds.probes=&probes_->store();feeds.clients=&clients_->store();feeds.air=air_.get();air_->twinRoom(twins_.get());
         app_=std::make_unique<K>(input_,size,feeds);
         radar_=std::make_unique<lookout::Radar>();app_->radarRoom(radar_.get());
         app_->spectrumRoom(room_.get());
@@ -262,7 +262,7 @@ private:
             air_->frame(beacon,sizeof beacon,int8_t(-58-int(ms_/2000%3)),6,ms_);
         }
         if(second>=walk-20) {
-            static const uint8_t open[6]={0x02,0x00,0x5E,0x20,0x00,0x01},locked[6]={0x02,0x00,0x5E,0x20,0x00,0x02};
+            static const uint8_t open[6]={0x02,0x00,0x5E,0x20,0x00,0x01},locked[6]={0x06,0x00,0x5E,0x20,0x00,0x02};
             const lookout::airalert::Net pair[]={{"HARBOR CAFE",open,true},{"HARBOR CAFE",locked,false}};
             const int8_t signals[]={int8_t(-49-int(ms_/2000%2)),-67};const uint8_t channels[]={11,11};
             air_->networks(pair,2,signals,channels,ms_);
@@ -312,6 +312,7 @@ private:
     std::unique_ptr<skateboard::core::ClientTracker> clients_=std::make_unique<skateboard::core::ClientTracker>();
     std::unique_ptr<lookout::SpectrumRoom> room_=std::make_unique<lookout::SpectrumRoom>();
     std::unique_ptr<lookout::airalert::Findings> air_=std::make_unique<lookout::airalert::Findings>();
+    std::unique_ptr<lookout::airalert::TwinWatch::Room> twins_=std::make_unique<lookout::airalert::TwinWatch::Room>();
     bool moving_=false;std::unique_ptr<lookout::Radar> radar_;
     lookout::spectrum::Plan sweepPlan_{};
     std::unique_ptr<lookout::spectrum::Sweep> taking_;std::unique_ptr<lookout::spectrum::Transform> transform_;std::unique_ptr<K> app_;

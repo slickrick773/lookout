@@ -63,11 +63,19 @@ Write it, leave it plugged in, press RST, then do steps 3, 5 and 6.
 - **Pair the handheld and the 4.3" board both.** Once one of them has the key it no longer talks to the other without it.
 - **Lost a board, or the key?** Make a NEW KEY and pair the rest again. There is no copy of the key on the card.
 - **A node forgets its key** with `python3 tools/pair.py --forget`, while it is on the cable.
-- The computer that pairs holds the key in memory for a moment. The page does not save it, show it or send it anywhere.
+- The computer that pairs holds the key in memory for a moment. The pairing step does not save it, show it or send it anywhere.
+- **The flasher's backup file does hold the key** of a paired board, and so does the board's own memory. Treat that file as you would the board.
+- **Put a backup back on a paired board?** Pair that board again straight after, with GIVE KEY on it or on another. Until then, what somebody recorded of
+  its radio before could be played to your boards again.
+- **Giving a board away?** FORGET KEY takes the key out of use, but a flash reader may still find it in the memory. Erase the whole board (`esptool erase_flash`), or make
+  a NEW KEY for the rest.
 
 ## What it does not do
 
 - It does not hide that your boards are there, and it does not stop jamming.
 - Somebody who has one of your boards in hand can read the key out of it.
-- While PAIRED ONLY is off, a stranger's board can pose as a node with no key and hand over made-up networks. It cannot read or command yours.
+- While PAIRED ONLY is off, a stranger's board can pose as a node with no key and hand over made-up networks. It is also told what any
+  node is: which channels to listen on, and, while you update nodes, the name and password of the network made for that update. It cannot read where you are or your
+  alerts, cannot command your boards, and is not told what you are finding. Made-up nodes can also fill the 32 places there are, so that one of yours that comes later finds none.
+  PAIRED ONLY on ends all of it.
 - The phone link and the uploads are not part of it.

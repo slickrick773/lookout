@@ -105,7 +105,7 @@ public:
             if(table)for(size_t i=0;i<table->count;++i) {
                 const auto& row=table->rows[i];
                 if(std::memcmp(Kind::address(row),Kind::address(sighting),6))continue;
-                if(row.hit && watch_->tier(row.watch)==watchAlert &&
+                if(row.hit && watch_->tier(row.watch)==watchAlert && !watch_->stronger(which,row.watch) &&
                    (!againMinutes_ || watch_->alertAfterMinutes(row.watch) || (nowMs-lastMs_[i])/60000<againMinutes_))return result;
                 break;
             }
@@ -124,6 +124,12 @@ private:
         auto& first=firstMs_;auto& last=lastMs_;auto& since=sinceMs_;uint32_t& next=nextId_;
         const bool done=store_.update([&](Table& t) {
             ++t.revision;
+            // Another list of the holder's own than the one these rows were tried against: what it marked is as if never
+            // tried, and is tried afresh when next heard. The same list read again has the same sum, and changes nothing.
+            if(watch_ && watch_->own)if(const uint32_t sum=watch_->own->sum();sum!=ownSum_) {
+                ownSum_=sum;
+                for(std::size_t i=0;i<t.count;++i)if(watch_->isOwn(t.rows[i].watch))t.rows[i].watch=t.rows[i].hit=0;
+            }
             for(std::size_t s=0;s<count;++s) {
                 const Sighting& h=heard[s];
                 std::size_t at=0,fresh=t.capacity;              // `fresh`: the row, if this sighting began it.
@@ -155,7 +161,8 @@ private:
                 if(r.timesSeen<0xFFFF)++r.timesSeen;
                 bool matchedNow=false;
                 // A delayed corroborating entry with a hit has already become a high alert.
-                if(watch_ && (!r.watch || !r.hit || watch_->tier(r.watch)==watchWarn))
+                // And one that is high already may be on the holder's own list, which goes before it.
+                if(watch_ && (!r.watch || !r.hit || watch_->tier(r.watch)==watchWarn || (ownSum_ && !watch_->isOwn(r.watch))))
                     if(const uint16_t which=detail::matchRow<Kind>(*watch_,r,h);watch_->stronger(which,r.watch)) {
                     if(!r.watch)matched_.fetch_add(1,std::memory_order_relaxed);
                     r.watch=which;matchedNow=true;
@@ -247,7 +254,7 @@ private:
     Store store_;NetworkPins pins_;
     Times firstMs_{},lastMs_{};                  // Beside the rows, slot for slot: when each was first and last heard.
     Times sinceMs_{};                            // When each first matched an entry that waits for a stay.
-    uint32_t nextId_=0;
+    uint32_t nextId_=0,ownSum_=0;                // The sum of the holder's own list the rows were last tried against.
     const Watchlist* watch_=nullptr;uint16_t hits_=0,againMinutes_=0;std::atomic<uint32_t> matched_{0},alerted_{0},warned_{0};
     void told(uint16_t which) {(watch_->tier(which)==watchWarn?warned_:alerted_).fetch_add(1,std::memory_order_relaxed);}
     Marked marked_=nullptr;void* markedContext_=nullptr;
@@ -273,6 +280,7 @@ struct NetworkKind {
     static const uint8_t* address(const Sighting& s) {return s.bssid;}
     // Keep address precedence at equal levels, but do not mask stronger name/flag evidence.
     static uint16_t match(const Watchlist& list,const Row& r) {
+        if(list.own && (list.own->address(r.bssid) || list.own->name(OwnEntry::Wifi,r.name)))return list.ownNumber();
         const uint16_t address=list.match(r.bssid),named=list.matchName(r.name,r.flags);
         return list.stronger(named,address)?named:address;
     }

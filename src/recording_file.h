@@ -19,7 +19,7 @@ struct RecordingFault {
 //
 // On reopening, the file must be the one that was being written: a replacement card can
 // have the same numbered name. Reading the whole synced part back to prove it took as long
-// as the file was large (seconds for a few megabytes, on the drives of 2026-11-27, with rows
+// as the file was large (seconds for a few megabytes, with rows
 // waiting all the while), so the proof is the file's two ends: its first `edge` bytes by
 // their hash, and the last `edge` bytes before the sync point byte for byte, with the size
 // in range. A reopening costs the same however long the recording has run.

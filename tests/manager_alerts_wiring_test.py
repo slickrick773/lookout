@@ -43,7 +43,7 @@ ordered(board, "static uint32_t millis() {", '#include "manager_alerts_run.h"', 
 # they are given when they are made, so all of it is set before that, and before the first pass.
 begin = between(run, "static void begin(", "\n}\n")
 for call in ("wifi.alertAgainAfter(rules::againMinutes)", "ble.alertAgainAfter(rules::againMinutes)", "probers->alertAgainAfter(rules::againMinutes)",
-             "feeds.tagPlaces=places", "ble.onStaying(cameAlong,nullptr)", "feeds.drones=drones", "skateboard::core::remoteIdHeard()="):
+             "feeds.tagPlaces=places", "feeds.cameAlong=cameAlong", "ble.onStaying(cameAlong,nullptr)", "feeds.drones=drones", "skateboard::core::remoteIdHeard()="):
     assert begin.count(call) == 1, "begin() must have " + call
 start = between(board, "static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs,lookout::manager::MappedCameras* cameras,const lookout::manager::cameras::Header& readers) {", "\n}\n")
 ordered(start, "wifi=make<lookout::NetworkTracker>();ble=make<lookout::DeviceTracker>();", "probers=make<lookout::ProbeTracker>();",
@@ -75,7 +75,7 @@ assert "static lookout::airalert::Findings air{[]{return airPlace.now();}};" in 
 ordered(step, "airPlace.set(lookout::manager::alerts::placeOf(page.heard(),now));", "airStep();")
 
 # A new notice lights a dimmed screen: asked every turn, before the lamp's level is worked out.
-ordered(board, "static skateboard::BacklightPolicy lamp;", "if(alertrun::newNotice(pages::app->notices().posted()))lamp.wake(millis());",
+ordered(board, "static skateboard::BacklightPolicy lamp;", "if(alertrun::newNotice(pages::app->noticesTold()))lamp.wake(millis());",
         "lamp.level(millis(),pages::app->brightness())")
 
 # The cable gets counts only: no text, no address, no place.

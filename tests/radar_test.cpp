@@ -178,7 +178,7 @@ int main() {
             }
             // With a street's worth on the glass, everything that takes a tap still does: the kit's list of places
             // to tap has room for 48, and the marks must leave the filters, the arrow back and the bar theirs.
-            // (2026-12-18: forty marks and four filters left a board deaf to the rest.)
+            // (Forty marks and four filters left a board deaf to the rest.)
             {
                 for(int i=0;i<40;++i,ms+=50) {
                     for(unsigned d=0;d<80;++d){const uint8_t a[6]={0x02,uint8_t(0x60+d),0x33,uint8_t(d*7),1,uint8_t(d)};app.radarHeard(a,d%2,int8_t(-50-int(d%30)),ms,d%3?"SOME NAME":"");}

@@ -11,7 +11,11 @@
 //   - A board that has a key and cannot use it (its store cannot be read, or its next start number not written down) says
 //     and takes nothing on the link, rather than going back to speaking in the clear.
 //   - The start number is written down before a frame goes out under it, and never goes down: a new key, the same key
-//     again and FORGET all leave it.
+//     again and FORGET all leave it. Two things outside this do take it back: a saved copy of the settings store put back
+//     on the board, and a store the chip has to erase before it can start (there the key is gone as well). After the first,
+//     what was heard of the board before could be said to it again, and two frames could go out locked alike: so the board is
+//     paired again, which lifts the number to the computer's clock. The tools do that for every board, whether or not it has
+//     the key already, the one that gives it included.
 //
 // The words, one to a line, each answer beginning PAIR:
 //   PAIR,WHO                                 PAIR,IS,<node|handheld|manager>,<open|locked|shut>,<digits or ->,<giving 0|1>
@@ -172,8 +176,8 @@ public:
             bool good=n>at+1+1+9-1 && sound(text,n) && text[at]==',' && readHex(text+5,key,keySize);
             for(std::size_t i=at+1;good && i<n-9;++i){good=text[i]>='0' && text[i]<='9' && i-at<=10 && clock<=429496728u;clock=clock*10+static_cast<uint32_t>(text[i]-'0');}
             if(!good)no("line");
-            else if(givingMs(now))no("giving");                  // This is the board the others get theirs from.
-            else if(!take(key,clock))no("store");
+            else if(givingMs(now) && !same(key))no("giving");    // This is the board the others get theirs from: another key it does not take.
+            else if(!again(key,clock))no("store");
             else {std::snprintf(out,sizeof out,"PAIR,TOOK,%06lu",static_cast<unsigned long>(digits()));host_.say(out);}
             wipe(key,sizeof key);
         } else if(is(text,n,"FORGET")) {
@@ -194,6 +198,20 @@ private:
         if(next==switches_)return true;
         if(!host_.writeSwitches(next))return false;
         switches_=next;return true;
+    }
+    // Whether that is the key this board has.
+    bool same(const uint8_t key[keySize]) {
+        uint8_t own[keySize]{};bool there=false;
+        uint8_t apart=!(host_.readKey(own,there) && there);
+        for(std::size_t i=0;i<keySize;++i)apart|=own[i]^key[i];
+        wipe(own,sizeof own);
+        return !apart;
+    }
+    // A key by the cable. The board that is giving takes its own again for the number's sake, and its minute goes on.
+    bool again(const uint8_t key[keySize],uint32_t clock) {
+        const bool giving=giving_;const bool ok=take(key,clock);
+        giving_=giving && ok;
+        return ok;
     }
     void no(const char* why) {char out[40];std::snprintf(out,sizeof out,"PAIR,NO,%s",why);host_.say(out);}
     // The last nine characters are a comma and the CRC of the whole line before it, PAIR and all.

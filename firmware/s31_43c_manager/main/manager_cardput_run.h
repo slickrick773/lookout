@@ -16,6 +16,7 @@
 // of a file.
 #pragma once
 #include "card_put.h"
+#include "own_watch.h"
 #include <driver/uart.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -29,6 +30,9 @@ namespace otarun {static void cable(const char* text,size_t length);}     // Wit
 #endif
 #if defined(S31_PAGES) && defined(S31_MANAGE)
 namespace paired {static bool heard(const char* text,size_t length);}     // The owner's key, for the loop (manager_paired_run.h).
+#endif
+#ifdef S31_PAGES
+namespace ownlist {static void lookAgain();}                              // The holder's own watch names, read again (manager_ownwatch_run.h).
 #endif
 namespace cardput {
 namespace put=lookout::cardput;
@@ -181,7 +185,10 @@ static void service() {
         }
         if(wasActive && !w.logic.active()) {
             wasActive=false;
-            (void)w.logic.finished();
+            [[maybe_unused]] const char* const name=w.logic.finished();
+#ifdef S31_PAGES
+            if(name && !std::strcmp(name,lookout::ownwatch::fileName))ownlist::lookAgain();
+#endif
             filesDone.store(w.logic.filesDone());filesFailed.store(w.logic.filesFailed());
             std::printf("PUTLOG,done=%lu,failed=%lu,lines=%lu,refused=%lu,repeated=%lu,took_ms=%lu,baud=%lu,speed_changes=%lu,speed_reverts=%lu\n",
                         static_cast<unsigned long>(w.logic.filesDone()),static_cast<unsigned long>(w.logic.filesFailed()),

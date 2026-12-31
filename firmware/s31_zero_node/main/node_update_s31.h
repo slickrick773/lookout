@@ -20,6 +20,7 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_ota_ops.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "lwip/sockets.h"
 #include "psa/crypto.h"
@@ -84,11 +85,14 @@ inline bool sendAll(int socket, const char *text, size_t length) {
     return true;
 }
 // The answer's opening lines, a byte at a time up to the empty line: true for a 200.
-inline bool answered(int socket) {
+inline uint32_t nowMs() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
+// The longest the whole of a fetch takes, as on a C5 node (kit/platform/esp32-c5/node_update.h).
+constexpr uint32_t mostMs = 180000;
+inline bool answered(int socket, uint32_t began) {
     char head[16]{}; size_t got = 0; uint32_t tail = 0;
     for (size_t n = 0; n < 1024; ++n) {
         char c;
-        if (::recv(socket, &c, 1, 0) != 1) return false;
+        if (nowMs() - began > mostMs || ::recv(socket, &c, 1, 0) != 1) return false;
         if (got < sizeof head - 1) head[got++] = c;
         tail = tail << 8 | static_cast<uint8_t>(c);
         if (tail == 0x0D0A0D0Au) return !strncmp(head, "HTTP/1.", 7) && !strncmp(head + 8, " 200", 4);
@@ -97,6 +101,7 @@ inline bool answered(int socket) {
 }
 inline Step take(const Offer &offer, const esp_partition_t *place, volatile uint32_t &received) {
     using namespace nodelink;
+    const uint32_t began = nowMs();
     const int socket = ::socket(AF_INET, SOCK_STREAM, 0);
     if (socket < 0) return NotFetched;
     const timeval wait{10, 0};
@@ -108,14 +113,14 @@ inline Step take(const Offer &offer, const esp_partition_t *place, volatile uint
     auto *piece = static_cast<uint8_t *>(malloc(pieceBytes));
     Step step = NotFetched;
     esp_ota_handle_t writing = 0; bool begun = false;
-    if (piece && ::connect(socket, reinterpret_cast<const sockaddr *>(&to), sizeof to) == 0 && sendAll(socket, request, sizeof request - 1) && answered(socket)) {
+    if (piece && ::connect(socket, reinterpret_cast<const sockaddr *>(&to), sizeof to) == 0 && sendAll(socket, request, sizeof request - 1) && answered(socket, began)) {
         // The place is erased as it is written, so nothing waits on a long erase before the first byte.
         begun = esp_ota_begin(place, OTA_WITH_SEQUENTIAL_WRITES, &writing) == ESP_OK;
         step = begun ? NotFetched : NotWritten;
         psa_hash_operation_t hash = PSA_HASH_OPERATION_INIT;
         bool hashing = psa_crypto_init() == PSA_SUCCESS && psa_hash_setup(&hash, PSA_ALG_SHA_256) == PSA_SUCCESS;
         uint32_t got = 0; bool wrote = begun && hashing;
-        while (wrote && got < offer.size) {
+        while (wrote && got < offer.size && nowMs() - began <= mostMs) {
             const int n = ::recv(socket, piece, std::min<uint32_t>(pieceBytes, offer.size - got), 0);
             if (n <= 0) break;
             if (psa_hash_update(&hash, piece, static_cast<size_t>(n)) != PSA_SUCCESS) { wrote = false; break; }

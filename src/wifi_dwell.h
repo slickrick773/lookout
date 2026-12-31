@@ -1,12 +1,12 @@
 #pragma once
 // SCAN PLAN, a setting: how the Wi-Fi scan shares its time between the channels. ("Dwell", in names here and
-// on the serial line, is the stay on one channel; until 2026-12-23 the setting was SCAN PACE and its choices
+// on the serial line, is the stay on one channel; the setting was once SCAN PACE, and its choices
 // were named for how the holder moved.) With NODES on the nodes do the scanning and this board stays on one
 // channel, so the page says so; it counts again when the nodes leave channels uncovered. The plan is the
 // nodes' as well: what each choice means for the round they are dealt is node_scan_plan.h.
 //
 // The channels are in four groups, and beside the Bluetooth scan a scan call costs about the same whatever
-// its channel or its stay (0.295 s, from the passes of 2026-12-22), so a plan is how often each group is
+// its channel or its stay (0.295 s, as measured), so a plan is how often each group is
 // called on:
 //   busy 2.4 GHz    1, 6 and 11
 //   busy 5 GHz      36 to 48 and 149 to 161, which held about three quarters of the 5 GHz networks on a drive
@@ -14,17 +14,17 @@
 //   other 2.4 GHz   2 to 5, 7 to 10, 12 and 13
 //
 //   BALANCE   busy 2.4 GHz and busy 5 GHz every pass, other 5 GHz one pass in two, other 2.4 GHz one in four:
-//             22 calls and about 6.5 s a pass. What a new board starts with. On drives (2026-12-22, two
+//             22 calls and about 6.5 s a pass. What a new board starts with. On drives (two
 //             handhelds of one build side by side, the plans changed over between legs) it heard about 18 %
 //             more networks than EVEN over two legs and about 11 % more than a plan with 1, 6 and 11 one pass
 //             in two over two more; fewer on the channels it calls on less often, more in all.
 //   EVEN      every channel every pass, 38 calls and about 11 s. For one place, where no channel is to be
 //             favoured.
 //   LINGER    every channel every pass, and each visit to 1, 6 and 11 stays as long as a pass of about 13 s
-//             allows, up to 1 s; set again after every pass. On a bench (2026-12-13, eight runs) it caught
+//             allows, up to 1 s; set again after every pass. On a bench (eight runs) it caught
 //             channel 6 16 of 80 times against EVEN's 5. Was PARKED.
 //   CUSTOM    the holder's own: each group every pass or one pass in two, three or four, and the stay on 1, 6
-//             and 11 ordinary or 500 ms. On a board at a desk only: no ride on any setting of it.
+//             and 11 ordinary or 500 ms.
 //
 // BIKING and DRIVING are gone. DRIVING (1, 6 and 11 every pass with a longer stay, a third of the rest in
 // turn) heard fewer networks than BALANCE on every leg of those drives, on a third handheld with another
@@ -76,8 +76,8 @@ constexpr order::Plan plan(const Scan& s) {
     return out;
 }
 // What a plan costs, for the page. Calls a pass in twelfths (twelve is every pass, six one in two), then the
-// pass: a call 295 ms as measured, a visit with CUSTOM's longer stay 700 ms more (three passes at a desk,
-// 2026-12-23: 0.93 to 1.10 s a visit to 1, 6 or 11 where an ordinary call took 0.29 s, a pass of 21 and 22
+// pass: a call 295 ms as measured, a visit with CUSTOM's longer stay 700 ms more (three passes at a desk:
+// 0.93 to 1.10 s a visit to 1, 6 or 11 where an ordinary call took 0.29 s, a pass of 21 and 22
 // calls 8.1 to 8.9 s), LINGER's pass its own 13 s.
 inline constexpr uint32_t callMs=295,longCallExtraMs=700;
 constexpr uint16_t callTwelfths(const Scan& s) {

@@ -113,6 +113,7 @@ int main() {
         // Not one from before the frame, one listening for Bluetooth, one being updated, or one passed over.
         c[1].build=lend::firstBuild-1;assert(lend::pick(c,2,149)==0);c[1].build=lend::firstBuild;
         c[1].busy=true;assert(lend::pick(c,2,149)==0);c[1].busy=false;
+        c[1].stranger=true;assert(lend::pick(c,2,149)==0);c[1].stranger=false;     // Nor one without this board's key, when it has one.
         assert(lend::pick(c,2,149,1,otherId)==0);
         c[1].bluetooth=true;assert(lend::pick(c,2,149)==lend::none);              // And a Bluetooth node is not one left sweeping.
         c[2]=candidate(thirdId,lend::firstBuild,-70);assert(lend::pick(c,3,149)==0);

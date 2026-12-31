@@ -4,7 +4,7 @@
 //
 // Which way a thing is cannot be told standing still with one antenna. So each also gets what FIND gives
 // one device (direction.h): its level in each of 24 sectors of the way faced. If the holder does turn
-// with a directional antenna on (a panel antenna gave 10 dB front over back, 2026-12-18), a fit
+// with a directional antenna on (a panel antenna gave 10 dB front over back), a fit
 // says which way is loudest and the page moves the mark there. Nothing asks for the turn, and until
 // half the circle has been faced no fit is even tried.
 //

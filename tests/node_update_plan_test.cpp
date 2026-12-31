@@ -1,6 +1,7 @@
 // Updating nodes over the air: an image's description read, and whose turn it is at each word
 // from a node. Made-up nodes and a made-up image.
 #include "node_update_plan.h"
+#include "node_diagnostics.h"
 #include <cassert>
 #include <cstdio>
 #include <string>
@@ -151,6 +152,17 @@ int main() {
         assert(run.hello(b,11,600000));run.updated(b,said(nl::Fetched,1,12),600100);assert(!run.hello(b,12,610000) && run.node(1).state==S::Trial);
         run.tick(610000+Run::trialMs);assert(run.node(1).state==S::Failed && run.node(1).why==Run::NoWord);
         run.updated(b,said(nl::Kept,1,12),800000);assert(run.node(1).state==S::Kept);           // Late, but it said so.
+    }
+    {   // Every node a board takes has a place in one run, and each is brought to the new build in its turn: none is left under ALL DONE.
+        static_assert(Run::most>=lookout::mostNodes,"a run must have room for every node a board takes");
+        Run run;Image later=xiao;later.build=12;run.images(&later,nullptr);uint32_t now=0;constexpr unsigned all=lookout::mostNodes;uint16_t build[all];
+        for(auto& b:build)b=11;
+        for(unsigned round=0;round<all*8 && run.counts().kept<all;++round)for(unsigned i=0;i<all;++i) {
+            const uint8_t id[3]={2,3,static_cast<uint8_t>(i)};now+=100;
+            if(!run.hello(id,build[i],now))continue;
+            run.updated(id,said(nl::Fetched,1,12),now);build[i]=12;run.hello(id,12,now+50);run.updated(id,said(nl::Kept,1,12),now+60);
+        }
+        const auto c=run.counts();assert(c.heard==all && c.kept==all && !c.toDo && !c.failed && !run.turnedAway());
     }
     {   // More nodes than there is room for: the rest are turned away and counted.
         Run run;run.images(&xiao,nullptr);
