@@ -8,7 +8,7 @@
 //   const outcome = await step.run(done);     // { ok, why, text, ... }; `done` is kept for a next run
 //   step.stop();                              // from a button, at any time
 //
-// Desk-built: tested against the handheld's logic through a made-up port, on no board yet.
+// Its tests run it against the handheld's own logic through a made-up port.
 import { ALLOWED, CardPut, Refused, Silent, Stopped, WORDS } from './card_put.mjs';
 
 const pause = ms => new Promise(done => setTimeout(done, ms));
@@ -21,12 +21,12 @@ export function cardOf(plan) {
   const card = plan?.card;
   if (card === undefined || card === null) return null;
   const bad = why => { throw Error('The card files in this folder are not usable: ' + why); };
-  if (plan.kind !== 'handheld') bad('only a handheld has a card');
+  if (plan.kind !== 'handheld') bad('only a 3.5" handheld pack carries card files');
   if (typeof card !== 'object' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/.test(card.pack || '') || card.folder !== 'card') bad('wrong shape');
   if (!Array.isArray(card.files) || !card.files.length || card.files.length > Object.keys(ALLOWED).length) bad('wrong shape');
   const seen = new Set();
   for (const f of card.files) {
-    if (!f || typeof f.file !== 'string' || !Object.hasOwn(ALLOWED, f.file)) bad('a file a handheld does not take');
+    if (!f || typeof f.file !== 'string' || !Object.hasOwn(ALLOWED, f.file)) bad('a file a 3.5" handheld does not take');
     if (seen.has(f.file)) bad(f.file + ' is named twice');
     if (!Number.isInteger(f.bytes) || f.bytes <= 0 || f.bytes > ALLOWED[f.file]) bad('bad size for ' + f.file);
     if (!/^[a-f0-9]{64}$/.test(f.sha256 || '')) bad('bad checksum for ' + f.file);
@@ -55,14 +55,14 @@ async function sha256(bytes) {
 
 // What the page says. Short and plain: these are read by whoever holds the handheld.
 export const SAYS = Object.freeze({
-  asking: 'Asking the handheld…',
+  asking: 'Asking the 3.5" handheld…',
   nothingYet: 'Nothing from the board yet. If it was just written, press RST on it once. Still asking…',
   talking: 'The board is talking but has not answered yet. Still asking…',
   fetching: 'Fetching the card files…',
-  nocardYet: 'The handheld finds no card. Put the card in. Still asking…',
-  busyYet: 'The handheld is busy with its card. After a start that takes about half a minute. Still asking…',
+  nocardYet: 'The 3.5" handheld finds no card. Put the card in. Still asking…',
+  busyYet: 'The 3.5" handheld is busy with its card. After a start that takes about half a minute. Still asking…',
   silent: 'Nothing came from the board. If it was just written, press RST on it once, wait for its screen, and try again. Close anything else that uses the port.',
-  deaf: 'A board is there but does not answer. This step needs a handheld running the Lookout in this folder or a later one; a radio node has no card. Write the pack to the handheld first, or use a card reader.',
+  deaf: 'A board is there but does not answer. This step needs a 3.5" handheld running the Lookout in this folder or a later one; a radio node has no card. Write the pack to the 3.5" handheld first, or use a card reader.',
   shut: 'The port could not be opened. Close anything else that uses it, or unplug the board and plug it in again. Then try again.',
   gone: 'The board went away and the browser cannot tell which one came back. Press the button again and choose it.',
 });
@@ -183,8 +183,8 @@ export class CardStep {
           if (part === saidPart && Date.now() - saidAt < 1000) return;       // Thousands of pieces: the words change when there is something new.
           saidPart = part; saidAt = Date.now();
           const left = timeLeft(moved, total - (sent + now) + moved, Date.now() - sendingSince);
-          this.say(now >= of ? `The handheld is checking ${f.file} (${index + 1} of ${files.length})…`
-            : `Sending ${f.file} (${index + 1} of ${files.length}): ${part} %${left ? ', ' + left : ''}. Keep the handheld connected.`);
+          this.say(now >= of ? `The 3.5" handheld is checking ${f.file} (${index + 1} of ${files.length})…`
+            : `Sending ${f.file} (${index + 1} of ${files.length}): ${part} %${left ? ', ' + left : ''}. Keep the 3.5" handheld connected.`);
         };
         this.say(`Sending ${f.file} (${index + 1} of ${files.length})…`);
         try {
@@ -203,26 +203,26 @@ export class CardStep {
       }
       stats = { ...stats, unanswered: put.unanswered, refused: put.refused };
       const went = files.length - passed.length;
-      return end(true, 'done', `Done: ${count(onCard(), 'file')} of ${this.card.pack} ${onCard() === 1 ? 'is' : 'are'} on the card, each read back and checked by the handheld`
+      return end(true, 'done', `Done: ${count(onCard(), 'file')} of ${this.card.pack} ${onCard() === 1 ? 'is' : 'are'} on the card, each read back and checked by the 3.5" handheld`
         + (went < wanted.length || wanted.length < all.length ? ` (${count(went, 'file')} sent now)` : '') + '.'
-        + (passed.length ? ` This handheld's Lookout does not take ${passed.join(', ')}: write the pack in this folder to it, then do this again.` : ''), stats);
+        + (passed.length ? ` This 3.5" handheld's Lookout does not take ${passed.join(', ')}: write the pack in this folder to it, then do this again.` : ''), stats);
     } catch (why) {
       const where = current ? { file: current.file, at, bytes: current.bytes } : {};
       if (current) this.mark(current.file, 'waiting');
       if (why instanceof Stopped) {
         let dropped = false;
         if (this.put && current) { try { dropped = await this.put.drop(); } catch { /* the port went with it */ } }
-        return end(false, 'stopped', `Stopped. ${standing()}${current ? (dropped ? ` The part of ${current.file} that was sent has been dropped.` : ` The handheld drops the part of ${current.file} it was sent after a minute.`) : ''}`
+        return end(false, 'stopped', `Stopped. ${standing()}${current ? (dropped ? ` The part of ${current.file} that was sent has been dropped.` : ` The 3.5" handheld drops the part of ${current.file} it was sent after a minute.`) : ''}`
           + (wanted.length ? ' Press the button again to carry on.' : ''), where);
       }
       if (why instanceof Unreached) return end(false, 'unreached', why.message, { how: why.how });
       if (why?.files) return end(false, 'files', why.message);
       if (why instanceof Refused) {
-        const word = WORDS[why.why] || `The handheld said "${why.why}".`;
+        const word = WORDS[why.why] || `The 3.5" handheld said "${why.why}".`;
         return end(false, 'refused', `Stopped at ${current.file}: ${word}${ADVICE[why.why] ? ' ' + ADVICE[why.why] : ''} ${standing()}`, { ...where, word: why.why });
       }
       if (why instanceof Silent) {
-        return end(false, 'silent', `The handheld stopped answering${current ? ` at ${Math.floor(100 * at / current.bytes)} % of ${current.file}` : ''}. Check the cable and that it is still running. ${standing()} Press the button again to carry on.`, where);
+        return end(false, 'silent', `The 3.5" handheld stopped answering${current ? ` at ${Math.floor(100 * at / current.bytes)} % of ${current.file}` : ''}. Check the cable and that it is still running. ${standing()} Press the button again to carry on.`, where);
       }
       throw why;
     } finally {

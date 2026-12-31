@@ -16,7 +16,7 @@ const KEY = /(PAIR,KEY,([0-9a-f]{64}),(\d{6})),([0-9a-f]{8})/;
 const TOOK = /PAIR,TOOK,(\d{6})/;
 const NO = /PAIR,NO,(\w+)/;
 const ANY = /PAIR,(?:IS|KEY|TOOK|NO)\b[^\r\n]*/;
-const KINDS = { node: 'node', handheld: 'handheld', manager: '4.3" board' };
+const KINDS = { node: 'node', handheld: '3.5" handheld', manager: '4.3" handheld' };
 const WHY = { not_giving: 'it is not giving its key', giving: 'it is giving its own key', store: 'it could not save the key',
   line: 'what was sent did not arrive whole' };
 const GIVE = 'SETTINGS, NODES + PHONE, PAIRING';
@@ -147,7 +147,7 @@ export class PairStep {
       for (const b of all) if (!b.gone && !known.includes(b)) notes.push(`${b.name}: no answer. Not a Lookout, or a build from before v0.5.0.`);
       this.list([...known.map(b => b.line()), ...notes]);
       const screens = known.filter(b => b.kind !== 'node');
-      if (!screens.length) return end('noscreen', 'No board with a screen answered. Plug in the 4.3" board or a handheld as well, and add it.');
+      if (!screens.length) return end('noscreen', 'No board with a screen answered. Plug in a handheld of either size as well, and add it.');
       for (const until = Date.now() + this.waitMs; !screens.some(b => b.giving);) {
         this.say(screens.some(b => b.state === 'locked') ? `Now on the board that has the key: ${GIVE}, GIVE KEY.` : `None of these boards has a key. If another board of yours has one, press Stop and plug that one in too. If none has: on one with a screen, ${GIVE}, NEW KEY, then GIVE KEY.`);
         if (Date.now() > until) return end('nobody', 'Nobody pressed GIVE KEY. Nothing was changed.');
@@ -158,15 +158,17 @@ export class PairStep {
       if (givers.length > 1) return end('two', 'Two boards are giving a key. Press GIVE KEY on one alone. Nothing was changed.');
       key = await giver.key();
       if (!key) return end('nokey', `The key did not come from ${giver.name}: ${giver.problem}. Nothing was changed.`);
-      const others = known.filter(b => b !== giver), need = others.filter(b => b.state !== 'locked' || b.digits !== key.digits);
+      const others = known.filter(b => b !== giver), had = new Set(others.filter(b => b.state === 'locked' && b.digits === key.digits));
       if (!others.length) return end('alone', 'Only the board that gives the key answered. Add the others and press Pair again.');
-      this.say(`Giving the key to ${boards(need.length)}. Its six digits: ${spaced(key.digits)}.`);
+      // One that has it already is given it again: that lifts its start number, which a restored backup takes back (src/pairing.h).
+      this.say(`Giving the key to ${boards(others.length)}. Its six digits: ${spaced(key.digits)}.`);
       // Once begun, every board is let finish: Stop is not looked at between a board taking the key and saying so.
       this.check = () => {};
-      const took = await Promise.all(need.map(b => b.take(key, this.ms)));
-      const missed = need.filter((_, i) => !took[i]), paired = others.length - missed.length;
+      const took = await Promise.all(others.map(b => b.take(key, this.ms)));
+      await giver.take(key, this.ms);                // Its own too. A build from before this says no, and nothing is lost by it.
+      const missed = others.filter((_, i) => !took[i]), paired = others.length - missed.length;
       this.list([`${giver.name}: ${KINDS[giver.kind]}, gave the key, ${spaced(key.digits)}`,
-        ...others.map(b => missed.includes(b) ? `${b.name}: ${KINDS[b.kind]}, NOT PAIRED: ${b.problem}` : b.line()), ...notes]);
+        ...others.map(b => missed.includes(b) ? `${b.name}: ${KINDS[b.kind]}, ${had.has(b) ? 'had the key, NOT GIVEN IT AGAIN' : 'NOT PAIRED'}: ${b.problem}` : b.line()), ...notes]);
       return end(missed.length ? 'some' : 'paired', `${paired} of ${others.length} paired. The six digits on the screen that gave the key should be ${spaced(key.digits)}.`
         + (missed.length ? ' Press Pair again for the rest.' : ''), paired, others.length);
     } catch (why) {

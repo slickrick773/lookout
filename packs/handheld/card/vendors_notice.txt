@@ -9,7 +9,7 @@ Authority", compiled into the program and written out with `tshark -G manuf`. Lo
 file from that export with tools/build_vendor_index.py: the short name of each prefix, as the export has it.
 
   Made from: tshark 4.6.9 -G manuf
-  Date:      2026-12-30 (the day the registry was exported)
+  Date:      2026-12-31 (the day the registry was exported)
 
 To make it again: `tshark -G manuf > manuf.tsv`, then
 `python3 tools/build_vendor_index.py manuf.tsv vendors.bin` (docs/VENDOR_NAMES.md).

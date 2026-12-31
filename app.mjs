@@ -18,9 +18,9 @@ let moved = '';        // Said when the folder serves another pack than the one 
 let asked = 0;         // Counts the packs asked for: an answer to an earlier choice is dropped.
 let bench = false;     // A folder still being worked on says so in its index; a release does not.
 // The card step. Without card files in the folder none of this is used, and the page is as it was before.
-let cardInFolder = null;       // What the folder's index says of the card pack its handheld pack carries, or null.
+let cardInFolder = null;       // What the folder's index says of the card pack its 3.5" handheld pack carries, or null.
 let cardRun = null;            // The step, while it runs.
-let cardPort = null;           // The port a handheld was last read, written or answered on: asked first, without the list.
+let cardPort = null;           // The port a 3.5" handheld was last read, written or answered on: asked first, without the list.
 let cardDoneOn = null;         // Which port and pack the files below went to.
 let pairRun = null;            // Pairing, while it runs.
 let pairAsk = false;           // A board with a screen was just written: the page asks whether others are paired.
@@ -137,7 +137,7 @@ $('connect').onclick = async () => {
   $('log').textContent = ''; show('report', ''); show('tail', 'CONNECT FIRST'); show('who', ''); $('thisboard').textContent = 'connect first'; bar(0, 1);
   try {
     await letGo();
-    say('Choose the board in the list. It is called "USB JTAG/serial debug unit"; the 4.3" board is called "USB Single Serial".');
+    say('Choose the board in the list. It is called "USB JTAG/serial debug unit"; the 4.3" handheld is called "USB Single Serial".');
     let picked;
     try { picked = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }, { usbVendorId: BRIDGE }] }); }
     catch (problem) { if (problem?.name === 'NotFoundError') { say('No board was chosen.'); return; } throw problem; }
@@ -147,7 +147,7 @@ $('connect').onclick = async () => {
     const flashId = await loader.readFlashId();
     const tableNow = await loader.readFlashSlow(F.TABLE_AT, F.TABLE_SIZE);
     board = { tail, sameTable: p => F.sameTable(tableNow, p.parts[1].data), family: F.layoutFamily(tableNow) };
-    cardPort = board.family === 'handheld' ? port : null;
+    cardPort = board.family === F.familyOf('handheld') ? port : null;
     show('tail', tail || 'address not read'); $('thisboard').textContent = tail || 'not read';
     show('who', F.nameOf(tail));
     say('Reading what is on the board…');
@@ -319,7 +319,7 @@ $('cardput').onclick = async () => {
     // The board: the handheld this page last dealt with, while the browser still shows it; otherwise chosen from the list.
     let chosen = cardPort && (await granted()).includes(cardPort) ? cardPort : null;
     if (!chosen) {
-      tell('Choose the handheld in the list. It is called "USB JTAG/serial debug unit".');
+      tell('Choose the 3.5" handheld in the list. It is called "USB JTAG/serial debug unit".');
       try { chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }] }); }
       catch (problem) { if (problem?.name === 'NotFoundError') { tell('No board was chosen.'); return; } throw problem; }
     }
@@ -332,7 +332,7 @@ $('cardput').onclick = async () => {
     // What the folder serves now, asked afresh and checked: each file is fetched and compared before one is sent.
     const base = new URL('packs/handheld/', location.href);
     const answer = await fetch(new URL('plan.json', base), { cache: 'no-store' });
-    if (!answer.ok) throw Error('This folder has no handheld pack.');
+    if (!answer.ok) throw Error('This folder has no 3.5" handheld pack.');
     const card = cardOf(F.validatePlan(await answer.json()));
     if (!card) throw Error('This folder carries no card files.');
     const where = `${card.pack} ${card.files.map(f => f.sha256.slice(0, 8)).join('')}`;
@@ -412,12 +412,12 @@ $('pairstop').onclick = () => pairRun?.stop();
 $('askyes').onclick = async () => {
   pairAsk = false;
   await countPorts();
-  $('pairstatus').textContent = 'The board just written is on the list. Plug in one that already has the key, a handheld or the 4.3" board, and press Add a board for it. Once both screens are up, press Pair. Do not press NEW KEY.';
+  $('pairstatus').textContent = 'The board just written is on the list. Plug in one that already has the key, a handheld of either size, and press Add a board for it. Once both screens are up, press Pair. Do not press NEW KEY.';
   $('pairstep').scrollIntoView({ behavior: 'smooth' });
 };
 $('askno').onclick = () => {
   pairAsk = false; controls();
-  say('Done. To check: on your other handheld or 4.3" board, SETTINGS, NODES + PHONE, PAIRING. If KEY shows six digits, pair this one too, in step 4. If it says NONE, step 4 can wait.');
+  say('Done. To check: on your other handheld, SETTINGS, NODES + PHONE, PAIRING. If KEY shows six digits, pair this one too, in step 4. If it says NONE, step 4 can wait.');
 };
 if ('serial' in navigator) for (const change of ['connect', 'disconnect']) navigator.serial.addEventListener(change, () => { if (!busy) countPorts(); });
 $('kind').onchange = choose;

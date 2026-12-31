@@ -1,8 +1,8 @@
 {
   "chip": "esp32c5",
   "kind": "handheld",
-  "commit": "3a837baa47be9b401070e4edd60e82184f665e3c",
-  "assembledAt": 1798671186,
+  "commit": "15e301040e8b349665fe0a665226a195b41fc214",
+  "assembledAt": 1798752972,
   "flashBytes": 16777216,
   "parts": [
     {
@@ -29,45 +29,45 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 3711824,
-      "sha256": "77f24051757ff39f7ce7d3531fb5cfbbba5483d56fe876f7cb414cb2a7eab45d",
-      "md5": "389cb9fa6aaf1f16ac9af19e19cf7559"
+      "bytes": 3795920,
+      "sha256": "edfd55e9dc38b8722e972d625dfc46d2d4c8d88fd344ae17a53d16cbe0d7ea24",
+      "md5": "07a82f9cb65b3525918d9acc45f715ed"
     },
     {
       "file": "nodes.bin",
       "offset": 12713984,
-      "bytes": 3033264,
-      "sha256": "c0d6e0d877b29ae178fa67261899f68f5f7d7feb7691aae8acbf2578df1227c1",
-      "md5": "e7f425d98ef5dd8b800a6abb7155c9c8"
+      "bytes": 3036992,
+      "sha256": "c1b79f843236bfc6104ef50b4d5eedf37a397c3e56f0c0df9f98fd78b6bf73af",
+      "md5": "b5883a67ba2700b11a5815c6859f67dd"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 20480
   },
-  "build": "0.8.0-3A837BA",
+  "build": "0.9.0-15E3010",
   "nodeImages": [
     {
       "board": 1,
-      "build": 30,
-      "bytes": 1499536
+      "build": 32,
+      "bytes": 1503216
     },
     {
       "board": 2,
-      "build": 30,
-      "bytes": 1525936
+      "build": 32,
+      "bytes": 1529664
     }
   ],
   "card": {
-    "pack": "lookout-0.8.0-card",
-    "version": "0.8.0",
-    "made": "2026-12-30",
+    "pack": "lookout-0.9.0-card",
+    "version": "0.9.0",
+    "made": "2026-12-31",
     "folder": "card",
     "files": [
       {
         "file": "vendors_notice.txt",
         "bytes": 1695,
-        "sha256": "37a5c4d7c3eacae1033106d2a902913ba998766d9f4d98e231af68d31dd335d0",
+        "sha256": "6f7f728a4b7f3793285b83473c42a45b467b437ac1fdc559d520212b326f1226",
         "what": "where the makers' names come from, and their terms"
       },
       {
@@ -79,56 +79,56 @@
       },
       {
         "file": "lookout_node_1.bin",
-        "bytes": 1499536,
-        "sha256": "6bb72d30633d6825430b5edbfa1b883d2251d3588ae5c6c0ceb241db4b928119",
+        "bytes": 1503216,
+        "sha256": "13ba6b3469bcb1af57b509872ed6047029012f0d8972d583c518fc8d2cd58a18",
         "what": "node image",
         "board": 1,
-        "build": 30
+        "build": 32
       },
       {
         "file": "lookout_node_1.upd",
         "bytes": 263,
-        "sha256": "9c5daef951db292fd2fe5543ffe8e5c45561d81dae9a15c8083e2187d916dfa4",
+        "sha256": "2351ca9dcc3b4a9d9aa9f97102c5a1745e4a4827d067536685fe938a8f2577b9",
         "what": "node image description, signed",
         "board": 1,
-        "build": 30
+        "build": 32
       },
       {
         "file": "lookout_node_2.bin",
-        "bytes": 1525936,
-        "sha256": "ec6f456f529b22192895e030bdd2e24a70e5c1e760aa89e2bc6ef491a231d8d4",
+        "bytes": 1529664,
+        "sha256": "58548528ff97c83b3a2f838bce67e51f19ef81aeb2ecc489e626ef3157e8adec",
         "what": "node image",
         "board": 2,
-        "build": 30
+        "build": 32
       },
       {
         "file": "lookout_node_2.upd",
         "bytes": 263,
-        "sha256": "44769b7a0e1ebf7ccccd48b01094cb6e71b9c07402666724fa45ed3973e90723",
+        "sha256": "791f574c8007c8f443822ba915faf9310b3c580ba502c98bf67c5dcc17172f30",
         "what": "node image description, signed",
         "board": 2,
-        "build": 30
+        "build": 32
       },
       {
         "file": "lookout_node_3.bin",
-        "bytes": 2170704,
-        "sha256": "087f802704970f19b0b7b03a1e61c3e2b38571a5df359d9093e899de902210e9",
+        "bytes": 2173296,
+        "sha256": "a02015d7831f2a748e329d4e828b61c6dbd206f112d1a48f845c130143c42be5",
         "what": "node image",
         "board": 3,
-        "build": 3111
+        "build": 3113
       },
       {
         "file": "lookout_node_3.upd",
         "bytes": 265,
-        "sha256": "a7766879b98963324076d0eb1c655fe280e60b2610e189d11e0b49dc04ef0e28",
+        "sha256": "b4b9d6425e4720c3140070c85b0d77450b8a937e468517a0e9b8d548fd3c6da8",
         "what": "node image description, signed",
         "board": 3,
-        "build": 3111
+        "build": 3113
       },
       {
         "file": "lookout_card.json",
         "bytes": 2495,
-        "sha256": "de84748fcaf13c31d9de926b987bad67ddc12482ea491eee30ca2fd194546fda",
+        "sha256": "aa6f092689ce4da5d5ab69fde3df246a1363bcc3d5cc0cdbf72a547ded7b3f58",
         "what": "the list of the card's files"
       }
     ]

@@ -29,8 +29,8 @@ const WDT_KEY = 0x50D83AA1, SWD_AUTO_FEED = 1 << 18;
 
 // A reset over the chip's own USB port does not reset these watchdogs. A board
 // caught while its bootloader runs has one armed, and in the loader it fires
-// about 8 s later and starts the program (measured on a 2.8-inch board,
-// 2026-11-25): a cure that waited for the user then read nothing. Python
+// about 8 s later and starts the program (measured on a 2.8-inch
+// board): a cure that waited for the user then read nothing. Python
 // esptool does the same on every connection over this port.
 export async function stopWatchdogs(loader) {
   const at = LP_WDT[loader.chip.CHIP_NAME], WDT_CONFIG0 = at, WDT_PROTECT = at + 0x18, SWD_CONFIG = at + 0x1C, SWD_PROTECT = at + 0x20;
