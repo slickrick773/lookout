@@ -235,8 +235,7 @@ idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # 
 
 ## Send a change
 
-Pull requests are welcome. Run `make test` first. No real device addresses, places or captures in anything you
-send: tests use made-up ones. A change under `kit/` is fine to send; say so and it gets carried into the kit.
+Pull requests are welcome, and most of the code runs without a board: [how to send one](CONTRIBUTING.md).
 
 ## Disclaimer and licences
 
