@@ -126,7 +126,7 @@ if board:
 assert "if (uuid == 0xFFFA) remoteIdFromService(address, field + 2, size - 2);" in source("kit/include/skateboard/core/ble_report.h")
 # What each board sends of a drone is told to the holder, on the page that says what it sends.
 page = source("DISCLAIMER.md")
-for begins in ("- **SHARE POSITION** says", '**The 4.3" board** transmits', "**A powered node** calls"):
+for begins in ("- **SHARE POSITION** says", '**The 4.3" handheld** transmits', "**A powered node** calls"):
     said = " ".join(between(page, begins, "\n\n").split())
     assert "drone" in said and "where it is and where its pilot is" in said, "what it sends of a drone: " + begins
 print("drone wiring: a drone's own words are connected in " + ", ".join(seen))

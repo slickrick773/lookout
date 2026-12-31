@@ -20,15 +20,15 @@ python3 tools/build_vendor_index.py manuf.tsv vendors.bin
 ```
 
 Copy `vendors.bin` to the SD card root while the card is unmounted from
-the handheld. Reopen a device in Nearby, Probes, or Alerts. VENDOR shows
+the 3.5" handheld. Reopen a device in Nearby, Probes, or Alerts. VENDOR shows
 the Wireshark short name for the longest matching /36, /28 or /24 prefix.
 Public unicast addresses are eligible. Random and locally administered
 addresses, missing indexes and unknown assignments show UNKNOWN. BLE
-MAKER ID remains the value advertised by the device. The handheld reads the
+MAKER ID remains the value advertised by the device. The 3.5" handheld reads the
 whole index into external memory once the card is mounted (about half a
 minute for 2.7 MB) and finds names there; until then, and if it does not
 fit, it looks each one up on the card. The next card's index is read into
-the same memory. A larger one does not fit there: restart the handheld, and
+the same memory. A larger one does not fit there: restart the 3.5" handheld, and
 it is asked for afresh. Regenerate the index to update the registry. The earlier 24-bit ChimeraBLE card file has
 a different format.
 

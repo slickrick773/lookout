@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Put the card's small files on a handheld's card through its cable.
+"""Put the card's small files on a 3.5" handheld's card through its cable.
 
     python3 tools/card_send.py PORT FILE...
 
@@ -127,7 +127,7 @@ class Sender:
             answer = self.ask(b"?", 1.0)
             if answer:
                 return answer
-        raise Silent("nothing on this port answers; is it a handheld with this in its build?")
+        raise Silent("nothing on this port answers; is it a 3.5\" handheld with this in its build?")
 
     def speed(self, baud, settle_s=0.08, tries=3):
         """Ask for another speed of the line and move to it. True if the other end answers at it.
@@ -262,7 +262,7 @@ WORDS = {
 
 
 def main(arguments=None) -> int:
-    parser = argparse.ArgumentParser(description="Put the card's small files on a handheld's card through its cable.")
+    parser = argparse.ArgumentParser(description="Put the card's small files on a 3.5\" handheld's card through its cable.")
     parser.add_argument("port")
     parser.add_argument("files", nargs="+", type=Path)
     parser.add_argument("--piece", type=int, default=PIECE, help=f"bytes a line (default {PIECE}, at most {PIECE_MOST})")

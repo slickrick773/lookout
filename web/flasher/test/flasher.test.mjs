@@ -170,7 +170,7 @@ test('a pack for another kind of board is refused on a board the page knows', ()
 });
 
 test('the flash size from the chip\'s own ID', () => {
-  assert.equal(F.flashFromId(0x1940C8), 32 << 20);   // capacity byte 0x19: what a 32 MB handheld reported
+  assert.equal(F.flashFromId(0x1940C8), 32 << 20);   // capacity byte 0x19: what a 32 MB 3.5" handheld reported
   assert.equal(F.flashFromId(0x1740EF), 8 << 20);
   assert.equal(F.flashFromId(0x18_0000), 16 << 20);
   assert.equal(F.flashFromId(0x20_0000), 64 << 20);
@@ -292,7 +292,7 @@ test('a fetched pack is checked against its own table, not its plan\'s word', ()
   assert.ok(F.checkPieces(fetched()));
   const refuse = (change, why) => { const p = fetched(); change(p); assert.throws(() => F.checkPieces(p), why); };
   refuse(p => { p.parts[1].data = join(table(), blank(3072 - table().length)); }, /not the layout this page knows/);            // No coredump: another layout.
-  refuse(p => { p.kind = 'xiao'; p.flashBytes = 8 << 20; }, /not the layout this page knows/);  // A handheld's table in a node pack.
+  refuse(p => { p.kind = 'xiao'; p.flashBytes = 8 << 20; }, /not the layout this page knows/);  // A 3.5" handheld's table in a node pack.
   refuse(p => { p.flashBytes = 32 << 20; }, /flash size/);
   refuse(p => { p.parts[2].offset = 0xF000; p.parts[2].bytes = 0x1000; p.parts[2].data = blank(0x1000); }, /start-up choice is not aimed/);
   refuse(p => { p.parts[2].data[9] = 0; }, /not blank/);
@@ -325,7 +325,7 @@ const manager = () => {
     parts: [at('bootloader.bin', 0x2000, image(22352)), at('partitions.bin', 0x8000, join(rows, blank(3072 - rows.length))),
       at('otadata.bin', 0xBF0000, blank(0x2000)), at('firmware.bin', 0x10000, marked(image(2654816), 'LOOKOUT-BOARD-IMAGE board=1 build=0.3.0-98BF8D6'))] };
 };
-test('the 4.3" board\'s pack is taken for that board and chip alone', () => {
+test('the 4.3" handheld\'s pack is taken for that board and chip alone', () => {
   assert.ok(F.checkPieces(F.validatePlan(manager())));
   const refuse = (change, why) => { const p = manager(); change(p); assert.throws(() => F.checkPieces(F.validatePlan(p)), why); };
   refuse(p => { p.chip = 'esp32c5'; }, /wrong shape/);
@@ -341,7 +341,7 @@ test('the 4.3" board\'s pack is taken for that board and chip alone', () => {
   for (const kind of F.KINDS) for (const chip of ['ESP32-C5', 'ESP32-S31', 'ESP32-C6', undefined])
     assert.equal(F.chipProblem(kind, chip) === '', chip === (kind === 'manager43' || kind === 's31zero' ? 'ESP32-S31' : 'ESP32-C5'), `${kind} on ${chip}`);
   assert.equal(F.layoutFamily(manager().parts[1].data), F.familyOf('manager43'));
-  assert.equal(F.familyOf('xiao'), 'node'); assert.equal(F.familyOf('handheld'), 'handheld');
+  assert.equal(F.familyOf('xiao'), 'node'); assert.equal(F.familyOf('handheld'), '3.5" handheld');
   const page = readFileSync(new URL('../app.mjs', import.meta.url), 'utf8');
   assert.match(page, /against = board && plan \? F\.chipProblem\(plan\.kind, facts\.chip\)/);
 });
@@ -388,7 +388,7 @@ test('node packs require the flash sizes observed for their board type', () => {
 });
 
 test('what a board carries now is told apart by its layout', () => {
-  assert.equal(F.layoutFamily(layout()), 'handheld');
+  assert.equal(F.layoutFamily(layout()), '3.5" handheld');
   assert.equal(F.layoutFamily(join(entry('nvs', 1, 2, 0x9000, 0x5000), entry('otadata', 1, 0, 0xE000, 0x2000), entry('app0', 0, 0x10, 0x10000, 0x330000),
     entry('app1', 0, 0x11, 0x340000, 0x330000), entry('spiffs', 1, 130, 0x670000, 0x180000), entry('coredump', 1, 3, 0x7F0000, 0x10000))), 'node');
   assert.equal(F.layoutFamily(table()), '');
@@ -510,7 +510,7 @@ test('the file of node images is read as the tool lays it out, and not otherwise
   assert.ok(refused((b, v) => { v.setUint32(40, 12305, true); }));                          // Past the end.
 });
 
-test('a handheld plan may carry the node images as a fifth piece, and only a handheld\'s', () => {
+test('a 3.5" handheld plan may carry the node images as a fifth piece, and only a 3.5" handheld\'s', () => {
   const good = () => { const p = goodPlan(); withNodes(p); return p; };
   assert.ok(F.validatePlan(good()));
   assert.ok(F.validatePlan(goodPlan()));                                                    // A pack from before, four pieces, as ever.
@@ -528,7 +528,7 @@ test('a handheld plan may carry the node images as a fifth piece, and only a han
   assert.throws(() => F.validatePlan({ ...goodPlan(), nodeImages: [{ board: 1, build: 21, bytes: 8192 }] }), /do not go together/);
 });
 
-test('a handheld pack\'s node images are checked against its table and against what each says of itself', () => {
+test('a 3.5" handheld pack\'s node images are checked against its table and against what each says of itself', () => {
   assert.ok(F.checkPieces(fetchedWithNodes()));
   assert.ok(F.checkPieces(fetched()));                                                      // Five parts and four pieces: a pack from before.
   // The table with the part and no images: let through, the board keeps what the part held.
@@ -553,9 +553,9 @@ test('a handheld pack\'s node images are checked against its table and against w
   assert.ok(F.checkPieces(fetchedWithNodes(one('xiao', 1, 21))));                           // One board's image alone is a file of them too.
 });
 
-test('a board on the table from before is a handheld still, and is told apart from the pack\'s table', () => {
-  assert.equal(F.layoutFamily(layoutWithNodes()), 'handheld');
-  assert.equal(F.layoutFamily(layout()), 'handheld');
+test('a board on the table from before is a 3.5" handheld still, and is told apart from the pack\'s table', () => {
+  assert.equal(F.layoutFamily(layoutWithNodes()), '3.5" handheld');
+  assert.equal(F.layoutFamily(layout()), '3.5" handheld');
   // The page asks for a tick before it gives a board another table: an older board and a newer pack, or the other way.
   assert.ok(!F.sameTable(layout(), layoutWithNodes()) && F.sameTable(layoutWithNodes(), layoutWithNodes()));
   // A part of another size or kind in that place is neither layout.
@@ -576,5 +576,5 @@ test('a folder assembled again with other node images is another pack', () => {
   assert.equal(F.packChanged(plan(), plan()), '');
   const other = plan(); other.nodeImages[0].build = 22;
   assert.notEqual(F.packChanged(plan(), other), '');
-  assert.notEqual(F.packChanged(plan(), { ...goodPlan(), assembledAt: made }), '');         // The same handheld without them.
+  assert.notEqual(F.packChanged(plan(), { ...goodPlan(), assembledAt: made }), '');         // The same 3.5" handheld without them.
 });

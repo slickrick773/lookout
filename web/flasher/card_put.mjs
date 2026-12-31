@@ -24,23 +24,23 @@ export const ALLOWED = Object.freeze({
   'lookout_card.json': TEXT_MOST, 'vendors_notice.txt': TEXT_MOST,     // The card pack's list and its notice.
 });
 export const PIECE = 150;        // Bytes a line: a line of 224 at most, in the board's receive queue of 256.
-export const PIECE_MOST = 360;   // What the handheld takes in one line.
+export const PIECE_MOST = 360;   // What the 3.5" handheld takes in one line.
 const ANSWER = /^PUT,ok=([01]),at=(\d{1,9}),why=([a-z]{2,12})$/;
 const LATER = new Set(['nocard', 'busy']), AGAIN = new Set(['crc', 'form', 'long']);
 
 // What each word means, for a page to show.
 export const WORDS = Object.freeze({
-  name: 'The handheld does not take a file of that name.',
-  size: 'The handheld does not take a file of that size.',
-  nocard: 'There is no card in the handheld.',
+  name: 'The 3.5" handheld does not take a file of that name.',
+  size: 'The 3.5" handheld does not take a file of that size.',
+  nocard: 'There is no card in the 3.5" handheld.',
   recording: 'A recording is running. Stop it first.',
-  update: 'The handheld is updating its nodes. Wait for it, or press STOP.',
+  update: 'The 3.5" handheld is updating its nodes. Wait for it, or press STOP.',
   busy: 'The card is taken up with something else. Try again in a minute.',
   card: 'The card refused a write.',
   hash: 'What the card holds is not what was sent. The old file is still there.',
   swap: 'The file could not be given its name. The old file is still there.',
-  quiet: 'The handheld heard nothing for a minute and dropped the file.',
-  idle: 'The handheld dropped the file.',
+  quiet: 'The 3.5" handheld heard nothing for a minute and dropped the file.',
+  idle: 'The 3.5" handheld dropped the file.',
 });
 
 export class Refused extends Error {
@@ -159,7 +159,7 @@ export class CardPut {
       const answer = await this.ask('?', 1000);
       if (answer) return answer;
     }
-    throw new Silent('Nothing on this port answers. Is it a handheld with this in its build?');
+    throw new Silent('Nothing on this port answers. Is it a 3.5" handheld with this in its build?');
   }
   async #begin(name, bytes) {
     const body = `b ${name} ${bytes.length} ${await sha256(bytes)}`;

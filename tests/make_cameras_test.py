@@ -257,7 +257,7 @@ def guide():
     """The guide names the marks as the pages do, and says what marks too close together look like."""
     with open(os.path.join(os.path.dirname(__file__), "..", "docs", "MAPS.md"), encoding="utf-8") as f:
         text = f.read()
-    for words in ("| A solid triangle, point down | A police or city camera:", "| A diamond with a solid middle | Both here, on one pole or too close together to draw apart.",
+    for words in ("| Solid triangle, point down | A camera run by a police department, or by a town, city, village or county itself.", "| Diamond with a solid middle | A plate reader and a police or city camera on one pole, or too close together to draw apart",
                   "A question mark too close to a camera's mark is not drawn until you come closer"):
         assert words in text, words
     assert "Both on one pole" not in text

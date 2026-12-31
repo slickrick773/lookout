@@ -59,7 +59,7 @@ function handheld(...options) {
 const quick = { answerMs: 250, laterMs: 50 };
 const same = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 
-test('the line, the names and the sizes are the handheld\'s', () => {
+test('the line, the names and the sizes are the 3.5" handheld\'s', () => {
   assert.ok(existsSync(DEVICE), 'build/card-put-device first: make card-put-test');
   assert.equal(P.frame('?'), 'put ? 6464c2b0\n');
   assert.equal(P.crc32('123456789'), 0xCBF43926);
@@ -80,7 +80,7 @@ test('the line, the names and the sizes are the handheld\'s', () => {
   }
 });
 
-test('three files through a port full of the handheld\'s other lines', async () => {
+test('three files through a port full of the 3.5" handheld\'s other lines', async () => {
   const h = handheld('--chatter');
   try {
     const names = madeUp(60001, 1), image = madeUp(41000, 2), words = madeUp(300, 3);

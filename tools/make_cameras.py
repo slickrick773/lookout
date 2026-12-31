@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plate readers, and police and city cameras, that volunteers have put on OpenStreetMap, in one small file for the map on the handheld and the 4.3" board.
+"""Plate readers, and police and city cameras, that volunteers have put on OpenStreetMap, in one small file for the map on both handhelds, the 3.5" and the 4.3".
 
     make_cameras.py "AREA" EXTRACT.osm.pbf [EXTRACT ...] [--spots LIST.csv] [--card CARD] [--out FOLDER]
 

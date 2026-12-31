@@ -1,6 +1,6 @@
 # Maps, plate readers and city cameras
 
-You make two files on a computer, once and free, and put them on the card of the handheld or the 4.3" board. They give you:
+You make two files on a computer, once and free, and put them on the card of either handheld. They give you:
 
 - **A map** under the way you drive, with no phone and no internet.
 - **Marks** where volunteers have mapped plate readers and police and city cameras.
@@ -11,10 +11,10 @@ None of it comes with Lookout, because everybody drives somewhere else.
 ## What you need
 
 - Lookout v0.9.0 or later on the board. v0.8.0 has only the map and the plate readers' marks.
-- A microSD card formatted FAT32, and a card reader.
+- A microSD card formatted FAT32, and a card reader. A card of 32 GB or less usually is. A bigger one usually is not, and formatting it erases it.
 - A Mac, or a computer with Ubuntu. **The map maker does not run on Windows:** a friend's Mac will do.
-- A GPS on the handheld.
-- **For the 4.3" board, a handheld close by:** the board has no GPS. On the handheld open SETTINGS, NODES + PHONE, FLEET, and turn on **NODES** and
+- A GPS on the 3.5" handheld: [which one](../README.md#start-here).
+- **For the 4.3" handheld, a 3.5" handheld close by:** the 4.3" one has no GPS. On the 3.5" handheld open SETTINGS, NODES + PHONE, FLEET, and turn on **NODES** and
   **SHARE POS**. On a new one both are off. Until you [pair the two](PAIR_YOUR_BOARDS.md), anyone near can read where you are.
   [More](BOARD_43.md#set-it-up).
 
@@ -34,6 +34,10 @@ None of it comes with Lookout, because everybody drives somewhere else.
    python3 tools/map_helper.py
    ```
 
+   **The first time on a Mac:** if it offers to install developer tools, press Install, wait until it is done, and paste the line again. If a line
+   answers `command not found: brew`, set up [Homebrew](https://brew.sh): paste the line that page shows, and do what it says to the end. Then paste
+   the lines again.
+
    If it says that something is missing, paste the lines it shows one at a time, and wait for each to finish. The last one starts it again.
    - If you are asked for your computer's password, type it and press Enter. **Nothing shows while you type.**
    - If you are asked whether to continue, type `y` and press Enter.
@@ -44,6 +48,8 @@ None of it comes with Lookout, because everybody drives somewhere else.
    - **How much of it?** The town itself, or about ten miles round it too.
    - **Which card?** Type its number. 0 leaves the files on the computer.
    - **A list of your own?** Type no, unless you have [made one](#add-a-list-of-your-own).
+   If the card has another state's camera file, it also asks whether to replace it. A card holds one: yes swaps the marks, no keeps the old ones and
+   adds only the map. [For several states](#for-people-who-know-a-terminal) there is another way.
 7. **Read what it says it will do, and type yes.** It takes minutes, not seconds. To stop, hold Ctrl and press C once.
 8. **Eject the card, put it in the board, and restart the board.** DRIVE shows the map once you are in that area.
 
@@ -57,21 +63,49 @@ same name are replaced. Nothing else on the card is touched.
 
 <a id="plate-readers-on-the-map"></a>
 
-## Cameras on the map
+## What each mark on the map means
 
-A mark means that somebody mapped a camera there on [OpenStreetMap](https://www.openstreetmap.org/copyright), the map of the world that volunteers
-make. Lookout did not hear it.
+<a id="cameras-on-the-map"></a>
+
+![The marks on the map, with what each is](map-legend.png)
+
+The colours are a new board's. Another theme has its own, but the shapes stay the same.
+
+**Cameras, from the map file.** Somebody mapped a camera there on [OpenStreetMap](https://www.openstreetmap.org/copyright), the map of the world that
+volunteers make. Lookout did not hear it. The page says how old the marks are, on DRIVE for a few seconds.
+
+| Mark | What it is | Do you get a warning? |
+| --- | --- | --- |
+| Hollow diamond | A plate reader (ALPR), such as a Flock camera. It reads the plates that go by | Yes: MAPPED ALPR |
+| Hollow diamond with short lines | The same, closer in. Each line points a way it looks. No line: the mapper did not say | Yes: MAPPED ALPR |
+| Solid triangle, point down | A camera run by a police department, or by a town, city, village or county itself. It watches a place; it is not known to read plates | Yes: MAPPED CITY CAM |
+| Diamond with a solid middle | A plate reader and a police or city camera on one pole, or too close together to draw apart: come closer. Its lines are the plate reader's | Yes: MAPPED ALPR |
+| Question mark | A place from [your own list](#add-a-list-of-your-own). Nobody has confirmed a camera there | No |
+
+**You and your drive.**
 
 | Mark | What it is |
 | --- | --- |
-| A hollow diamond | A plate reader. Closer in, a line points each way it looks, if the mapper said so |
-| A solid triangle, point down | A police or city camera: mapped as run by a police department, or by a town, city, village or county itself |
-| A diamond with a solid middle | Both here, on one pole or too close together to draw apart. Come closer |
-| A question mark | A place from your own list. Nobody has confirmed a camera there |
+| Arrow | You, moving. It points the way you go |
+| Round dot | You, stopped, or your direction is not known yet |
+| Solid line | Where you drove |
+| Dashed line | No GPS there. It joins the last place known to the next one |
+| Square with a hole, green | Where the drive began |
+| Checkered flag | Where it ended |
+| Square with **!**, red | On a saved drive: a HIGH alert, where Lookout heard it loudest. Tap it to see what it was |
+| Square with a number, red | That many alerts close together, at least one of them HIGH |
+| Square with **!** or a number, yellow | On a saved drive: the same for MED alerts |
+| Plain square, yellow | On the 4.3" handheld's DRIVE: another 3.5" handheld. Grey: not heard lately |
+
+Under the marks is the map itself: grey lines are roads and streets, dark green is parks, dark blue is water. The bar at the bottom is the scale.
+Your own line is drawn over the marks, so one on your road can be half hidden.
+
+**What is not marked, and why a mark can be missing:**
 
 - **No mark does not mean no camera.** Many are not mapped, some have been moved, and some are gone.
-- Not marked: traffic cameras, a shop's or a home's, and any but a plate reader whose mapper did not say who runs it.
-- Zoomed out, the triangles and question marks go first, then the plate readers, and the page says so. Press FOLLOW, or CLOSER on a saved drive.
+- Left out: traffic cameras, a shop's or a home's, and any but a plate reader whose mapper did not say who runs it.
+- **Zoomed out, marks go away** so that they do not cover the map: triangles and question marks first, then the diamonds. The page says so.
+  Press FOLLOW, or CLOSER on a saved drive.
 - A question mark too close to a camera's mark is not drawn until you come closer.
 - SETTINGS, ABOUT says how many of each the file holds and how old it is.
 
@@ -115,11 +149,10 @@ A place within 40 m of a mapped camera is left out: it is that camera.
 
 ## What each board does
 
-- **An arrow** is you, moving. **A dot** is you, stopped. **A checkered flag** is the end of the drive you just finished: it and the line stay
-  until you are about 500 feet from there.
-- **FOLLOW** keeps you in the middle, close in. Without it, DRIVE shows the whole drive. When that is too long to show, the handheld follows you by
-  itself, and the 4.3" board asks you to press FOLLOW.
-- **The 4.3" board knows only what it hears from the handheld,** so its line, flag and bar can come late or stop short:
+- **A finished drive** keeps its line and its checkered flag until you are about 500 feet from there.
+- **FOLLOW** keeps you in the middle, close in. Without it, DRIVE shows the whole drive. When that is too long to show, the 3.5" handheld follows you by
+  itself, and the 4.3" handheld asks you to press FOLLOW.
+- **The 4.3" handheld knows only what it hears from the 3.5" handheld,** so its line, flag and bar can come late or stop short:
   [why](BOARD_43.md#the-line-the-flag-and-the-bar).
 
 ### Told before you pass a camera
@@ -140,13 +173,13 @@ With both on one pole, MAPPED ALPR. **Not being told does not mean there is no c
 - Tap the bar to dismiss it. Hold it to open DRIVE.
 - To switch one off: SETTINGS, ALERTS, MAPPED ALPR or MAPPED CITY CAMS, on each board. TELL ME at NOTHING stops both. ALERT BEEP off stops
   that board's notes, and its alert beeps.
-- The 4.3" board tells of none with no handheld near, or one without a GPS fix.
-- NO MEMORY FOR IT NOW on those rows, on the handheld: none is told. Restart it if that stays.
+- The 4.3" handheld tells of none with no 3.5" handheld near, or one without a GPS fix.
+- NO MEMORY FOR IT NOW on those rows, on the 3.5" handheld: none is told. Restart it if that stays.
 
 ## A saved drive's map
 
-FILES, DRIVES, a drive, TRACK shows a saved drive on your map, with the marks the card has now. A square with an exclamation mark or a number is what
-Lookout heard on that drive: tap it.
+FILES, DRIVES, a drive, TRACK shows a saved drive on your map, with the marks the card has now. A red or yellow square is what Lookout
+heard on that drive: tap it. [Every mark](#cameras-on-the-map)
 
 **The page opens on the whole drive, so a long one has no marks at first.** Press CLOSER, at the left of the map:
 
@@ -159,7 +192,7 @@ There is no CLOSER when the drive is already shown that close, or when no map on
 A drive of many miles is shown whole on plain ground, with no map, until you press CLOSER. NO MAP HERE means you moved past the edge of your map:
 tap back, or press WHOLE.
 
-NO MEMORY TO READ IT, on the handheld: the drive is safe on the card. Press TRACK again, or restart.
+NO MEMORY TO READ IT, on the 3.5" handheld: the drive is safe on the card. Press TRACK again, or restart.
 
 ## If something looks wrong
 
@@ -168,14 +201,14 @@ NO MEMORY TO READ IT, on the handheld: the drive is safe on the card. Press TRAC
 | The board says | What it means, and what to do |
 | --- | --- |
 | Nothing: DRIVE has only the channels | Press MAP, if it is there. If not, wait half a minute, then look on the card for a `.map` file in the folder `maps` |
-| NO MEMORY FOR A MAP | Your map is there, but no memory for it. The handheld keeps trying: if the words stay, restart it |
-| NO MAP ON THE CARD | The 4.3" board found no map. Look on its card for the same |
+| NO MEMORY FOR A MAP | Your map is there, but no memory for it. The 3.5" handheld keeps trying: if the words stay, restart it |
+| NO MAP ON THE CARD | The 4.3" handheld found no map. Look on its card for the same |
 | NO MAP PACK COVERS THIS PLACE | You are outside the area you picked. Make a map of this place too |
 | NO MAP SQUARES HERE | The card was taken out, or its map is damaged. Put the card back, or copy the map again |
-| NO PLACE HEARD YET | No GPS fix yet. On the 4.3" board also: no handheld heard. Are NODES and SHARE POS both on, [on the handheld](#what-you-need)? |
-| THE WAY IS WIDER THAN THE MAP: FOLLOW | On the 4.3" board: the drive is too long to show whole. Press FOLLOW |
+| NO PLACE HEARD YET | No GPS fix yet. On the 4.3" handheld also: no 3.5" handheld heard. Are NODES and SHARE POS both on, [on the 3.5" handheld](#what-you-need)? |
+| THE WAY IS WIDER THAN THE MAP: FOLLOW | On the 4.3" handheld: the drive is too long to show whole. Press FOLLOW |
 
-**A map made before v0.7.0** is a folder of pictures, which the handheld does not read. To make it one file, do steps 2 to 4 of
+**A map made before v0.7.0** is a folder of pictures, which the 3.5" handheld does not read. To make it one file, do steps 2 to 4 of
 [Make them](#make-them), type `python3 tools/map_pack.py pack` and a space, drag the old map's folder in from the card, and press Enter. The new
 file, ending in `.map`, is beside the folder. Then take the folder off.
 
@@ -190,7 +223,7 @@ file, ending in `.map`, is beside the folder. Then take the folder off.
 
 ### What the map maker says
 
-Most of its messages say what to do. These need a word more, and the last three are the computer's own.
+Most of its messages say what to do. These need a word more, and the last is the computer's own.
 
 | It says | What to do |
 | --- | --- |
@@ -198,8 +231,6 @@ Most of its messages say what to do. These need a word more, and the last three 
 | of them on this map | How many of your own list's places are. If there should be more, look for a missing minus |
 | cannot be used: the boards read only a card formatted FAT32 | Use another card, or format this one yourself, which erases it |
 | That card cannot be written | Slide the small switch on the card's holder off LOCK. On a Mac, also allow Terminal in System Settings, Privacy & Security, Files & Folders |
-| A Mac offers to install developer tools | Press Install, wait until it is done, and paste the line again |
-| `command not found: brew` | Set up [Homebrew](https://brew.sh): paste the line that page shows, and do what it says to the end. Then paste the lines again |
 | `can't open file`, `No such file or directory` | The terminal is not in the project's folder. Do step 3 again |
 
 ## Whose data it is

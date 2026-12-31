@@ -3,7 +3,7 @@
 Tell Lookout which names to watch for. You write them in a small text file on the card. When one is heard, it alerts: **MY LIST**, HIGH, with a
 beep if ALERT BEEP is on.
 
-It works on the handheld and on the 4.3" board. Each reads its own card, so for two boards, put the same file on both cards.
+It works on both handhelds, the 3.5" and the 4.3". Each reads its own card, so with both, put the same file on both cards.
 
 ## Make the file
 

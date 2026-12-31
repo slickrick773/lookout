@@ -57,7 +57,7 @@ assert not any(word in line for line in bus for word in ("Preferences", "nvs_", 
 
 # The guide says of the page what the page says, and neither calls a battery safe that nobody knows.
 guide = (root / "docs/SETTINGS.md").read_text(encoding="utf-8")
-guide = " ".join(guide[guide.index("## BATTERY, on the handheld"):].split())
+guide = " ".join(guide[guide.index('## BATTERY, on the 3.5" handheld'):].split())
 page = (root / "src/settings_app.h").read_text(encoding="utf-8") + (root / "src/charge_app.h").read_text(encoding="utf-8")
 for words in ("RESTART MAY BRING 400 MA", "NOT SET", "UNPLUG USB", "TRYING AGAIN", "CHARGE RATE NOT SET"):
     assert words in guide and words in page, "%s is on the page or in the guide, not both" % words

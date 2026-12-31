@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A map for the handheld and the 4.3" board, in one command: drawn, put in one file, checked, and copied to the card.
+"""A map for both handhelds, the 3.5" and the 4.3", in one command: drawn, put in one file, checked, and copied to the card.
 
     make_map.py EXTRACT.osm.pbf "NAME" --box SOUTH WEST NORTH EAST [--zooms 11-16] [--card CARD]
                 [--source-date YYYY-MM-DD] [--out FOLDER]

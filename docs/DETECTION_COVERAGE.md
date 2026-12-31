@@ -50,8 +50,8 @@ Each maker has packs of its own: a Motive is never counted on a Samsara line, no
   Unheard for an hour and then back, it is told again.
 - Several that stay together are told one after another, each when the notice bar is free, and any other alert takes the bar from them at once.
 - Every one is still marked in the lists and written to the card's match log.
-- Beside a 4.3" board, a handheld counts what that board tells it on the same line. A stay that board finds is told on the handheld too; where the
-  handheld does not hear the truck itself, its log has one more line for the stay.
+- Beside a 4.3" handheld, a 3.5" handheld counts what that board tells it on the same line. A stay that board finds is told on the 3.5" handheld too; where the
+  3.5" handheld does not hear the truck itself, its log has one more line for the stay.
 
 Nothing else is grouped: police gear and every other camera are told one by one. The rule is in `src/truck_group.h`.
 
@@ -133,21 +133,21 @@ shows them, places as a distance and a direction. All of it is the drone's own w
 - **Heard by the board itself, or by a radio node** from build 31 on (3112 on an ESP32-S31-Zero). With older nodes the alert comes without them.
 - **By Wi-Fi** a drone sends all of it together: the page is full at once.
 - **By Bluetooth** it sends one piece at a time, and a C5 board or node takes one piece from each three-second pass. The page fills over about half a minute to a
-  minute, and a drone that goes by may never fill it. The Zero and the 4.3" board take every piece, so it is seconds there.
+  minute, and a drone that goes by may never fill it. The Zero and the 4.3" handheld take every piece, so it is seconds there.
 - Bluetooth's long-range broadcasts are not heard.
-- With a [4.3" board](BOARD_43.md), a handheld that shares its position with it (SHARE POSITION) hands on what it heard, and gets the page of a drone that board told of.
-- The page does not say how old the words are. A node drops what it could not hand over in ten seconds, a handheld in fifteen, since its own round of the
-  channels can take thirteen. So a place can be that old when it comes, and a few seconds older on a handheld that has it by way of the 4.3" board.
+- With a [4.3" handheld](BOARD_43.md), a 3.5" handheld that shares its position with it (SHARE POSITION) hands on what it heard, and gets the page of a drone that board told of.
+- The page does not say how old the words are. A node drops what it could not hand over in ten seconds, a 3.5" handheld in fifteen, since its own round of the
+  channels can take thirteen. So a place can be that old when it comes, and a few seconds older on a 3.5" handheld that has it by way of the 4.3" handheld.
 - So that the drone does not jump back to where it had been, a place from another board is passed over for a while after the one shown came, since that one may
-  be newer: a C5 node's for four seconds, or ten if the node did not reach the board a moment before; a Zero's for ten; the 4.3" board's on a handheld for ten;
-  a handheld's on the 4.3" board for fifteen. The node whose place is shown gives its next one at once; another node that hears the same drone waits its four or
-  ten seconds. With two handhelds handing the same drone on to a 4.3" board, the last to come is shown, and it can be the older of the two. On a handheld that
-  has the drone by way of the 4.3" board it can also jump back a little now and then.
+  be newer: a C5 node's for four seconds, or ten if the node did not reach the board a moment before; a Zero's for ten; the 4.3" handheld's on a 3.5" handheld for ten;
+  a 3.5" handheld's on the 4.3" handheld for fifteen. The node whose place is shown gives its next one at once; another node that hears the same drone waits its four or
+  ten seconds. With two 3.5" handhelds handing the same drone on to a 4.3" handheld, the last to come is shown, and it can be the older of the two. On a 3.5" handheld that
+  has the drone by way of the 4.3" handheld it can also jump back a little now and then.
 - So a place can stay on the page after the drone has flown on. When the board itself, or the node whose place is shown, no longer hears the drone, the next
   place shown is the first to come after that wait. If every round brings one, that is up to some seven seconds with a C5 node, twenty with a Zero, thirty-five
-  on the 4.3" board with only a handheld, and thirty on a handheld that has it by way of the 4.3" board. But by Bluetooth a C5 node or a handheld takes one
+  on the 4.3" handheld with only a 3.5" handheld, and thirty on a 3.5" handheld that has it by way of the 4.3" handheld. But by Bluetooth a C5 node or a 3.5" handheld takes one
   piece at a time, often not the place, and it can then be a minute or more. When nothing hears the drone any more, its last place stays.
-- LAST HEARD on that page is when the drone was heard, not how old its place is. On a handheld whose page says HEARD BY MANAGER it is when the 4.3" board told
+- LAST HEARD on that page is when the drone was heard, not how old its place is. On a 3.5" handheld whose page says HEARD BY MANAGER it is when the 4.3" handheld told
   it of the drone, and the place may be newer.
 - None of it is written to the card or sent to the phone. A node hands it on in the clear unless your boards are [paired](PAIR_YOUR_BOARDS.md); the drone itself
   says it in the clear to everyone.
@@ -202,7 +202,7 @@ Seeing a thing again is not proof that it follows you: a neighbour's camera is m
 - A device that changes its address is a new one each time: most trackers and phones. No line means not known, not never met.
 - It is one file, `Lookout/Met before.bin`: a number made from each address, not the address, and the drive's start. No name and no place. Delete it in
   FILES to forget all of it. Deleting a drive, or DELETE OLD LOGS, leaves it.
-- The newest 2,048 entries are looked through on the handheld and 4,096 on the 4.3" board, fewer when memory is short: about the last 43 and 87
+- The newest 2,048 entries are looked through on the 3.5" handheld and 4,096 on the 4.3" handheld, fewer when memory is short: about the last 43 and 87
   drives at 47 things a drive. Where the file holds more than that, the count has a plus, as in 43+ DRIVES: there may have been more.
 - Each board has its own, on its own card.
 

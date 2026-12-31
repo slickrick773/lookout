@@ -44,7 +44,7 @@ input[type=text]{font-size:22px}
 <body>
 <main>
 <h1>Lookout flasher</h1>
-<p>Writes Lookout to a handheld, a radio node or the 4.3" board from Chrome or Edge, through the chip's own loader, puts the card's files on a handheld's SD card, and pairs your boards. Nothing read from a board leaves your browser.</p>
+<p>Writes Lookout to either handheld, the 3.5" or the 4.3", or a radio node from Chrome or Edge, through the chip's own loader, puts the card's files on a 3.5" handheld's SD card, and pairs your boards. Nothing read from a board leaves your browser.</p>
 
 <section class="notice">
 <h2>Read this first</h2>
@@ -93,8 +93,8 @@ input[type=text]{font-size:22px}
 </section>
 
 <section>
-<h2>3. The card's files (handheld, optional)</h2>
-<p>A handheld's SD card holds a few files from the release: the vendor names (<code>vendors.bin</code>; without it VENDOR shows UNKNOWN, and scans and alerts still work) and the radio nodes' update files. This step puts them on the card through the cable. The handheld must be running Lookout with its card in: after a write, press RST once and wait for its screen. Nothing on the card but these files is touched.</p>
+<h2>3. The card's files (3.5" handheld, optional)</h2>
+<p>A 3.5" handheld's SD card holds a few files from the release: the vendor names (<code>vendors.bin</code>; without it VENDOR shows UNKNOWN, and scans and alerts still work) and the radio nodes' update files. This step puts them on the card through the cable. The 3.5" handheld must be running Lookout with its card in: after a write, press RST once and wait for its screen. Nothing on the card but these files is touched.</p>
 <p>A card reader works too: unzip the release's card pack on the computer and copy the files inside its folder, not the folder, to the card's top folder. To make the names file yourself, see <a href="https://github.com/slickrick773/lookout/blob/main/docs/VENDOR_NAMES.md">vendor names from the card</a>.</p>
 <p id="cardnote">This folder carries no card files: use a card reader.</p>
 <button id="cardput" disabled>Put the card's files on</button>
@@ -106,14 +106,14 @@ input[type=text]{font-size:22px}
 
 <section>
 <h2 id="pairstep">4. Pair your boards</h2>
-<p>Already have paired boards? Pair every new one too. A new handheld or 4.3" board without the key gets no position from the others and none of their nodes. Only if none of your boards is paired can you leave this out.</p>
+<p>Already have paired boards? Pair every new one too. A new handheld of either size without the key gets no position from the others and none of their nodes. Only if none of your boards is paired can you leave this out.</p>
 <p>Paired boards lock their radio link with one secret key, so nobody else's board can read it or give yours orders. The key goes by cable only. This step does not save it or show it, and it never leaves your computer.</p>
 <ol>
-<li>Plug in a board that has the key: the 4.3" board or a handheld. None has one yet? Any one with a screen. Plug in the boards to pair as well; a powered hub takes them all at once.</li>
+<li>Plug in a board that has the key: a handheld of either size. None has one yet? Any one with a screen. Plug in the boards to pair as well; a powered hub takes them all at once.</li>
 <li>Press Add a board once for each one, and choose it in the list. The browser remembers it.</li>
 <li>Press Pair here. Then on the board that has the key: SETTINGS, NODES + PHONE, PAIRING, GIVE KEY. Press NEW KEY first only if no board of yours has a key: one key, made once, for all of them.</li>
 <li>The same six digits show here and on that screen when it worked.</li>
-<li>A handheld that was just paired asks to turn on NODES and SHARE POSITION. Press TURN ON to use it beside the 4.3" board and the nodes.</li>
+<li>A 3.5" handheld that was just paired asks to turn on NODES and SHARE POSITION. Press TURN ON to use it beside the 4.3" handheld and the nodes.</li>
 </ol>
 <button id="pairadd" disabled>Add a board</button>
 <button id="pairgo" disabled>Pair</button>

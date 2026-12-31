@@ -33,9 +33,11 @@ in a frame with tabs to group settings.
 - Every page uses plain names. There is no alternative set of branded names
   and no setting for one.
 
-## BATTERY, on the handheld
+<a id="battery-on-the-handheld"></a>
 
-Lookout's own page in SETTINGS for the battery in the handheld. The 4.3" board has none: Lookout sets no charging rate there.
+## BATTERY, on the 3.5" handheld
+
+Lookout's own page in SETTINGS for the battery in the 3.5" handheld. The 4.3" handheld has none: Lookout sets no charging rate there.
 
 | SIZE | For | Charges at |
 |---|---|---|

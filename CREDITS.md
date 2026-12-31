@@ -11,33 +11,33 @@ code of the parts of Lookout used, and need not include the source code of those
 
 ## Other people's code inside the firmware
 
-Read from the linker's own maps, not from memory: the handheld's image, and the node's for the XIAO and for the
+Read from the linker's own maps, not from memory: the 3.5" handheld's image, and the node's for the XIAO and for the
 T-Dongle, which link the same things as each other. The Arduino libraries a node uses are Wi-Fi, Network, BLE and Preferences.
 
 | What | Whose | Licence | In |
 | --- | --- | --- | --- |
-| Arduino core for ESP32, 3.3.12, and its Wi-Fi, BLE, SD, FS, LittleFS, SPI, Wire, I2S and Preferences libraries | Espressif, the Arduino project, Ivan Grokhotkov, Paul Stoffregen, Hernando Barragan and others | **LGPL 2.1 or later** (the `BLE` library and some files: Apache 2.0) | handheld and nodes |
-| ESP-IDF 5.5, with the Wi-Fi, Bluetooth and radio libraries that come as binaries | Espressif Systems | Apache 2.0 | handheld and nodes |
-| `librftest.a`, `libbttestmode.a`, from ESP-IDF 5.5.5 | Espressif Systems | Apache 2.0 | handheld, for its SPECTRUM page |
-| FreeRTOS kernel | Amazon.com and others | MIT | handheld and nodes |
-| lwIP | Swedish Institute of Computer Science | BSD | handheld and nodes |
-| wpa_supplicant | Jouni Malinen and contributors | BSD | handheld and nodes |
-| Mbed TLS; and three files of its 3.6.7, changed and made one, in `kit/include/skateboard/core/chachapoly.h` | Arm and contributors | [Apache 2.0](licenses/Apache-2.0.txt) | handheld and nodes |
-| newlib | Red Hat and others | BSD and alike | handheld and nodes |
-| FatFs | ChaN | FatFs licence (BSD style) | handheld |
-| TLSF allocator | Matthew Conte | BSD | handheld and nodes |
-| cJSON | Dave Gamble and contributors | MIT | handheld and nodes |
-| Mozilla's list of certificate authorities, for uploads | Mozilla | [MPL 2.0](https://www.mozilla.org/MPL/2.0/); the list itself is in [ESP-IDF](https://github.com/espressif/esp-idf/tree/v5.5/components/mbedtls/esp_crt_bundle) | handheld |
-| SPIFFS | Peter Andersson | MIT | handheld |
-| esp_littlefs | Brian Pugh | MIT | handheld |
-| littlefs | The littlefs authors, Arm | BSD | handheld |
-| GCC's support libraries | Free Software Foundation | GPL 3 with the runtime exception, which allows this use | handheld and nodes |
-| TFT_eSPI 2.5.43 | Bodmer; parts by Adafruit | FreeBSD, MIT, BSD | handheld |
-| XPowersLib | lewis he | MIT | handheld |
-| ESP32-C5-BSP | slickrick773; the parts by others are listed there | MIT, Apache 2.0 for five files, TFT_eSPI's for eight | handheld |
-| Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` | handheld and nodes |
+| Arduino core for ESP32, 3.3.12, and its Wi-Fi, BLE, SD, FS, LittleFS, SPI, Wire, I2S and Preferences libraries | Espressif, the Arduino project, Ivan Grokhotkov, Paul Stoffregen, Hernando Barragan and others | **LGPL 2.1 or later** (the `BLE` library and some files: Apache 2.0) | 3.5" handheld and nodes |
+| ESP-IDF 5.5, with the Wi-Fi, Bluetooth and radio libraries that come as binaries | Espressif Systems | Apache 2.0 | 3.5" handheld and nodes |
+| `librftest.a`, `libbttestmode.a`, from ESP-IDF 5.5.5 | Espressif Systems | Apache 2.0 | 3.5" handheld, for its SPECTRUM page |
+| FreeRTOS kernel | Amazon.com and others | MIT | 3.5" handheld and nodes |
+| lwIP | Swedish Institute of Computer Science | BSD | 3.5" handheld and nodes |
+| wpa_supplicant | Jouni Malinen and contributors | BSD | 3.5" handheld and nodes |
+| Mbed TLS; and three files of its 3.6.7, changed and made one, in `kit/include/skateboard/core/chachapoly.h` | Arm and contributors | [Apache 2.0](licenses/Apache-2.0.txt) | 3.5" handheld and nodes |
+| newlib | Red Hat and others | BSD and alike | 3.5" handheld and nodes |
+| FatFs | ChaN | FatFs licence (BSD style) | 3.5" handheld |
+| TLSF allocator | Matthew Conte | BSD | 3.5" handheld and nodes |
+| cJSON | Dave Gamble and contributors | MIT | 3.5" handheld and nodes |
+| Mozilla's list of certificate authorities, for uploads | Mozilla | [MPL 2.0](https://www.mozilla.org/MPL/2.0/); the list itself is in [ESP-IDF](https://github.com/espressif/esp-idf/tree/v5.5/components/mbedtls/esp_crt_bundle) | 3.5" handheld |
+| SPIFFS | Peter Andersson | MIT | 3.5" handheld |
+| esp_littlefs | Brian Pugh | MIT | 3.5" handheld |
+| littlefs | The littlefs authors, Arm | BSD | 3.5" handheld |
+| GCC's support libraries | Free Software Foundation | GPL 3 with the runtime exception, which allows this use | 3.5" handheld and nodes |
+| TFT_eSPI 2.5.43 | Bodmer; parts by Adafruit | FreeBSD, MIT, BSD | 3.5" handheld |
+| XPowersLib | lewis he | MIT | 3.5" handheld |
+| ESP32-C5-BSP | slickrick773; the parts by others are listed there | MIT, Apache 2.0 for five files, TFT_eSPI's for eight | 3.5" handheld |
+| Skateboard | slickrick773 | GPL 3, with Lookout; its code is in `kit/` | 3.5" handheld and nodes |
 
-### The 4.3" board
+### The 4.3" handheld
 
 Read the same way from its own image. It is built with ESP-IDF alone: no Arduino core, so nothing in it is LGPL.
 
@@ -99,8 +99,8 @@ public. File formats and interfaces are those WiGLE, WarDrift, WDG Wars, WarDriv
 
 ## The LGPL part
 
-The Arduino core is LGPL 2.1 and is linked into the handheld's image and each node's. Its text is in `licenses/`, and a zip of the image's
+The Arduino core is LGPL 2.1 and is linked into the 3.5" handheld's image and each node's. Its text is in `licenses/`, and a zip of the image's
 compiled parts goes beside each release so that it can be linked again with a changed core. The same zip holds
-the source of the core and of its libraries as they were built, in `arduino-source/`. Lookout's handheld
+the source of the core and of its libraries as they were built, in `arduino-source/`. Lookout's 3.5" handheld
 builds the core's SD library with one file changed (a block the card rejects is sent again); the changed file says
 so at its top and the script that makes the change is in the zip.

@@ -198,7 +198,8 @@ def pick_file(given):
             print("  %d. %s, %s, from %s" % (i, shown(os.path.basename(path)), size_of(os.path.getsize(path)), time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(path)))))
         if not files:
             print("  There is no .osm.pbf file in your Downloads folder or in this one.")
-            print("  Get your state's from https://download.geofabrik.de/, wait until it is all there, and run this again.")
+            print("  Get your state's from https://download.geofabrik.de/ and wait until it is all there. Then press Ctrl and C, and run this again.")
+            print("  Do you have it in another folder? Drag it here.")
         for name in coming:
             print("  (%s is still downloading: wait until it is done)" % shown(name))
         if shut:
@@ -554,7 +555,7 @@ def pick_town(state, given, which):
         near = difflib.get_close_matches(key, known, 6, 0.7) + sorted(k for k in known if len(key) > 2 and k.startswith(key))
         offered[:] = [known[k] for k in dict.fromkeys(near)][:8]
         if offered:
-            raise Again("There is no %s in this file. Did you mean one of these?\n%s"
+            raise Again("There is no %s in this file. Did you mean one of these?\n%s\nType its number, or another name."
                         % (shown(text) or "such town", "\n".join("  %d. %s" % (i, shown(n)) for i, n in enumerate(offered, 1))))
         raise Again("There is no %s in this file. Check how it is spelled, or that this is the right state's file." % (shown(text) or "such town"))
     found = asked(given, "Its name, then Enter: ", judge)
@@ -1005,6 +1006,8 @@ def helped(options, on_card):
     print("  The map: %s, %s, with data of %s." % (name, size_of(os.path.getsize(map_file)), day))
     if camera_file:
         print("  In all of %s: %s." % (area, counts))
+        if "police" not in counts and "city" not in counts:
+            print("  No police or city camera is mapped there with who runs it, so your map has none of those marks.")
         here = marked_in(camera_file, box)
         if here:
             on_map = ["%d plate reader%s" % (here[0], "" if here[0] == 1 else "s") if here[0] else "no plate readers"]

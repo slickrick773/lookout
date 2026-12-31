@@ -45,7 +45,7 @@ test('a plan\'s card files are checked before they are trusted', () => {
   assert.equal(S.cardOf(null), null);
   assert.deepEqual(S.cardOf(plan()).files.map(f => f.file), NAMES);
   const bad = (edit, why) => { const p = plan(); edit(p); assert.throws(() => S.cardOf(p), why); };
-  bad(p => { p.kind = 'xiao'; }, /only a handheld/);
+  bad(p => { p.kind = 'xiao'; }, /only a 3.5" handheld pack/);
   bad(p => { p.card.folder = '../card'; }, /wrong shape/);
   bad(p => { p.card.pack = 'a pack/../x'; }, /wrong shape/);
   bad(p => { p.card.files = []; }, /wrong shape/);
@@ -72,14 +72,14 @@ test('time left is told once there is something to go by', () => {
   assert.equal(S.timeLeft(100000, 100000, 20000), '');
 });
 
-test('the whole pack goes onto the card of a handheld full of its own lines, some answers lost', async () => {
+test('the whole pack goes onto the card of a 3.5" handheld full of its own lines, some answers lost', async () => {
   const h = handheld(['--chatter', '--drop', '2', '--drop', '9', '--tear', '14', '--garble', '30', '--drop', '500']);
   try {
     writeFileSync(join(h.folder, 'vendors.bin'), madeUp(7000, 9));               // An older names file, replaced.
     const p = page(h.port);
     const outcome = await p.step.run();
     assert.deepEqual([outcome.ok, outcome.why, outcome.onCard, outcome.of], [true, 'done', 7, 7], outcome.text);
-    assert.equal(outcome.text, 'Done: 7 files of lookout-9.9.9-card are on the card, each read back and checked by the handheld.');
+    assert.equal(outcome.text, 'Done: 7 files of lookout-9.9.9-card are on the card, each read back and checked by the 3.5" handheld.');
     assert.ok(outcome.unanswered >= 3 && outcome.refused >= 1, JSON.stringify(outcome));
     assert.deepEqual(h.list(), [...NAMES].sort());
     for (const name of NAMES) assert.ok(same(h.file(name), CONTENT[name]), name);
@@ -92,8 +92,8 @@ test('the whole pack goes onto the card of a handheld full of its own lines, som
     assert.ok(Object.values(p.marks).every(state => state === 'on the card'));
     assert.deepEqual(p.bars.at(-1), [TOTAL, TOTAL]);
     assert.ok(p.bars.every(([sent], i) => !i || sent >= p.bars[i - 1][0]));     // The bar never goes back.
-    assert.ok(p.said.some(text => /^Sending vendors.bin \(2 of 7\): \d+ %.*Keep the handheld connected\.$/.test(text)));
-    assert.ok(p.said.some(text => text === 'The handheld is checking vendors.bin (2 of 7)…'));
+    assert.ok(p.said.some(text => /^Sending vendors.bin \(2 of 7\): \d+ %.*Keep the 3.5" handheld connected\.$/.test(text)));
+    assert.ok(p.said.some(text => text === 'The 3.5" handheld is checking vendors.bin (2 of 7)…'));
     assert.deepEqual([p.link.opens, p.link.closes], [1, 1]);                     // The port is let go when the step ends.
     assert.equal(p.step.put, null);
   } finally { h.done(); }
@@ -118,9 +118,9 @@ test('a file the card does not keep whole stops the step, and the old file stays
 
 test('no card, a recording and a node update are told before anything large is sent', async () => {
   for (const [gate, text, waited] of [
-    ['nocard', 'Stopped at vendors_notice.txt: There is no card in the handheld. Put a card in and try again. Nothing on the card was changed.', S.SAYS.nocardYet],
+    ['nocard', 'Stopped at vendors_notice.txt: There is no card in the 3.5" handheld. Put a card in and try again. Nothing on the card was changed.', S.SAYS.nocardYet],
     ['recording', 'Stopped at vendors_notice.txt: A recording is running. Stop it first. Nothing on the card was changed.', null],
-    ['update', 'Stopped at vendors_notice.txt: The handheld is updating its nodes. Wait for it, or press STOP. Nothing on the card was changed.', null]]) {
+    ['update', 'Stopped at vendors_notice.txt: The 3.5" handheld is updating its nodes. Wait for it, or press STOP. Nothing on the card was changed.', null]]) {
     const h = handheld(['--gate', gate]);
     try {
       const p = page(h.port, { options: { ...quick, readyMs: 300 } });
@@ -166,7 +166,7 @@ test('Stop drops the file being sent, and the next press carries on after the fi
     // The next press: the notice is not sent again, and the rest goes.
     const second = page(h.port), before = h.lines().length;
     const outcome = await second.step.run(done);
-    assert.equal(outcome.text, 'Done: 7 files of lookout-9.9.9-card are on the card, each read back and checked by the handheld (6 files sent now).');
+    assert.equal(outcome.text, 'Done: 7 files of lookout-9.9.9-card are on the card, each read back and checked by the 3.5" handheld (6 files sent now).');
     assert.deepEqual(second.fetched, NAMES.slice(1));
     assert.ok(!h.lines().slice(before).some(line => line.startsWith('put b vendors_notice.txt ')));
     for (const name of NAMES) assert.ok(same(h.file(name), CONTENT[name]), name);
@@ -184,16 +184,16 @@ test('Stop drops the file being sent, and the next press carries on after the fi
   } finally { quiet.done(); }
 });
 
-test('a cable pulled in the middle is said, and the step carries on with the handheld back', async () => {
+test('a cable pulled in the middle is said, and the step carries on with the 3.5" handheld back', async () => {
   const first = handheld(['--die-at-line', '120']);
   const done = new Set();
   try {
     const p = page(first.port, { options: { ...quick, tries: 4 } });
     const outcome = await p.step.run(done);
     assert.deepEqual([outcome.ok, outcome.why, outcome.file, outcome.onCard], [false, 'silent', 'vendors.bin', 1]);
-    assert.match(outcome.text, /^The handheld stopped answering at \d+ % of vendors.bin\. Check the cable and that it is still running\. 1 file of 7 is on the card\. Press the button again to carry on\.$/);
+    assert.match(outcome.text, /^The 3.5" handheld stopped answering at \d+ % of vendors.bin\. Check the cable and that it is still running\. 1 file of 7 is on the card\. Press the button again to carry on\.$/);
     first.stop();
-    const again = handheld([], first.folder);                                     // The same card, the handheld started again.
+    const again = handheld([], first.folder);                                     // The same card, the 3.5" handheld started again.
     const q = page(again.port);
     const second = await q.step.run(done);
     assert.ok(second.ok, second.text);
@@ -204,7 +204,7 @@ test('a cable pulled in the middle is said, and the step carries on with the han
   } finally { first.done(); }
 });
 
-test('a board that is not a handheld with this in its build is told apart from silence', async () => {
+test('a board that is not a 3.5" handheld with this in its build is told apart from silence', async () => {
   const short = { reachSeconds: 1, slice: 250 };
   // Nothing at all: still in its loader, or not started.
   let board = talker();
@@ -255,8 +255,8 @@ test('an older Lookout that does not know a file is passed over for that file on
     const p = page(older.port);
     const outcome = await p.step.run();
     assert.deepEqual([outcome.ok, outcome.onCard, outcome.passed], [true, 5, ['vendors_notice.txt', 'lookout_card.json']]);
-    assert.equal(outcome.text, 'Done: 5 files of lookout-9.9.9-card are on the card, each read back and checked by the handheld (5 files sent now). '
-      + 'This handheld\'s Lookout does not take vendors_notice.txt, lookout_card.json: write the pack in this folder to it, then do this again.');
+    assert.equal(outcome.text, 'Done: 5 files of lookout-9.9.9-card are on the card, each read back and checked by the 3.5" handheld (5 files sent now). '
+      + 'This 3.5" handheld\'s Lookout does not take vendors_notice.txt, lookout_card.json: write the pack in this folder to it, then do this again.');
     assert.deepEqual([p.marks['vendors_notice.txt'], p.marks['vendors.bin']], ['not taken', 'on the card']);
   } finally { older.done(); }
 });

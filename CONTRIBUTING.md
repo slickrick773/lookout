@@ -32,7 +32,7 @@ make test
 - **Nothing real from the air.** No real device addresses, network names, places, captures or keys, in code, tests, pictures or messages. Tests use made-up
   names, addresses that start with `02:`, and places near 0.5, 0.5.
 - **A source for a new entry on the watch list:** the maker's address block in the IEEE registry, a public document, or your own device. Say what else could match it.
-- **The same on both screens,** the handheld and the 4.3" board, or a line that says what is missing on one.
+- **The same on both handhelds,** the 3.5" and the 4.3", or a line that says what is missing on one.
 - **Plain claims.** Say which board you tried it on, or that you did not.
 - **One thing at a time.** Smaller is read sooner.
 

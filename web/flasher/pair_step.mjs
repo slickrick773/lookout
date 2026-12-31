@@ -16,7 +16,7 @@ const KEY = /(PAIR,KEY,([0-9a-f]{64}),(\d{6})),([0-9a-f]{8})/;
 const TOOK = /PAIR,TOOK,(\d{6})/;
 const NO = /PAIR,NO,(\w+)/;
 const ANY = /PAIR,(?:IS|KEY|TOOK|NO)\b[^\r\n]*/;
-const KINDS = { node: 'node', handheld: 'handheld', manager: '4.3" board' };
+const KINDS = { node: 'node', handheld: '3.5" handheld', manager: '4.3" handheld' };
 const WHY = { not_giving: 'it is not giving its key', giving: 'it is giving its own key', store: 'it could not save the key',
   line: 'what was sent did not arrive whole' };
 const GIVE = 'SETTINGS, NODES + PHONE, PAIRING';
@@ -147,7 +147,7 @@ export class PairStep {
       for (const b of all) if (!b.gone && !known.includes(b)) notes.push(`${b.name}: no answer. Not a Lookout, or a build from before v0.5.0.`);
       this.list([...known.map(b => b.line()), ...notes]);
       const screens = known.filter(b => b.kind !== 'node');
-      if (!screens.length) return end('noscreen', 'No board with a screen answered. Plug in the 4.3" board or a handheld as well, and add it.');
+      if (!screens.length) return end('noscreen', 'No board with a screen answered. Plug in a handheld of either size as well, and add it.');
       for (const until = Date.now() + this.waitMs; !screens.some(b => b.giving);) {
         this.say(screens.some(b => b.state === 'locked') ? `Now on the board that has the key: ${GIVE}, GIVE KEY.` : `None of these boards has a key. If another board of yours has one, press Stop and plug that one in too. If none has: on one with a screen, ${GIVE}, NEW KEY, then GIVE KEY.`);
         if (Date.now() > until) return end('nobody', 'Nobody pressed GIVE KEY. Nothing was changed.');

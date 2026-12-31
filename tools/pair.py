@@ -167,7 +167,7 @@ def pair(boards, say=print, seconds=25, wait=120, pause=1.0):
     known = found(boards, seconds, say)
     screens = [b for b in known if b.kind != "node"]
     if not screens:
-        say('No board with a screen answered. Plug in the 4.3" board or a handheld as well.')
+        say('No board with a screen answered. Plug in a handheld of either size as well.')
         return False
     until, told = time.monotonic() + wait, False
     while not any(b.giving for b in screens):

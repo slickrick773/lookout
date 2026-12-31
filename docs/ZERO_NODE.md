@@ -1,10 +1,10 @@
 # The ESP32-S31-Zero node: Bluetooth Classic
 
-Lookout's handheld and its other nodes hear Bluetooth Low Energy. Older gear uses Bluetooth Classic, which their radio cannot hear: serial
+Lookout's 3.5" handheld and its other nodes hear Bluetooth Low Energy. Older gear uses Bluetooth Classic, which their radio cannot hear: serial
 modules, many headsets, car kits, TVs. That includes the modules found inside fuel-pump card skimmers. A Waveshare ESP32-S31-Zero hears both.
 
-It is a node for the handheld, or for the [4.3" board](BOARD_43.md) if you have one: whichever has your nodes. The handheld takes Classic from it
-from v0.6.0 on. It does Bluetooth only and leaves the Wi-Fi to the others. As a handheld's only node it costs some Wi-Fi: the handheld then
+It is a node for the 3.5" handheld, or for the [4.3" handheld](BOARD_43.md) if you have one: whichever has your nodes. The 3.5" handheld takes Classic from it
+from v0.6.0 on. It does Bluetooth only and leaves the Wi-Fi to the others. As a 3.5" handheld's only node it costs some Wi-Fi: the 3.5" handheld then
 shares its time between hearing it and sweeping the channels itself.
 
 ## What it tells
@@ -35,9 +35,9 @@ nothing Classic, and does as PASSIVE SCAN says for Low Energy.
 2. Pick **Lookout skimmer node (Waveshare ESP32-S31-Zero)**, Connect, and follow the page.
 3. Press RST when it says done.
 4. [Pair it](PAIR_YOUR_BOARDS.md) with your other boards, if they are paired.
-5. Power it near the handheld, or the 4.3" board if that has your nodes, with NODES on there. It joins by itself.
+5. Power it near the 3.5" handheld, or the 4.3" handheld if that has your nodes, with NODES on there. It joins by itself.
 
-After that it takes updates by radio like any node, from the card of the handheld or the 4.3" board.
+After that it takes updates by radio like any node, from the card of either handheld.
 
 ## What it does not do yet
 

@@ -1,6 +1,6 @@
 # Updating the nodes over the air
 
-A handheld gives its radio nodes a new image of their firmware by radio, one node at a time, so that a new node build does not mean every node on USB. This page is how it works and how to use it.
+A handheld, the 3.5" or the 4.3", gives its radio nodes a new image of their firmware by radio, one node at a time, so that a new node build does not mean every node on USB. This page is how it works and how to use it.
 
 Nodes take an image this way from **build 11**. A node on an older build is updated by USB once, and from then on by radio.
 
@@ -71,12 +71,14 @@ A node that has taken an image by radio may be running from the flash's second p
 - The images and descriptions on the card are not secret either.
 - The serial port of either board gets counts, builds and steps: no address and no network name.
 
-## Images in the handheld's own flash
+<a id="images-in-the-handhelds-own-flash"></a>
 
-Writing a handheld brings the C5 nodes' build that goes with it, so updating those needs no card. The ESP32-S31-Zero's image does not fit beside
+## Images in the 3.5" handheld's own flash
+
+Writing a 3.5" handheld brings the C5 nodes' build that goes with it, so updating those needs no card. The ESP32-S31-Zero's image does not fit beside
 them and is on the card alone.
 
-- **Where.** A part of the handheld's flash named `nodes` (type `0x40`, read only), from `0xC20000` to the end of the 16 MB: 4,063,232 bytes. Every
+- **Where.** A part of the 3.5" handheld's flash named `nodes` (type `0x40`, read only), from `0xC20000` to the end of the 16 MB: 4,063,232 bytes. Every
   part before it is where it was in Lookout's older layout, so saved settings and the program do not move.
 - **What goes in it.** `python3 tools/node_pack.py pack FOLDER --out nodes.bin`, where FOLDER is what `node_image.py sign` wrote. One sector says
   what is where, then come the images, each description kept as it was signed (`src/node_pack.h`). The tool signs nothing and does not read the
@@ -87,14 +89,14 @@ them and is on the card alone.
   (`CARD: BUILD 20`, `FIRMWARE: NOT SIGNED`).
 - **A whole write** is five pieces: `0x2000` `bootloader.bin`, `0x8000` `partitions.bin`, `0xE000` the start-up choice (8,192 bytes, blank),
   `0x10000` `firmware.bin`, `0xC20000` `nodes.bin`. The flasher page always writes all five.
-- **A board on the older layout** is read as a handheld. Its table is not the pack's, so the page asks for a tick and Write waits for it. The saved
+- **A board on the older layout** is read as a 3.5" handheld. Its table is not the pack's, so the page asks for a tick and Write waits for it. The saved
   settings at `0x9000` are not touched. A board that carried another product asks for the same tick, and what that product saved is not kept.
 - **Nothing is taken for being there.** Only the pack's own mark, the check at the end of its first sector and its lengths, and then each image's
   description, signature, length and SHA-256. Anything else at that place is "no pack", and the card is used.
-- **The program alone leaves the node images as they were.** The part is read only to the handheld. Write `nodes.bin` whenever the node build
+- **The program alone leaves the node images as they were.** The part is read only to the 3.5" handheld. Write `nodes.bin` whenever the node build
   changes, or put the later build on the card: it is offered in place of the older one.
 - **In a release.** `tools/card_pack.py` makes `lookout-VERSION-nodes.bin` beside the card pack, from the very files it has just signed, and writes
-  its size and SHA-256 into the card pack's list. `web/flasher/assemble.py --nodes FILE` puts it in the handheld's installer pack once every
+  its size and SHA-256 into the card pack's list. `web/flasher/assemble.py --nodes FILE` puts it in the 3.5" handheld's installer pack once every
   image in it is found signed, for a node board with a pack of its own, and built from the commit checked out.
 
 ## From the 4.3 inch board
@@ -108,7 +110,7 @@ node is left to update (`src/manager_update.h`).
 
 - `node_update_bench_later` (node): the same node claiming a later build, to have something to offer.
 - `node_update_bench_never_keeps` (node): a build that never keeps itself and waits twenty seconds, to see a node go back.
-- `lookout_node_update_bench` (handheld): offers an image whose signature or SHA-256 it found wrong, so that what refuses it is the node.
+- `lookout_node_update_bench` (3.5" handheld): offers an image whose signature or SHA-256 it found wrong, so that what refuses it is the node.
 
 ## Not built
 

@@ -116,7 +116,7 @@ pass numbers is missing evidence. The J1 journal format is unchanged.
   start, as the framework adds them up: its regions' lows, each at its own moment. `psram_free`
   and `psram_low` are the external memory; the low there is the least seen at a look a second,
   since the framework keeps none for it (its own reading is always nought).
-- `phone_dbm` is how loud the phone is at the handheld, read every five seconds, nought while
+- `phone_dbm` is how loud the phone is at the 3.5" handheld, read every five seconds, nought while
   not known; `phone_interval` the link's interval in units of 1.25 ms; `phone_held_total` the
   passes left for the next for want of memory, and `phone_retries_total` the lines the radio
   refused that were sent again. These eight columns came on 2026-12-15; older files lack them.
@@ -186,10 +186,10 @@ error number the system left. The serial port gets the same as
 
 With NODES on, `lookout_nodes_NNN.csv` gets a line for each live radio node
 every ten seconds. Totals count from the node's start where the node reports
-them and from when this handheld first heard it where the handheld counts
+them and from when this 3.5" handheld first heard it where the 3.5" handheld counts
 them; the difference between two lines is ten seconds' work.
 
-- `uptime_ms`, `pass`: the handheld's clock and Wi-Fi pass. `node`: the last
+- `uptime_ms`, `pass`: the 3.5" handheld's clock and Wi-Fi pass. `node`: the last
   three bytes of the node's address. `live_nodes`: how many were live.
 - `age_ms`, `signal_dbm`: its last Hello. `build`: its firmware's number.
 - `asked_channels`, `applied_channels`, `dwell_ms`, `active`, `as_asked`: the
@@ -202,7 +202,7 @@ them; the difference between two lines is ten seconds' work.
   `rows_new_total`: networks for which nothing was waiting under that address.
   `rows_repeat_total`: networks for which one already was, from this node or
   another, since the last pass took them. `rows_no_room_total`: the waiting
-  list was full. `restarts_seen`: restarts this handheld noticed. `reset` and
+  list was full. `restarts_seen`: restarts this 3.5" handheld noticed. `reset` and
   `starts`: from the node's Hello, why it last started (the platform's reset
   number; 1 is power on) and how many times since its power came on.
 
@@ -217,7 +217,7 @@ network or asking for a different name. It is written whenever a card is in,
 recording or not. It carries raw addresses, as the match log does. DELETE OLD
 LOGS includes closed clients files.
 
-- `uptime_ms`: the handheld's clock. `kind`: `client` or `probe`.
+- `uptime_ms`: the 3.5" handheld's clock. `kind`: `client` or `probe`.
 - `address`: the device. `random`: 1 when the address is made up, which names
   no maker.
 - `network`: for a client, the access point's address. Empty for a probe.
@@ -239,9 +239,9 @@ ten seconds. A node build before 6 does not say how long it listened or what it
 counted, and its lines carry only `networks`. DELETE OLD LOGS includes closed
 channel logs.
 
-- `uptime_ms`: the handheld's clock. `node`: the last three bytes of the node's
+- `uptime_ms`: the 3.5" handheld's clock. `node`: the last three bytes of the node's
   address. `live_nodes`: how many were live.
-- `channel`: one channel of the plan the handheld last sent the node.
+- `channel`: one channel of the plan the 3.5" handheld last sent the node.
 - `listened_ms`: how long the node says it was on the channel. Nought: it was
   asked for the channel and did not listen there in the ten seconds (with one
   node and all the channels, a sweep is longer than ten seconds, and some

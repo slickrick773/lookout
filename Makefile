@@ -408,6 +408,13 @@ handheld-map-preview:
 	@mkdir -p build/handheld-map
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/handheld_map_preview.cpp -o build/handheld-map-preview
 	cd build/handheld-map && ../handheld-map-preview
+.PHONY: map-legend
+# The guide's picture of the marks. Needs ffmpeg.
+map-legend:
+	@mkdir -p build/handheld-map
+	$(CXX) $(CXXFLAGS) $(INCLUDES) -Ipreviews $(KIT) previews/map_legend_preview.cpp -o build/map-legend
+	cd build/handheld-map && ../map-legend
+	ffmpeg -loglevel error -y -i build/handheld-map/map-legend.ppm -map_metadata -1 -fflags +bitexact docs/map-legend.png
 endif
 # PAIRING on both screens, from made-up digits: build/pairing-renders/*.ppm.
 ifneq ($(wildcard previews/pairing_preview.cpp),)
