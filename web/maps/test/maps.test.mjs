@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as F from '../map_file.mjs';
@@ -10,6 +11,9 @@ import { Busy, ask, buildingQuery, cameraQuery, findTowns, groundQuery, partsOf 
 import { K, LETTERS, ROADS, kindOf, namesAt, readElements, ringsOf, short } from '../map_draw.mjs';
 import { among, lookAt, putFile, takeOff } from '../card.mjs';
 const python = (code, ...args) => execFileSync('python3', ['-c', 'import sys,json; sys.path.insert(0, "tools")\n' + code, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
+globalThis.crypto ??= webcrypto;   // Node 18 has it, and not as a global.
+// Some of the computer tools need numpy. Without it what is held against them is not tried.
+const skip = (() => { try { python('import numpy'); return false; } catch { return 'no numpy here'; } })();
 const box = F.widened([.5, .5, .51, .51], .5);
 
 test('a map made here is whole by tools/map_pack.py, square for square', async () => {
@@ -37,7 +41,7 @@ const tagged = [
   { operator: 'City of Made-up Department of Transportation' }, { operator: 'City of Made-up', 'operator:type': 'private' }, { operator: 'Made-up County', 'operator:type': 'government' },
   { operator: 'Made-up City College', 'operator:type': 'government' }, { operator: 'Made-up County' }, { 'surveillance:type': 'guard', operator: 'police' }, {}, { operator: 'Homeowners of the Village of X' },
 ].map((t, i) => ({ type: 'node', id: i + 1, lat: .5 + i * .003, lon: .5 + (i * 7 % 5) * .01, tags: { man_made: 'surveillance', ...t } }));
-test('the cameras taken, their bearings and the file are tools/make_cameras.py\'s, byte for byte', () => {
+test('the cameras taken, their bearings and the file are tools/make_cameras.py\'s, byte for byte', { skip }, () => {
   const made = F.camerasFile('MADE-UP', '2026-12-31', tagged);
   const theirs = Buffer.from(python(`import make_cameras as m, base64
 c = [(n["lat"], n["lon"], m.bearings(n["tags"]), m.kind_of(n["tags"])) for n in json.loads(sys.argv[1])]
@@ -118,7 +122,7 @@ function folder(name, held = {}) {
 }
 function file(bytes, spoil = false) {
   const f = { kind: 'file', blob: new Blob([bytes]), async getFile() { return f.blob; },
-    async createWritable() { const parts = []; return { async write(b) { parts.push(b); }, async abort() {}, async close() { f.blob = new Blob(spoil ? [...parts.slice(1), parts[0].slice(0, -1), 'x'] : parts); } }; } };
+    async createWritable() { const parts = []; return { async write(b) { parts.push(b); }, async abort() {}, async close() { const all = new Uint8Array(await new Blob(parts).arrayBuffer()); if (spoil) all[all.length - 1] ^= 1; f.blob = new Blob([all]); } }; } };
   return f;
 }
 test('the card: told from the computer, its cameras read, a file put and read back', async () => {
