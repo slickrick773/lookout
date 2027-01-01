@@ -1,8 +1,8 @@
 {
   "chip": "esp32s31",
   "kind": "s31zero",
-  "commit": "8633f54886fe2683d889e15d357fedcb91997939",
-  "assembledAt": 1798796173,
+  "commit": "1cf1ada89f08220b6037d8d18018ee60810ba510",
+  "assembledAt": 1798840827,
   "flashBytes": 33554432,
   "parts": [
     {
@@ -29,16 +29,16 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 2173296,
-      "sha256": "d54e2bce5ab6a965b9bf510ccdd38fc6da54664170447b1c943ab555379af67c",
-      "md5": "1cc246d56e2d77e98dc310db63ceca39"
+      "bytes": 2173312,
+      "sha256": "66c5e35dafd255a172c60f9bb39b3c36a9c6ed1b9b7882de8f3fdc78a3717067",
+      "md5": "ec8f134797610f2e550df1bbd61bdbe3"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 20480
   },
-  "build": "0.10.0-8633F54",
+  "build": "0.11.0-1CF1ADA",
   "nodeBuild": 3113,
   "nodeBoard": 3
 }

@@ -1,8 +1,8 @@
 {
   "chip": "esp32c5",
   "kind": "handheld",
-  "commit": "8633f54886fe2683d889e15d357fedcb91997939",
-  "assembledAt": 1798796173,
+  "commit": "1cf1ada89f08220b6037d8d18018ee60810ba510",
+  "assembledAt": 1798840827,
   "flashBytes": 16777216,
   "parts": [
     {
@@ -29,38 +29,38 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 3808016,
-      "sha256": "02667923716c37ca42171085cac68088e68897334a7430997cac07e99cbcc718",
-      "md5": "092e92f317f4b5239b213416f6640031"
+      "bytes": 3817232,
+      "sha256": "b62f6c8131dbb4e9cc66f6135dd0d01a4971002cdf5a912670a9724401489e63",
+      "md5": "b076215cc61bdbc1684847eec3154f3d"
     },
     {
       "file": "nodes.bin",
       "offset": 12713984,
-      "bytes": 3036992,
-      "sha256": "57c9ce1424ae9ff6abaa76df4e49e7effa7e8f3fe21f77c03c32f49732a12c57",
-      "md5": "8dcc39271e56b8533f0d8a3fd587e34f"
+      "bytes": 3041328,
+      "sha256": "d429ebf8e2ac861c46dbaab6f4f0f60ef3f99caad2c2c6b076264cbdf78ab6b6",
+      "md5": "76121238999aff870469266799194c30"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 20480
   },
-  "build": "0.10.0-8633F54",
+  "build": "0.11.0-1CF1ADA",
   "nodeImages": [
     {
       "board": 1,
       "build": 32,
-      "bytes": 1503216
+      "bytes": 1503456
     },
     {
       "board": 2,
       "build": 32,
-      "bytes": 1529664
+      "bytes": 1529904
     }
   ],
   "card": {
-    "pack": "lookout-0.10.0-card",
-    "version": "0.10.0",
+    "pack": "lookout-0.11.0-card",
+    "version": "0.11.0",
     "made": "2027-01-01",
     "folder": "card",
     "files": [
@@ -79,8 +79,8 @@
       },
       {
         "file": "lookout_node_1.bin",
-        "bytes": 1503216,
-        "sha256": "63748c243f9625ebc4e4e5fa547198e3d443f4a92d4cc50e843ef8b5ec3ccc55",
+        "bytes": 1503456,
+        "sha256": "201bc5f73af4880a7677aaba03d3162df95c6d06b7c6ac35b622421eb04523d0",
         "what": "node image",
         "board": 1,
         "build": 32
@@ -88,15 +88,15 @@
       {
         "file": "lookout_node_1.upd",
         "bytes": 263,
-        "sha256": "5256574c3c51c0187619aeb72996bff7e572feb634e30d88d0f57538c22a9d6d",
+        "sha256": "86a8274e083621f5effda74d0f00691d10cc50caa879a129d680640685c6bf4c",
         "what": "node image description, signed",
         "board": 1,
         "build": 32
       },
       {
         "file": "lookout_node_2.bin",
-        "bytes": 1529664,
-        "sha256": "b9b432210c8fd7f99f88baa3b4b950c54d2f476806e2047dd2362377675446e4",
+        "bytes": 1529904,
+        "sha256": "da41daa7765ea410e9e2ecd715f726338b4acc399a0e6f7605aaf51355075fbc",
         "what": "node image",
         "board": 2,
         "build": 32
@@ -104,15 +104,15 @@
       {
         "file": "lookout_node_2.upd",
         "bytes": 263,
-        "sha256": "7a1a403e1e8992cf801ce3405bc3b9e9d2d28077b66b8507f295c202f8b705a7",
+        "sha256": "be6de1788c4a992a4ea85dac90e87420af33a2107d43234d731ae610e8c0cb88",
         "what": "node image description, signed",
         "board": 2,
         "build": 32
       },
       {
         "file": "lookout_node_3.bin",
-        "bytes": 2173296,
-        "sha256": "d54e2bce5ab6a965b9bf510ccdd38fc6da54664170447b1c943ab555379af67c",
+        "bytes": 2173312,
+        "sha256": "66c5e35dafd255a172c60f9bb39b3c36a9c6ed1b9b7882de8f3fdc78a3717067",
         "what": "node image",
         "board": 3,
         "build": 3113
@@ -120,7 +120,7 @@
       {
         "file": "lookout_node_3.upd",
         "bytes": 265,
-        "sha256": "060ffc246cc7175d922d3f34f375242e1cab1d6d61c93737e01e8a1e0fe03347",
+        "sha256": "861e3aa3313bc5be185ed6b8ea6b0246b7db28c894819e3b6dfcc5fbdacb26f0",
         "what": "node image description, signed",
         "board": 3,
         "build": 3113
@@ -128,7 +128,7 @@
       {
         "file": "lookout_card.json",
         "bytes": 2498,
-        "sha256": "65e0d32b9b73846ed9483301e857102ac4a0f1668152c8d881d361476be41858",
+        "sha256": "81d56f1b64b2d5e80d1f68e8fad2e4f651b368478a0b180b85d3fdbc5ef66d2c",
         "what": "the list of the card's files"
       }
     ]
