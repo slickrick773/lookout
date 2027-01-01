@@ -292,7 +292,8 @@ using DeviceFeed=lookout::PhoneDeviceFeed<lookout::phoneDeviceFeedCapacity>;
 static DeviceFeed* devices=nullptr;
 static SemaphoreHandle_t guard=nullptr;
 static std::atomic<bool> connected{false};            // From the UI loop, which serves the link; read by the scan task.
-static std::atomic<bool> bluetoothOnly{false};        // The same way: the phone asked for Bluetooth in place of networks.
+static std::atomic<bool> classicAsked{false};         // The same way: the phone asked for Bluetooth Classic devices.
+static std::atomic<bool> bluetoothAgain{false};       // The same way: each device goes to the phone again while it is heard.
 static bool begin() {
     void* room=heap_caps_malloc(sizeof(Feed),MALLOC_CAP_SPIRAM);
     if(!room)return false;
@@ -336,16 +337,17 @@ static void captureDevices(const lookout::DeviceTracker::Sighting* heard,size_t 
     if(!devices || !connected.load())return;
     xSemaphoreTake(guard,portMAX_DELAY);
     const uint32_t now=millis();
-    devices->mode(bluetoothOnly.load(),now);            // In Bluetooth only each device goes again every window, as from a WardriveESP board.
+    devices->mode(bluetoothAgain.load(),now);           // In Bluetooth only, and to Biscuit, each device goes again every window, as from a WardriveESP board.
     for(size_t i=0;i<kept;++i) {
         // Heard without a strength (Bluetooth's 127): it waits for a pass that has one.
         if(!skateboard::core::bleSignalAvailable(heard[i].signal))continue;
-        if(heard[i].classicOnly())continue;            // The line has no word for Classic: the phone would take it for low energy.
+        if(heard[i].classicOnly() && !classicAsked.load())continue;   // Only to an application that asked for Classic: another would take it for low energy.
         DeviceFeed::Bt b{};
         memcpy(b.mac,heard[i].address,6);
         std::snprintf(b.name,sizeof b.name,"%s",heard[i].name?heard[i].name:"");
         b.random=heard[i].randomAddress;b.rssi=heard[i].signal;b.at=now;b.connectable=heard[i].connectable;
         b.hasCompany=heard[i].company!=skateboard::core::noCompany;b.company=b.hasCompany?heard[i].company:0;
+        b.classic=heard[i].classicOnly();if(heard[i].deviceClass!=skateboard::core::noDeviceClass)b.deviceClass=heard[i].deviceClass;
         devices->observe(b);
     }
     xSemaphoreGive(guard);
@@ -1472,7 +1474,7 @@ static void everyFrame(const wifi_promiscuous_pkt_t* packet,wifi_promiscuous_pkt
 }
 static lookout::StorageOwner* recOwner=nullptr;static SemaphoreHandle_t recLock=nullptr;
 static std::atomic<bool> recording{false},recClosing{false};
-static std::atomic<uint32_t> recWifiRows{0},recBleRows{0},recNoFix{0};
+static std::atomic<uint32_t> recWifiRows{0},recBleRows{0},recClassicRows{0},recNoFix{0};   // recClassicRows: of recBleRows, the Bluetooth Classic ones.
 static uint32_t recSame=0,recBegan=0,recEnded=0,recDroppedBefore=0,trackDroppedBefore=0;
 static uint32_t recordedRows() {return recWifiRows.load()+recBleRows.load();}
 // What the drive came to, for the small file it leaves beside its other two (src/drive_summary.h):
@@ -1585,11 +1587,13 @@ static void recordDevices(const lookout::DeviceTracker::Sighting* heard,size_t k
     if(!recording || generation!=recGeneration){xSemaphoreGive(recLock);return;}
     uint32_t accepted=0;
     for(size_t i=0;recording && i<kept;++i) {
-        if(heard[i].classicOnly())continue;            // The file's row is for low energy.
+        const bool classic=heard[i].classicOnly();
+        if(classic && !skateboard::core::bleSignalAvailable(heard[i].signal))continue;   // It answered without a strength: a later answer may have one.
         if(!worthARow(heard[i].address,heard[i].signal,at))continue;
         char text[192];
-        const int length=skateboard::core::wigle::bleRow(text,sizeof text,heard[i].address,heard[i].name,heard[i].signal,at,heard[i].company);
-        if(length && recOwner->append(text,static_cast<size_t>(length))){++accepted;if(recThings && recThings->add(heard[i].address,true))++recDevices;}
+        const int length=classic?skateboard::core::wigle::classicRow(text,sizeof text,heard[i].address,heard[i].name,heard[i].signal,at,heard[i].deviceClass):
+                                 skateboard::core::wigle::bleRow(text,sizeof text,heard[i].address,heard[i].name,heard[i].signal,at,heard[i].company);
+        if(length && recOwner->append(text,static_cast<size_t>(length))){++accepted;if(classic)recClassicRows.fetch_add(1,std::memory_order_relaxed);if(recThings && recThings->add(heard[i].address,true))++recDevices;}
     }
     recBleRows.fetch_add(accepted,std::memory_order_relaxed);
     xSemaphoreGive(recLock);
@@ -1614,7 +1618,7 @@ static void setRecording(bool on) {
         xSemaphoreTake(recLock,portMAX_DELAY);
         if(recThings)recThings->clear();
         recNetworks=recDevices=0;
-        gate->clear();recWifiRows=0;recBleRows=0;recNoFix=0;recSame=0;++recGeneration;
+        gate->clear();recWifiRows=0;recBleRows=0;recClassicRows=0;recNoFix=0;recSame=0;++recGeneration;
         recSink.closedNumber=-1;trackSink.closedNumber=-1;
         trackGate.clear();trackPoints=0;trackMetres=0;
         recDroppedBefore=recOwner->droppedRecords();
@@ -3238,6 +3242,9 @@ static std::atomic<uint8_t> bluetoothNodes{0};
 static std::atomic<uint16_t> dealtPlan{lookout::nodeplan::packed({})};
 // SKIMMER SEARCH: whether a node on Bluetooth that has Classic is asked to inquire for it. Set by the display's task.
 static std::atomic<bool> inquires{false};
+// Whether a node is inquiring for Bluetooth Classic now: one was asked to at its last Hello, half a minute ago at most.
+static std::atomic<uint32_t> classicAskedAt{0};
+static bool classicNow(uint32_t now) {const uint32_t at=classicAskedAt.load(std::memory_order_relaxed);return at && static_cast<int32_t>(now-at)<30000;}
 static void dealRoles(uint32_t now) {
     lookout::NodeRoles::One each[mostNodes];
     for(size_t i=0;i<mostNodes;++i)
@@ -3443,6 +3450,7 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
                 const bool meeting=status.build>=8 && !plan.bluetooth;
                 if(meeting)covered[plan.count]=link::reportChannel;
                 known[slot].channels.asked(covered,plan.count+(meeting?1:0));
+                if(plan.inquire)classicAskedAt.store(now|1,std::memory_order_relaxed);
                 known[slot].askedBluetooth=plan.bluetooth;known[slot].askedClassic=plan.inquire;
                 known[slot].askedChannels=plan.count;known[slot].askedDwellMs=plan.dwellMs;known[slot].askedActive=plan.active;known[slot].askedSum=link::planSum(plan);
                 portEXIT_CRITICAL(&guard);
@@ -3919,10 +3927,10 @@ static void step() {
         Serial.printf("NODES,manager,near=%d,frames=%lu,times=%lu\n",boardNear.load(),static_cast<unsigned long>(boardFrames.load()),static_cast<unsigned long>(boardHeard.times()));
         {portENTER_CRITICAL(&guard);const uint8_t mine=says.now();const unsigned told=static_cast<unsigned>(says.told());portEXIT_CRITICAL(&guard);
          Serial.printf("NODES,standing,now=%u,said=%lu,looking=%lu,told=%u\n",mine,static_cast<unsigned long>(standingsSaid.load()),static_cast<unsigned long>(lookingHeard.load()),told);}
-        Serial.printf("NODES,classic,frames=%lu,devices_in=%lu,no_room=%lu,taken=%lu,suspect=%lu,told=%lu,modules_told=%lu,told_no_room=%lu\n",static_cast<unsigned long>(classicFrames.load()),
+        Serial.printf("NODES,classic,frames=%lu,devices_in=%lu,no_room=%lu,taken=%lu,suspect=%lu,told=%lu,modules_told=%lu,told_no_room=%lu,rows=%lu\n",static_cast<unsigned long>(classicFrames.load()),
                       static_cast<unsigned long>(bluenode::classicIn.load()),static_cast<unsigned long>(bluenode::classicNoRoom.load()),static_cast<unsigned long>(bluenode::classicTaken.load()),
                       static_cast<unsigned long>(airFound.skimmersSeen()),static_cast<unsigned long>(airFound.skimmersTold()),static_cast<unsigned long>(airFound.modulesTold()),
-                      static_cast<unsigned long>(airFound.skimmersNoRoom()+airFound.modulesNoRoom()));
+                      static_cast<unsigned long>(airFound.skimmersNoRoom()+airFound.modulesNoRoom()),static_cast<unsigned long>(matchlog::recClassicRows.load()));
         Serial.printf("NODES,bluetooth,nodes=%u,frames=%lu,devices_in=%lu,repeats=%lu,no_room=%lu,taken=%lu\n",static_cast<unsigned>(bluetoothNodes.load()),
                       static_cast<unsigned long>(bluetoothFrames.load()),static_cast<unsigned long>(bluenode::in.load()),static_cast<unsigned long>(bluenode::repeats.load()),
                       static_cast<unsigned long>(bluenode::noRoom.load()),static_cast<unsigned long>(bluenode::taken.load()));
@@ -4299,8 +4307,11 @@ void loop() {
         c5::BleBridge::setApp(settings.bridgeApp()==lookout::SettingsApp::BridgeApp::Biscuit?
             c5::BleBridge::App::Biscuit:c5::BleBridge::App::WarDriveGo);
         c5::BleBridge::enable(settings.bridge() && !spectrumlive::holdsBridge());   // SPECTRUM keeps the advertising off while it is open.
-        {static uint32_t connectsSeen=0;const auto link=c5::BleBridge::stats();bridgefeed::connected.store(link.connected);bridgefeed::bluetoothOnly.store(link.connected && link.bluetoothOnly);
-         if(link.connections!=connectsSeen){connectsSeen=link.connections;bridgefeed::newPhone();}}
+        {static uint32_t connectsSeen=0,runsSeen=0;const auto link=c5::BleBridge::stats();bridgefeed::connected.store(link.connected);bridgefeed::bluetoothAgain.store(link.connected && link.bluetoothAgain);
+         bridgefeed::classicAsked.store(link.connected && link.classicAsked);c5::BleBridge::classic(nodes::classicNow(millis()));
+         {static char last[sizeof link.command]{};static uint32_t runs=0;
+          if(strcmp(last,link.command) || runs!=link.runs){memcpy(last,link.command,sizeof last);runs=link.runs;Serial.printf("BISCUIT,asked=%s,refused=%d,scans=%lu\n",link.command,link.refused,static_cast<unsigned long>(link.runs));}}
+         if(link.connections!=connectsSeen || link.runs!=runsSeen){connectsSeen=link.connections;runsSeen=link.runs;bridgefeed::newPhone();}}
         c5::BleBridge::tick(millis());
 #ifdef LOOKOUT_PHONE_PACE_BENCH
         pacebench::step();
@@ -4328,6 +4339,7 @@ void loop() {
                           static_cast<unsigned long>(b.txRetries),static_cast<unsigned long>(b.txHeld),static_cast<unsigned long>(b.connections),static_cast<unsigned long>(b.disconnects),
                           static_cast<long>(b.lastDisconnectReason),pending,overflow,overNew,replaced,stale,given,givenNew,static_cast<unsigned>(lookout::phoneFeedCapacity),
                           static_cast<unsigned long>(b.sentBt),btHeld,btOver,btStale,btGiven,btConn,btLong,b.bluetoothOnly,btWindows,b.signal,b.connected?b.interval:0u);
+            Serial.printf("BRIDGECLASSIC,radio=%d,asked=%d,sent=%lu\n",nodes::classicNow(millis()),b.classicAsked,static_cast<unsigned long>(b.sentClassic));
         }
     }
 #ifdef LOOKOUT_LOW_MARK_BENCH

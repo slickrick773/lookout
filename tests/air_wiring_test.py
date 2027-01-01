@@ -18,9 +18,14 @@ frames = source.split("if(header.kind==link::Classic) {", 1)[1].split("\n    }\n
 assert "airFound.classic(one,now)" in frames and "bluenode::takeClassic(one)" in frames, "a node's Classic devices must be weighed and listed"
 assert "c5::BleScan::moreClassic(bluenode::giveClassic)" in source, "the Bluetooth pass must take them"
 assert "inquires.store(set.values().skimmers" in source and "plan.inquire=inquires.load(" in source, "SKIMMER SEARCH must reach the node's plan"
-for name in ("captureDevices", "recordDevices"):
-    body = source.split(f"static void {name}(const lookout::DeviceTracker::Sighting* heard,size_t kept) {{", 1)[1].split("\n}\n", 1)[0]
-    assert "classicOnly())continue;" in body, f"{name}: its row is for low energy"
+# Heard by Bluetooth Classic alone it is never given out as low energy: its own row on the card, and to a phone that asked.
+bodies = {name: source.split(f"static void {name}(const lookout::DeviceTracker::Sighting* heard,size_t kept) {{", 1)[1].split("\n}\n", 1)[0]
+          for name in ("captureDevices", "recordDevices")}
+phone, card = bodies["captureDevices"], bodies["recordDevices"]
+assert "classicOnly() && !classicAsked.load())continue;" in phone and "b.classic=heard[i].classicOnly();" in phone
+assert phone.index("!classicAsked.load())continue;") < phone.index("devices->observe(b)")
+assert "classic=heard[i].classicOnly();" in card and "classic?skateboard::core::wigle::classicRow(" in card
+assert "classicAsked.store(link.connected && link.classicAsked)" in source and "BleBridge::classic(nodes::classicNow(millis()))" in source
 # The evil twin's memory: each board gives it before its first pass, from the large memory, and its line says when it was refused.
 manager = (Path(__file__).resolve().parents[1] / "firmware/s31_43c_manager/main/manager.cpp").read_text()
 for name, text, air in (("handheld", source, "airFound"), ("4.3-inch board", manager, "air")):

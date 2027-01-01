@@ -50,6 +50,11 @@ inline constexpr recon::NameWatchEntry nameWatchShippedEntries[]={
     {"CarDV","DASH CAM",recon::watchAlert},
     {"DashCam","DASH CAM",recon::watchAlert},
     {"GoPro","ACTION CAM",recon::watchAlert},
+    // Small cameras made to be hidden, sold under many names and used with the LookCam app: until one is set up, its
+    // network's name is its number, which begins so. Published by a researcher who took one apart.
+    {"GHBB-","SPY CAMERA",recon::watchWarn},
+    {"FHBB-","SPY CAMERA",recon::watchWarn},
+    {"BHCC-","SPY CAMERA",recon::watchWarn},
     // Drones: not a name but what the network broadcasts, Remote ID. An alert at once.
     {"","DRONE ID",recon::watchAlert,recon::networkRemoteId},
 };

@@ -202,3 +202,10 @@ B0:30:C8,Teal Drones,drone,medium,IEEE MA-L B030C8 registered to Teal Drones Inc
 DC:4A:9E:60/28,Tattile,alpr,high,IEEE block registered to Tattile Srl
 # Yuneec's only block. Drones are otherwise marked only; this one alerts.
 E0:B6:F5:80/28,Yuneec,drone,high,IEEE MA-M E0B6F58 registered to Yuneec International (China) Co. Ltd
+# Trains and ambulances: blocks registered to makers whose gear is fitted there. Marked only: stations, buses and
+# hospitals have it too. Read in a copy of the IEEE registry, 2027-01-01.
+00:22:E2,Wabtec,train,medium,IEEE MA-L 0022E2 registered to WABTEC Transit Division
+44:F8:49,Union Pacific,train,medium,IEEE MA-L 44F849 registered to Union Pacific Railroad
+40:40:6B,Icomera,train,medium,IEEE MA-L 40406B registered to Icomera
+40:40:6C,Icomera,train,medium,IEEE MA-L 40406C registered to Icomera
+40:BD:9E,Physio-Control,medical,medium,IEEE MA-L 40BD9E registered to Physio-Control Inc

@@ -4,9 +4,9 @@
 // Includes product additions supplied with --supplement.
 // Do not edit: change the CSV and run the script again.
 // Raised to alert entries for this product (--alert): SAMSARA.
-// 95 alert entries (a match alone means something), 0 warn entries, 164 corroborating (dual-use makers).
+// 95 alert entries (a match alone means something), 0 warn entries, 169 corroborating (dual-use makers).
 namespace lookout::watchdata {
-inline constexpr skateboard::core::WatchEntry entries[259]={
+inline constexpr skateboard::core::WatchEntry entries[264]={
     {{0x00,0x00,0xA5},"TATTILE",24,skateboard::core::watchAlert},   // alpr
     {{0x00,0x08,0xB8},"EF JOHNSON",24,skateboard::core::watchAlert},   // radio
     {{0x00,0x09,0xBC},"UTILITY INC",24,skateboard::core::watchAlert},   // bodycam
@@ -138,6 +138,7 @@ inline constexpr skateboard::core::WatchEntry entries[259]={
     {{0x00,0x1F,0x92},"MOTOROLA SOL",24,skateboard::core::watchCorroborate},   // radio
     {{0x00,0x1F,0x9C},"HAVIS",24,skateboard::core::watchCorroborate},   // vehicle
     {{0x00,0x22,0xAF},"SAFETY VISION",24,skateboard::core::watchCorroborate},   // bodycam
+    {{0x00,0x22,0xE2},"WABTEC",24,skateboard::core::watchCorroborate},   // train
     {{0x00,0x23,0xB9},"AIRBUS D&S",24,skateboard::core::watchCorroborate},   // radio
     {{0x00,0x24,0xE6},"IN MOTION TECH",24,skateboard::core::watchCorroborate},   // vehicle
     {{0x00,0x26,0x7E},"PARROT",24,skateboard::core::watchCorroborate},   // drone
@@ -176,7 +177,11 @@ inline constexpr skateboard::core::WatchEntry entries[259]={
     {{0x38,0x1D,0x14},"SKYDIO",24,skateboard::core::watchCorroborate},   // drone
     {{0x3C,0xA0,0x70},"BLINK",24,skateboard::core::watchCorroborate},   // ip-camera
     {{0x3C,0xDA,0x6D},"TIANDY",24,skateboard::core::watchCorroborate},   // ip-camera
+    {{0x40,0x40,0x6B},"ICOMERA",24,skateboard::core::watchCorroborate},   // train
+    {{0x40,0x40,0x6C},"ICOMERA",24,skateboard::core::watchCorroborate},   // train
+    {{0x40,0xBD,0x9E},"PHYSIO-CONTROL",24,skateboard::core::watchCorroborate},   // medical
     {{0x44,0xB4,0x23},"HANWHA",24,skateboard::core::watchCorroborate},   // ip-camera
+    {{0x44,0xF8,0x49},"UNION PACIFIC",24,skateboard::core::watchCorroborate},   // train
     {{0x48,0x1C,0xB9},"DJI",24,skateboard::core::watchCorroborate},   // drone
     {{0x48,0x62,0x64},"ARLO",24,skateboard::core::watchCorroborate},   // ip-camera
     {{0x48,0xE3,0xC3},"JENOPTIK",24,skateboard::core::watchCorroborate},   // alpr
@@ -268,7 +273,7 @@ inline constexpr skateboard::core::WatchEntry entries[259]={
     {{0xFC,0x9C,0x98},"ARLO",24,skateboard::core::watchCorroborate},   // ip-camera
 };
 // The family each entry is in, in the same order (src/alert_family.h): 0 none, 1 cameras, 3 drones, 4 vehicles, 6 radios and tools.
-inline constexpr uint8_t families[259]={1,6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,6,6,1,1,1,1,1,1,1,1,1,6,6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,1,1,1,1,3,1,1,1,1,6,1,1,1,1,6,6,1,6,1,6,6,6,1,1,1,4,3,1,6,1,4,6,4,6,1,6,6,1,6,4,6,1,6,4,1,6,4,3,6,4,1,1,1,1,6,4,1,1,4,1,1,3,1,1,3,1,4,6,1,1,4,1,4,4,1,1,1,1,3,3,3,1,1,1,3,1,1,1,3,6,4,1,1,1,6,1,3,1,1,3,1,6,1,4,4,1,4,1,1,1,1,1,1,1,1,4,1,1,4,1,3,3,3,3,1,1,6,1,3,1,6,1,3,1,1,1,1,4,1,1,1,3,1,6,1,1,4,1,1,1,3,1,1,4,1,1,4,1,4,1,6,1,1,3,1,1,3,1,3,1,1,1,1};
+inline constexpr uint8_t families[264]={1,6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,6,6,1,1,1,1,1,1,1,1,1,6,6,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,6,1,1,1,1,3,1,1,1,1,6,1,1,1,1,6,6,1,6,1,6,6,6,1,1,1,4,3,1,6,1,4,6,4,6,1,6,6,1,6,4,6,1,6,4,1,4,6,4,3,6,4,1,1,1,1,6,4,1,1,4,1,1,3,1,1,3,1,4,6,1,1,4,1,4,4,1,1,1,1,3,3,3,1,1,4,4,0,1,4,3,1,1,1,3,6,4,1,1,1,6,1,3,1,1,3,1,6,1,4,4,1,4,1,1,1,1,1,1,1,1,4,1,1,4,1,3,3,3,3,1,1,6,1,3,1,6,1,3,1,1,1,1,4,1,1,1,3,1,6,1,1,4,1,1,1,3,1,1,4,1,1,4,1,4,1,6,1,1,3,1,1,3,1,3,1,1,1,1};
 // What each entry's maker makes, in the same order (kindWord in src/alert_family.h): 0 not said.
-inline constexpr uint8_t kinds[259]={1,8,2,2,2,2,4,1,1,2,2,4,2,1,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,2,1,1,1,1,1,1,1,1,1,5,5,10,8,9,5,5,4,2,1,1,4,2,4,9,9,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,5,5,1,4,4,4,4,4,11,5,5,5,1,6,5,5,2,4,8,3,3,3,1,8,8,3,8,1,8,8,8,3,3,3,7,6,3,8,3,7,8,7,8,1,8,8,3,8,7,8,3,8,7,2,8,7,6,8,7,3,1,1,3,8,7,3,1,7,1,3,6,1,3,6,1,7,8,3,3,7,3,7,7,4,3,3,3,6,6,6,3,3,3,6,3,1,3,6,8,7,4,3,3,8,4,6,3,3,6,3,8,3,7,7,3,7,3,1,3,1,1,4,3,3,7,3,3,7,3,6,6,6,6,3,1,8,3,6,3,8,3,6,3,3,3,3,7,3,3,3,6,3,8,3,3,7,3,3,3,6,3,3,7,3,3,7,3,7,3,8,2,3,6,3,3,6,3,6,3,3,2,3};
+inline constexpr uint8_t kinds[264]={1,8,2,2,2,2,4,1,1,2,2,4,2,1,1,1,1,1,1,1,1,1,1,1,2,1,1,1,1,2,1,1,1,1,1,1,1,1,1,5,5,10,8,9,5,5,4,2,1,1,4,2,4,9,9,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,5,5,1,4,4,4,4,4,11,5,5,5,1,6,5,5,2,4,8,3,3,3,1,8,8,3,8,1,8,8,8,3,3,3,7,6,3,8,3,7,8,7,8,1,8,8,3,8,7,8,3,8,7,2,12,8,7,6,8,7,3,1,1,3,8,7,3,1,7,1,3,6,1,3,6,1,7,8,3,3,7,3,7,7,4,3,3,3,6,6,6,3,3,12,12,13,3,12,6,3,1,3,6,8,7,4,3,3,8,4,6,3,3,6,3,8,3,7,7,3,7,3,1,3,1,1,4,3,3,7,3,3,7,3,6,6,6,6,3,1,8,3,6,3,8,3,6,3,3,3,3,7,3,3,3,6,3,8,3,3,7,3,3,3,6,3,3,7,3,3,7,3,7,3,8,2,3,6,3,3,6,3,6,3,3,2,3};
 }

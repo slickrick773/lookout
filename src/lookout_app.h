@@ -761,7 +761,8 @@ public:
             const recon::DeviceRow d=*recon_.huntable();
             const uint32_t heardAt=recon_.huntHeardAtMs();
             enterShortcut(Alerts);
-            alerts_.huntDevice(d.name,d.address,d.signal,heardAt);
+            classicRead_=feeds_.devices?feeds_.devices->lastGeneration():0;      // The list as it stands is the reading FIND begins with.
+            alerts_.huntDevice(d.name,d.address,d.signal,heardAt,classicRow(d));
         }
         else if(child_) {
             const bool backFromMatch=child_==Alerts && shortcutMatch_ && alerts_.page()==AlertsApp::Alert &&
@@ -851,6 +852,7 @@ public:
         if(feeds_.networks)noticeWatched(*feeds_.networks,networkWatch_,0);
         if(feeds_.devices)noticeWatched(*feeds_.devices,deviceWatch_,0x80000000u);
         if(feeds_.probes)noticeWatched(*feeds_.probes,probeWatch_,0x40000000u);
+        readClassicTarget();
         noticeClients();
         tellAir();
         // AUTO REC: one recording started by itself, once there is a fix and a card to write to.
@@ -1411,6 +1413,16 @@ private:
     // newer goes by the row's id: a list of his numbers the hits otherwise, and gave the bar to the other of the two.
     struct ForLine {uint32_t id=0;uint16_t entry=0;uint32_t key=0;uint8_t level=0,maker=0;bool truck=false,stays=false,his=false;const char* word=nullptr;ToldThings::One* one=nullptr;};
     // One notice per new table: highest eligible level, newest row within that level.
+    // FIND on a Classic device that is on no alert: its reading is the list's, as each new one comes.
+    uint32_t classicRead_=0;
+    void readClassicTarget() {
+        uint8_t target[6];
+        if(child_!=Alerts || !feeds_.devices || !alerts_.findClassicTarget(target) || feeds_.devices->lastGeneration()==classicRead_)return;
+        const auto lease=feeds_.devices->acquire();if(!lease)return;
+        classicRead_=lease.generation();
+        for(std::size_t i=0;i<lease->count;++i)if(!std::memcmp(lease->rows[i].address,target,6))
+            {alerts_.classicHeard(lease->rows[i].signal,nowMs_-uint32_t(lease->rows[i].lastSeconds)*1000);huntMoved_=true;return;}
+    }
     template <typename Store> void noticeWatched(const Store& store,Watched& seen,uint32_t keySpace) {
         if(!feeds_.watchlist)return;
         const auto lease=store.acquire();
@@ -2008,6 +2020,7 @@ private:
         const bool clientsOfHis=things_.anyClient();
         const bool clientsNew=feeds_.clients && clientsOfHis && feeds_.clients->lastGeneration()!=alertClients_;
         const bool airNew=feeds_.air && feeds_.air->generation()!=alertAir_;
+        if(alerts_.rested())alertsListed_=false;
         if(alertsListed_ && !networksNew && !devicesNew && !probesNew && !clientsNew && !airNew &&
            (!alertExpiryPending_ || int32_t(nowMs_-alertExpiryAt_)<0))return false;
         uint32_t networks=alertNetworks_,devices=alertDevices_,probes=alertProbes_,clients=alertClients_;

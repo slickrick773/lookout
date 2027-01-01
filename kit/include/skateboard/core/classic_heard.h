@@ -46,6 +46,7 @@ inline BleMerge mergeClassic(DeviceKind::Sighting* heard, char (*names)[bleNameM
     }
     DeviceKind::Sighting& h = heard[at];
     h.classic = true;
+    if (d.classKnown) h.deviceClass = d.deviceClass & 0xFFFFFF;
     if (d.signalKnown && bleSignalAvailable(d.signal) && (!bleSignalAvailable(h.signal) || d.signal > h.signal)) h.signal = d.signal;
     if (d.name[0] && (!names[at][0] || (h.shortenedName && !d.shortenedName))) { std::memcpy(names[at], d.name, sizeof d.name); h.shortenedName = d.shortenedName; }
     return fresh ? BleMerge::Added : BleMerge::Joined;

@@ -87,6 +87,9 @@ private:
         if (bt.name[0]) std::memcpy(row.name, bt.name, sizeof row.name);
         if (bt.hasCompany) { row.hasCompany = true; row.company = bt.company; }
         row.connectable = row.connectable || bt.connectable;
+        // On low energy once, it goes as that; a class once given stays.
+        row.classic = row.classic && bt.classic;
+        if (bt.classic && bt.deviceClass != Bt{}.deviceClass) row.deviceClass = bt.deviceClass;
     }
     void pop() { head_ = (head_ + 1) % Capacity; --count_; }
     static uint32_t fingerprint(const uint8_t mac[6]) {

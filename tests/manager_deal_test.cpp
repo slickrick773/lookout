@@ -57,6 +57,10 @@ int main() {
         Deal deal;link::Status zero;zero.build=lookout::NodeRoles::firstClassic;
         assert(!deal.sweeping(1000) && deal.hello(a,zero,1000,true,p));deal.radio(a,link::BluetoothLe|link::BluetoothClassic);
         assert(deal.hello(a,zero,1100,true,p) && p.bluetooth && deal.live(1100)==1 && deal.sweeping(1100)==0);
+        // Whether Classic is being inquired for now: once asked, and while that node is live.
+        assert(!p.inquire && !deal.classicNow(1100));
+        {Deal asks=deal;asks.inquires(true);assert(!asks.classicNow(1100) && asks.hello(a,zero,1150,true,p) && p.inquire && asks.classicNow(1150) && !asks.classicNow(1150+Deal::goneMs));
+         asks.inquires(false);assert(asks.hello(a,zero,1160,true,p) && !p.inquire && !asks.classicNow(1160));}
         assert(deal.hello(b,s,1200,true,p) && deal.live(1200)==2 && deal.sweeping(1200)==1);
         assert(deal.hello(b,s,1300,true,p,0,{},b) && deal.sweeping(1300)==0 && deal.hello(b,s,1400,true,p) && deal.sweeping(1400)==1);
         assert(deal.hello(a,zero,1200+Deal::goneMs,true,p) && deal.sweeping(1400+Deal::goneMs)==0);

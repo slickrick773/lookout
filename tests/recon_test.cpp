@@ -3,6 +3,7 @@
 #include "recon_app.h"
 #include "skateboard/core/device_kinds.h"
 #include "skateboard/navbar.h"
+#include <string>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -331,7 +332,7 @@ int main() {
         app.open(A::Devices);app.perform(A::SortNext);
         assert(app.tab()==1 && app.item(0)==1 && app.item(1)==2 && app.item(2)==0);
     }
-    // Each row says which Bluetooth it was heard by; one known only by Classic has no FIND, which listens.
+    // Each row says which Bluetooth it was heard by; each has FIND, one known only by Classic too (its readings are a node's).
     for(Size size:{Size{480,320},Size{320,480}}) {
         Input input;CountingWifi wifi;CountingBle ble;lookout::RecorderJob recorder(wifi);
         recon::NetworkStore networks;core::DeviceTracker devices;
@@ -349,8 +350,35 @@ int main() {
         const char* const radio[3]={"BLE","BT CLASSIC","BLE + CLASSIC"};
         for(int i=0;i<3;++i) {
             app.open(A::Devices);app.perform(static_cast<skateboard::Action>(A::OpenBase+i));
-            assert(!std::strcmp(app.fieldValue("RADIO"),radio[i]) && (app.huntable()!=nullptr)==(i!=1));
+            assert(!std::strcmp(app.fieldValue("RADIO"),radio[i]) && app.huntable()!=nullptr);
         }
+    }
+    // A list rests under a finger and for a moment after a scroll: new readings do not move its rows, and then they do.
+    {
+        Input input;CountingWifi wifi;CountingBle ble;lookout::RecorderJob recorder(wifi);
+        recon::NetworkStore networks;core::DeviceTracker devices;constexpr int many=20;
+        core::DeviceTracker::Sighting heard[many];char names[many][8];
+        const auto hear=[&](bool turned,uint32_t at) {
+            for(int i=0;i<many;++i){std::snprintf(names[i],sizeof names[i],"DEV %02d",i);heard[i]=core::DeviceTracker::Sighting{{0x02,0,0,0,0,uint8_t(i+1)},names[i],false,core::noCompany,int8_t(turned?-90+i:-40-i)};}
+            assert(devices.pass(heard,many,at));
+        };
+        const Size size{480,274};hear(false,1000);
+        A app(input,size,wifi,ble,recorder,networks,nullptr,&devices.store(),&devices.pins());
+        app.hosted(true);app.measuredHistory(true);app.open(A::Devices);app.tick(2000);
+        const auto send=[&](PointerPhase phase,Point at){if(const auto action=app.dispatch({phase,at,input.generation()},true))app.perform(action);};
+        const auto first=[&]{return std::string(app.listModel().rows[0].label);};
+        const Rect v=app.scrollViewport();const Point low{v.x+v.w/2,v.y+v.h-6},high{low.x,v.y+6};
+        send(PointerPhase::Down,low);send(PointerPhase::Move,high);
+        const std::string row=first();assert(app.scrollOffset()>0);
+        hear(true,3000);app.tick(4000);assert(first()==row);                   // Under the finger.
+        send(PointerPhase::Up,high);app.tick(5400);assert(first()==row);       // And for a moment after it.
+        app.tick(5500);assert(first()!=row);                                   // Then what it missed, without waiting for the next beat.
+        hear(false,6500);app.tick(8000);assert(first()==row);                  // Untouched, it goes on as it did.
+        // A tap alone holds it only while the finger is there.
+        send(PointerPhase::Down,low);hear(true,9000);app.tick(10000);assert(first()==row);
+        send(PointerPhase::Cancel,low);app.tick(10050);assert(first()!=row);
+        // A touch whose end never came does not hold it for good.
+        send(PointerPhase::Down,low);const auto now=first();hear(false,11000);app.tick(12000);assert(first()==now);app.tick(20100);assert(first()!=now);
     }
     // RSSI 127 is unavailable, not the strongest possible signal.
     for(Size size:{Size{480,320},Size{320,480}}) {

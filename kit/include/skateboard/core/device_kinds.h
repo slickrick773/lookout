@@ -8,6 +8,8 @@ namespace skateboard::core {
 // The longest name a Bluetooth advertisement of 31 bytes can carry. A pass and what is carried
 // between boards keep a name whole; the table's row keeps the start of it.
 inline constexpr std::size_t bleNameMost=29;
+// No class of device was given: a class is twenty-four bits.
+inline constexpr uint32_t noDeviceClass=0xFFFFFFFF;
 struct DeviceKind {
     using Row=DeviceRow;
     static constexpr std::size_t capacity=deviceCapacity;
@@ -26,6 +28,7 @@ struct DeviceKind {
         bool shortenedName=false; // AD 0x08 must not replace an already known name.
         bool connectable=false;   // It advertised that it takes connections, in this pass, to a radio that says so.
         bool classic=false,lowEnergy=true;       // Which Bluetooth it was heard by, as DeviceRow (core/classic_heard.h).
+        uint32_t deviceClass=noDeviceClass;      // What a Classic device says it is, or noDeviceClass. Not kept in the row.
         bool classicOnly() const {return classic && !lowEnergy;}
     };
     static bool classicOnly(const Row& r) {return r.classic && !r.lowEnergy;}

@@ -7,7 +7,7 @@ It says what matched and why. A match is a reason to look, not proof.
 
 **It runs on two handhelds, the 3.5" and the 4.3". You need only one: each works on its own.**
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.10.0.md) · [All files of v0.10.0](../../releases/latest) (to start you do not need them) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.0.md) · [All files of v0.11.0](../../releases/latest) (to start you do not need them) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.3.0/home.png" width="24%" alt="The 3.5&quot; handheld's Home: a plate reader heard nearby, and what else is around">
@@ -28,7 +28,7 @@ It says what matched and why. A match is a reason to look, not proof.
 | Records drives on its own card, follows you on a map, warns before a mapped camera | Yes, with the GPS and a card | No: these need your position |
 | Good for | Carrying, and drives without a phone | The car or the desk |
 
-**You can wardrive with the 4.3" handheld alone.** It streams the networks and Bluetooth devices it hears to WarDriveGo or Biscuit, and the phone adds the place
+**You can wardrive with the 4.3" handheld alone.** It streams the Wi-Fi networks and Bluetooth devices it hears to WarDriveGo or Biscuit, and the phone adds the place
 and keeps the log. [Turn it on](#wardrive-with-your-phone). Alone, its Wi-Fi is 2.4 GHz only.
 
 **What the 4.3" handheld lacks, other boards can add.** [Radio nodes](#if-you-add-boards) give it 5 GHz. A 3.5" handheld close by gives it your position, and with
@@ -68,7 +68,7 @@ A silent camera that nobody has mapped gets past both, so no alert does not mean
 
 ## What it looks for
 
-Both handhelds look for the same things: 367 entries on [the watch list](docs/DETECTION_COVERAGE.md): 259 makers' address blocks, 87 Bluetooth signs, 20 network names, one frame rule.
+Both handhelds look for the same things: 379 entries on [the watch list](docs/DETECTION_COVERAGE.md): 264 makers' address blocks, 91 Bluetooth signs, 23 network names, one frame rule.
 Not all of them alert. Home and fixed security cameras, vehicle routers and some others are only marked in the lists:
 [which do what](docs/DETECTION_COVERAGE.md).
 
@@ -78,7 +78,7 @@ Not all of them alert. Home and fixed security cameras, vehicle routers and some
 - Drones, and the place they give up: the pilot, the take-off spot or a fixed point. [What a drone's page has](docs/DETECTION_COVERAGE.md#a-drones-page).
 - Gear from makers of police radar, lightbars and gunshot sensors, and police and trade radios. It knows them by their Wi-Fi or Bluetooth: it is
   not a radar detector.
-- Camera glasses, hacker tools, vehicle routers, adult toys.
+- Camera glasses, hidden cameras by the Wi-Fi name they come with, hacker tools, vehicle routers, adult toys.
 - Three things told from the air itself, not from the list: a Pwnagotchi (a pocket gadget that captures Wi-Fi handshakes), a run of disconnect frames
   aimed at one network, an open network wearing a locked one's name.
 - With an [ESP32-S31-Zero node](docs/ZERO_NODE.md): Bluetooth Classic, and in it the kind of serial radio found in fuel-pump card skimmers. SKIMMER? is a
@@ -114,7 +114,7 @@ antenna. The drive is made up; the map is downtown Chicago, © <a href="https://
 **Looking around**
 
 - **FIND.** Follow one device by its signal while you walk. On the 3.5" handheld, fit a directional antenna, turn once on the spot, and a mark shows
-  its best guess at the direction.
+  its best guess at the direction. A Bluetooth Classic device is followed through an [ESP32-S31-Zero node](docs/ZERO_NODE.md) you carry, a reading about every twelve seconds.
 - **RADAR.** Up to 512 devices on one scope, the louder the nearer the middle. It shows how near, not which way; the 3.5" handheld can
   estimate the way after a slow turn with a directional antenna.
 - **SPECTRUM.** A Wi-Fi band drawn from the radio's own samples. On the 4.3" handheld 5 GHz needs nodes.
@@ -129,7 +129,8 @@ antenna. The drive is made up; the map is downtown Chicago, © <a href="https://
   you stopped, a flag is the end of a finished drive. With no map, DRIVE shows the channels. [Make your map](docs/MAPS.md).
 - **Mapped cameras.** About ten seconds before one that is on your map, an outlined bar says so. Two falling notes for a plate
   reader, one short note for a police or city camera. No mark, or no word, does not mean no camera. [What each mark means](docs/MAPS.md#cameras-on-the-map).
-- **Wardrive with your phone.** Either handheld streams what it hears over Bluetooth to WarDriveGo or Biscuit. It needs no GPS and no card for this: the phone adds the place.
+- **Wardrive with your phone.** Either handheld streams the Wi-Fi networks and Bluetooth devices it hears to WarDriveGo or Biscuit. It needs no GPS and no card for this: the phone adds the place.
+  With an [ESP32-S31-Zero node](docs/ZERO_NODE.md), Bluetooth Classic devices go too.
   [Turn it on](#wardrive-with-your-phone).
 - **Uploads.** Sends your drives to WiGLE, WarDrift and WDG Wars, sites that collect them. [Over your own Wi-Fi, only when you say](docs/UPLOADS.md).
 - **SCAN PLAN.** BALANCE, EVEN, LINGER, or CUSTOM, where you choose how often each group of channels is visited.
@@ -290,7 +291,6 @@ idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # 
 
 - Lookout on Waveshare's 2.8" ESP32-C5 board.
 - A GPS for the 4.3" handheld, so it records and maps on its own.
-- Bluetooth Classic devices in recordings and in FIND, with an ESP32-S31-Zero node.
 
 Plans change. Want something else, or to help with one of these? [Open an issue](../../issues).
 

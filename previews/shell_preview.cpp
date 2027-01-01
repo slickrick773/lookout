@@ -45,6 +45,11 @@ int main() {
                                            m.chipSaid=m.build>=21;m.chipCelsius=int8_t(41+int(i*7%13));}   // Build 21 says how warm its chip is; the ones before it do not.
                 many[3].ageMs=40000;                                  // One gone quiet, to see its colour.
                 fleet.nodeDiagnostics(many,12);if(!save(fleet,size,o,"fleet-12"))return 1;
+                {   // A bridge on: BRIDGES is lit, as the switches are.
+                    fleet.perform(lookout::ConnectionsApp::BridgeBiscuit);fleet.power(power);
+                    if(!save(fleet,size,o,"fleet-bridge"))return 1;
+                    fleet.perform(lookout::ConnectionsApp::BridgeOff);fleet.power(power);
+                }
                 {   // A loss to accept: the strip's seventh switch.
                     K::Power lost=power;lost.nodes=1;lost.nodesMissing=true;fleet.power(lost);
                     if(!save(fleet,size,o,"fleet-loss"))return 1;

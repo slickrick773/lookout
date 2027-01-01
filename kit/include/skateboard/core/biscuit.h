@@ -11,6 +11,7 @@ enum class Band { Both, Low, High };
 struct Command {
     Action action = Action::Invalid;
     Band band = Band::Both;
+    bool networks = true, bluetooth = false;   // What a Start asks for.
     char name[24]{};
 };
 
@@ -29,7 +30,15 @@ inline Command parse(std::string_view input) {
     if(name.empty() || name.size()>=sizeof result.name)return result;
     for(char c:name)if(!((c>='a' && c<='z') || (c>='0' && c<='9')))return result;
     name.copy(result.name,name.size());
-    if(name=="wardriveall" || name=="scanap")result.action=Action::Start;
+    const auto rest=input.substr(name.size());
+    // Everything; networks alone, of both bands or one; Bluetooth alone. A Bluetooth scan for one kind of
+    // device is refused: what goes to the phone is every device heard. `btflockwardrive` wants Flock cameras
+    // too, in a record of their own that is not sent.
+    if(name=="wardriveall"){result.action=Action::Start;result.bluetooth=true;}
+    else if(name=="scanap")result.action=Action::Start;
+    else if(name=="btwardrive" || name=="btflockwardrive" || (name=="sniffbt" && (rest.empty() || rest==":" || rest==":type=all"))) {
+        result.action=Action::Start;result.networks=false;result.bluetooth=true;
+    }
     else if(name=="wardrive"){result.action=Action::Start;result.band=Band::Low;}
     else if(name=="wardrive5g"){result.action=Action::Start;result.band=Band::High;}
     else if(name=="stopscan")result.action=Action::Stop;
@@ -64,6 +73,22 @@ inline size_t apLine(char* out,size_t cap,const ghostlink::Ap& ap) {
                          name,unsigned(ap.mac[0]),unsigned(ap.mac[1]),unsigned(ap.mac[2]),
                          unsigned(ap.mac[3]),unsigned(ap.mac[4]),unsigned(ap.mac[5]),
                          unsigned(ap.channel),int(ap.rssi),authToken(ap.auth));
+    if(n>=0 && size_t(n)<cap)return size_t(n);
+    if(cap)out[0]=0;
+    return 0;
+}
+
+// One Bluetooth device. Its last field is the type, `BLE` or `Classic`, as Biscuit's own integration pages give it
+// (codehedge.github.io/Biscuit-Wiki, read January 1, 2027). The record has no place for the maker, the kind of address or whether it connects.
+inline size_t btLine(char* out,size_t cap,const ghostlink::Bt& bt) {
+    char name[sizeof bt.name+1]{};
+    for(size_t i=0;i<sizeof bt.name && bt.name[i];++i) {
+        const auto c=static_cast<unsigned char>(bt.name[i]);
+        name[i]=c<32 || c==127 || c==','?'_':bt.name[i];
+    }
+    const int n=snprintf(out,cap,"DATA:BT:%s,%02X:%02X:%02X:%02X:%02X:%02X,%d,%s\n",
+                         name,unsigned(bt.mac[0]),unsigned(bt.mac[1]),unsigned(bt.mac[2]),
+                         unsigned(bt.mac[3]),unsigned(bt.mac[4]),unsigned(bt.mac[5]),int(bt.rssi),bt.classic?"Classic":"BLE");
     if(n>=0 && size_t(n)<cap)return size_t(n);
     if(cap)out[0]=0;
     return 0;

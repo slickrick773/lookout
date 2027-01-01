@@ -15,6 +15,7 @@
 #include "skateboard/instruments.h"
 #include "skateboard/runtime.h"
 #include "skateboard/scroll.h"
+#include "list_rest.h"
 #include "skateboard/settings.h"
 #include "skateboard/slick.h"
 #include "skateboard/views.h"
@@ -104,10 +105,9 @@ public:
         if(vendor_.wanted){vendor_.cached=result;rebuild();}
         else if(result.key==names_.wanted() && names_.result(result,beat_))rebuild();
     }
-    // Not for a device known only by Bluetooth Classic: FIND listens, and one says nothing unasked.
+    // One known only by Bluetooth Classic too: its readings come from the node that heard it (AlertsApp::huntDevice).
     const recon::DeviceRow* huntable() const {
-        const auto* d=huntTab_ && devices_ && current_==Device?openDevice():nullptr;
-        return d && !skateboard::core::DeviceKind::classicOnly(*d)?d:nullptr;
+        return huntTab_ && devices_ && current_==Device?openDevice():nullptr;
     }
     // Which Bluetooth a row was heard by.
     static const char* bluetoothWord(const recon::DeviceRow& d) {return !d.classic?"BLE":d.lowEnergy?"BLE+BT":"BT";}
@@ -284,6 +284,7 @@ public:
         }
         if(kind()==Kind::Other)return input_.dispatch(event,hits(size_),ready);
         const auto result=scrollInput_.dispatch(event,hits(size_),scrollViewport(),scrollOffset(),scrollLimit(),ready);
+        rest_.touch(event.phase,result.scrolling,nowMs_);
         if(result.scrolling) {
             pending_=result.offset;pendingGeneration_=event.generation;
             return result.finished?DragEnd:DragTo;
@@ -311,6 +312,7 @@ public:
             const int top=l.tabs.h?l.tabs.y+l.tabs.h:l.header.h;
             return {{0,top,size_.width,l.content.y+l.content.h-top},false,false};
         }
+        rest_.clear();
         if(action==Navigate && current_==Devices && groupLabel_[0]) {
             groupLabel_[0]=0;++groupRevision_;topOffset_=0;
         } else if(action==Navigate) {
@@ -383,7 +385,7 @@ public:
         nowMs_=nowMs;
         recorder_.service(nowMs);
         const uint32_t beat=nowMs/2000;
-        if(beat==beat_)return false;
+        if(beat==beat_ || (kind()==Kind::List && rest_.resting(nowMs)))return false;      // What a resting list missed comes as soon as it is done.
         beat_=beat;
         refreshNetworks();refreshDevices();refreshProbes();refreshClients();   // Once a beat, not once a publish: the list should not shuffle under a finger.
         // The waterfall gains a row every beat from the mock, or every new table from a scanner.
@@ -1210,7 +1212,7 @@ private:
     const recon::DeviceStore* clients_=nullptr;recon::DeviceStore::SnapshotLease clientLease_;
     std::array<uint16_t,recon::deviceCapacity> clientOrder_{};std::size_t clientCount_=0;
     uint32_t clientGeneration_=0,clientId_=0;uint8_t clientSort_=0;bool clientOrdered_=false,clientFooter_=false;
-    skateboard::ScrollInput scrollInput_;
+    skateboard::ScrollInput scrollInput_;ListRest rest_;
     Page top_=Networks,current_=Networks,clientFrom_=Clients;
     std::array<uint8_t,PageCount> tabs_{};
     std::size_t net_=0,client_=0,probe_=0,device_=0,rowCount_=0,fieldCount_=0,orderCount_=0;

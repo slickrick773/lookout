@@ -417,7 +417,7 @@ static void ownStart() {
     if(xQueueSend(ownQueue,&o,0)!=pdTRUE)ownDropped.fetch_add(1,std::memory_order_relaxed);
 }
 static void offer(const uint8_t* frame,size_t length) {
-    if(!queue || length<4 || length>nodelink::maxFrame || (frame[3]!=nodelink::Report && frame[3]!=nodelink::Bluetooth && frame[3]!=nodelink::Position))return;
+    if(!queue || length<4 || length>nodelink::maxFrame || (frame[3]!=nodelink::Report && frame[3]!=nodelink::Bluetooth && frame[3]!=nodelink::Classic && frame[3]!=nodelink::Position))return;
     Item item;item.at=millis();item.length=static_cast<uint16_t>(length);std::memcpy(item.frame,frame,length);
     if(xQueueSend(queue,&item,0)!=pdTRUE)queueDropped.fetch_add(1,std::memory_order_relaxed);
 }
@@ -774,8 +774,8 @@ static void run(void*) {
 }
 static void line() {
     portENTER_CRITICAL(&guard);const auto c=shown;const auto w=clientShown;const auto t=trackShown;const auto d=driveShown;portEXIT_CRITICAL(&guard);
-    std::printf("S31REC,open=%d,file=%d,files=%lu,wifi_rows=%lu,ble_rows=%lu,own_ble_rows=%lu,own_dropped=%lu,same=%lu,no_place=%lu,not_recording=%lu,bad=%lu,not_written=%lu,places=%lu,other_hands=%lu,queue_dropped=%lu,"
-                "bytes=%lu,write_failed=%lu,longest_write_ms=%lu\n",isOpen.load(),number.load(),(unsigned long)files.load(),(unsigned long)c.wifiRows,(unsigned long)c.bleRows,(unsigned long)c.ownRows,(unsigned long)ownDropped.load(),(unsigned long)c.same,
+    std::printf("S31REC,open=%d,file=%d,files=%lu,wifi_rows=%lu,ble_rows=%lu,classic_rows=%lu,own_ble_rows=%lu,own_dropped=%lu,same=%lu,no_place=%lu,not_recording=%lu,bad=%lu,not_written=%lu,places=%lu,other_hands=%lu,queue_dropped=%lu,"
+                "bytes=%lu,write_failed=%lu,longest_write_ms=%lu\n",isOpen.load(),number.load(),(unsigned long)files.load(),(unsigned long)c.wifiRows,(unsigned long)c.bleRows,(unsigned long)c.classicRows,(unsigned long)c.ownRows,(unsigned long)ownDropped.load(),(unsigned long)c.same,
                 (unsigned long)c.noPlace,(unsigned long)c.notRecording,(unsigned long)c.bad,(unsigned long)c.notWritten,(unsigned long)c.places,(unsigned long)c.otherHands,
                 (unsigned long)queueDropped.load(),(unsigned long)bytes.load(),(unsigned long)writeFailed.load(),(unsigned long)longestMs.load());
     std::printf("S31MATCH,file=%d,lines=%lu,failed=%lu,dropped=%lu,no_card=%lu\n",matchNumber.load(),(unsigned long)matchLines.load(),(unsigned long)matchFailed.load(),(unsigned long)matchDropped.load(),
@@ -2448,17 +2448,21 @@ static void step(uint32_t now) {
 #endif
     const auto b=BleBridge::stats();
     lookout::manager::PhoneLink l;
-    l.available=BleBridge::available();l.enabled=b.enabled;l.connected=b.connected;l.streaming=b.streaming;l.bluetoothOnly=b.bluetoothOnly;
+    l.available=BleBridge::available();l.enabled=b.enabled;l.connected=b.connected;l.streaming=b.streaming;l.bluetoothOnly=b.bluetoothOnly;l.bluetoothAgain=b.bluetoothAgain;l.classicAsked=b.classicAsked;
     l.queued=b.queued;l.interval=b.interval;l.sent=b.sent;l.sentBt=b.sentBt;l.rxDrops=b.rxDrops;l.txRetries=b.txRetries;l.txHeld=b.txHeld;
-    l.connections=b.connections;l.disconnects=b.disconnects;l.lastDisconnectReason=b.lastDisconnectReason;l.signal=b.signal;
+    l.connections=b.connections;l.runs=b.runs;l.disconnects=b.disconnects;l.lastDisconnectReason=b.lastDisconnectReason;l.signal=b.signal;
     lines->link(l);linkNow=l;
     pages::bridgeState=lookout::manager::phoneState(l);
+    {portENTER_CRITICAL(&dealGuard);const bool classic=deal && deal->classicNow(now);portEXIT_CRITICAL(&dealGuard);BleBridge::classic(classic);}
     BleBridge::tick(now);
+    {static char last[sizeof b.command]{};static uint32_t runs=0;
+     if(std::strcmp(last,b.command) || runs!=b.runs){std::memcpy(last,b.command,sizeof last);runs=b.runs;std::printf("S31BISCUIT,asked=%s,refused=%d,scans=%lu\n",b.command,b.refused,static_cast<unsigned long>(b.runs));}}
     static uint32_t told=0;
     if(!l.enabled || now-told<10000)return;
     told=now;
     char text[768];
     if(lines->line(text,sizeof text,l,passUs))std::printf("%s",text);
+    std::printf("S31BRIDGECLASSIC,asked=%d,sent=%lu\n",l.classicAsked,static_cast<unsigned long>(b.sentClassic));
     passUs=0;
 }
 }

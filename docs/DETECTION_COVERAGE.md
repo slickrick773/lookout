@@ -1,6 +1,6 @@
 # What Lookout looks for, and how sure it is
 
-The list is 367 entries: 259 makers' address blocks, 87 Bluetooth signs, 20 network names and one frame rule. It is in the source:
+The list is 379 entries: 264 makers' address blocks, 91 Bluetooth signs, 23 network names and one frame rule. It is in the source:
 `firmware/ws_c5_35/src/watchlist_data.h`, `src/ble_watchlist.h` and `src/name_watchlist.h`, where each line says where it comes from.
 
 A match says whose radio is near, or what a thing calls itself. It does not prove what the thing is or what it is doing. Names are
@@ -27,10 +27,14 @@ From the IEEE registry. The first bytes of an address name its maker, for Wi-Fi 
 | Police and trade radios | EF Johnson | Motorola Solutions, Harris, Hytera, Sepura, Tait, Icom, Kenwood and others |
 | Radar, lightbars, gunshot sensors | Stalker, Kustom Signals, Decatur, Federal Signal, ShotSpotter | |
 | Routers in vehicles | | Cradlepoint, Sierra Wireless, AirLink, Peplink, Inseego, Havis, Gamber-Johnson and others |
+| Trains | | Wabtec, Union Pacific, Icomera |
+| Ambulance and hospital gear | | Physio-Control |
 | Tools | Flipper | |
 
 A Tattile block says who made the radio, not that it is a plate reader. Tattile's 48 blocks and Yuneec's one were read in Wireshark
 4.6.9's copy of the registry.
+
+Trains and medical gear only mark the row: the block says who made the radio, and stations, buses and hospitals have those makers' gear too.
 
 Vehicle routers only mark the row because they are common on any road; Inseego also makes the pocket hotspots carriers sell.
 
@@ -70,6 +74,7 @@ product sends it.
 | Services FC81, FE6B, FE6C; maker 034D; name `Axon Device` | AXON GEAR | HIGH | Registered to Axon and to TASER, its earlier name. The maker makes other things than cameras |
 | Name beginning `BodyWorn` | BODY CAM | MED | Self-reported name |
 | Maker 0D53 (Luxottica) with service FD5F (Meta) | CAM GLASSES | HIGH | Both make the camera glasses |
+| Maker 01AB (Meta) with service FD5F (Meta) | CAM GLASSES | MED | One [published capture](https://github.com/NullPxl/banrays) of the camera glasses being switched on. Meta's headsets may send the same. Maker 01AB alone matches nothing |
 | Names beginning `Ray-Ban`, `Oakley` | CAM GLASSES | MED | Self-reported name |
 | Service FD5F alone | CAM GLASSES | Marks | Phones with Meta's apps are said to send it too |
 | Makers 03C2 (Snapchat), 060C (Vuzix), service FE45 | SMART GLASSES | MED | Registered |
@@ -85,6 +90,8 @@ product sends it.
 | Services FD3A, FD3B, FC2C (Verkada), maker 0D5B (Axis) | CAMERA | Marks | Registered |
 | Services 3100 to 3500 | GUNSHOT SENSOR | Marks | Field reports, not registered |
 | Names `Meshtastic`, `WardriveESP` | MESHTASTIC, WARDRIVE RIG | Marks | Self-reported name |
+| Name beginning `MeshCore-` | MESHCORE | Marks | The start [MeshCore](https://github.com/meshcore-dev/MeshCore) gives its radios' names. Some of its radios say it only when asked, which PASSIVE SCAN does not do |
+| Name `QT ` or `DR ` and eight letters or digits | KARR ALARM | Marks | An alarm and immobilizer dealers fit in cars, by the names in [a study of car remotes](https://www.usenix.org/system/files/usenixsecurity26-yu-jerry.pdf). It is in a great many ordinary cars |
 | Maker 4D48, name `HMSoft` | BLE SERIAL | Marks | The HM-10 module's datasheet. A hobby part as often as anything else |
 | Lovense, Satisfyer, Kiiroo, We-Vibe and Womanizer, Fun Factory, OhMiBod, The Handy, Hismith | ADULT TOY | HIGH | Names from the open buttplug.io device files, maker numbers from the SIG |
 
@@ -107,7 +114,7 @@ service and match nothing.
 
 ## Network names
 
-Compared from the start of the name, capitals or not. All HIGH.
+Compared from the start of the name, capitals or not. All HIGH but SPY CAMERA, which is MED.
 
 | Names beginning | Shown as |
 | --- | --- |
@@ -116,6 +123,10 @@ Compared from the start of the name, capitals or not. All HIGH.
 | `Pineapple_` | PINEAPPLE |
 | `BlackVue`, `VIOFO`, `70mai`, `Nextbase`, `Thinkware`, `DDPAI`, `Vantrue`, `Rexing`, `ROVE_`, `CarDV`, `DashCam` | DASH CAM |
 | `GoPro` | ACTION CAM |
+| `GHBB-`, `FHBB-`, `BHCC-` | SPY CAMERA |
+
+SPY CAMERA is a small camera made to be hidden, of the kind used with the LookCam app ([who found the names](https://palant.info/2025/09/08/a-look-at-a-p2p-camera-lookcam-app/)). It is
+heard by this while it runs its own network, as it does out of the box, and not once it has joined another.
 
 A renamed camera is not caught, and a home network somebody named so is.
 

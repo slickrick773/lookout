@@ -38,7 +38,7 @@ int main() {
     for(int pass=0;pass<3;++pass) {
         at.second=static_cast<uint8_t>(pass*20);at.latitude=10+pass*.001;at.longitude=20;
         for(uint8_t i=0;i<40;++i){const uint8_t a[6]={2,0,0x5e,0x10,0,i};char row[192];assert(wigle::wifiRow(row,sizeof row,a,"made, up \"name\"","[WPA2-PSK-CCMP][ESS]",i%11+1,-60,at));csv+=row;}
-        for(uint8_t i=0;i<25;++i){const uint8_t a[6]={2,0,0x5e,0x10,0,i};char row[192];assert(wigle::bleRow(row,sizeof row,a,"",-70,at,0x004c));csv+=row;}
+        for(uint8_t i=0;i<25;++i){const uint8_t a[6]={2,0,0x5e,0x10,0,i};char row[192];assert(i%5?wigle::bleRow(row,sizeof row,a,"",-70,at,0x004c):wigle::classicRow(row,sizeof row,a,"",-70,at,0x240418));csv+=row;}   // One in five by Bluetooth Classic.
     }
     for(int i=0;i<60;++i) {                                     // Ten metres a point, two seconds apart, over midnight.
         lookout::gpx::Point p;p.latitude=10+i*10/111320.0;p.longitude=20;p.altitudeM=5;p.year=2026;p.month=12;

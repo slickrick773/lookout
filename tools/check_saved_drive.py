@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def count_sightings(path):
-    counts = {"WIFI": 0, "BLE": 0}
+    counts = {"WIFI": 0, "BLE": 0, "BT": 0}
     # Radio names can contain non-UTF-8 bytes. Only the ASCII column names
     # and Type matter for the dashboard comparison.
     with path.open(encoding="utf-8-sig", errors="surrogateescape", newline="") as source:
@@ -58,7 +58,8 @@ def main():
     okay = True
     try:
         counts = count_sightings(args.csv)
-        print(f"CSV: Wi-Fi rows {counts['WIFI']}, BLE rows {counts['BLE']}")
+        print(f"CSV: Wi-Fi rows {counts['WIFI']}, BLE rows {counts['BLE']}, Bluetooth Classic rows {counts['BT']}")
+        counts["BLE"] += counts["BT"]      # The dashboard counts both as one.
         for kind, expected in (("WIFI", args.wifi), ("BLE", args.ble)):
             if expected is not None and counts[kind] != expected:
                 print(f"{kind} count differs: dashboard {expected}, card {counts[kind]}", file=sys.stderr)

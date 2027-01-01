@@ -35,22 +35,24 @@ inline skateboard::core::ghostlink::Ap phoneNetwork(const NetworkTracker::Sighti
     return a;
 }
 // One Bluetooth device of a pass. False for one heard without a strength (Bluetooth's 127): it waits for a
-// pass that has one.
-inline bool phoneDevice(const DeviceTracker::Sighting& heard,uint32_t nowMs,skateboard::core::ghostlink::Bt& b) {
+// pass that has one; and for one heard by Bluetooth Classic alone unless the application asked for those
+// (`classic`): another would take it for low energy.
+inline bool phoneDevice(const DeviceTracker::Sighting& heard,uint32_t nowMs,skateboard::core::ghostlink::Bt& b,bool classic=false) {
     if(!skateboard::core::bleSignalAvailable(heard.signal))return false;
-    if(heard.classicOnly())return false;                       // The line has no word for Classic: the phone would take it for low energy.
+    if(heard.classicOnly() && !classic)return false;
     b=skateboard::core::ghostlink::Bt{};
     std::memcpy(b.mac,heard.address,6);
     std::snprintf(b.name,sizeof b.name,"%s",heard.name?heard.name:"");
     b.random=heard.randomAddress;b.rssi=heard.signal;b.at=nowMs;b.connectable=heard.connectable;
     b.hasCompany=heard.company!=skateboard::core::noCompany;b.company=b.hasCompany?heard.company:0;
+    b.classic=heard.classicOnly();if(heard.deviceClass!=skateboard::core::noDeviceClass)b.deviceClass=heard.deviceClass;
     return true;
 }
 // The link as the radio half says it stands: the bridge's own counts, copied by the board.
 struct PhoneLink {
-    bool available=false,enabled=false,connected=false,streaming=false,bluetoothOnly=false;
+    bool available=false,enabled=false,connected=false,streaming=false,bluetoothOnly=false,bluetoothAgain=false,classicAsked=false;
     uint16_t queued=0,interval=0;
-    uint32_t sent=0,sentBt=0,rxDrops=0,txRetries=0,txHeld=0,connections=0,disconnects=0;
+    uint32_t sent=0,sentBt=0,rxDrops=0,txRetries=0,txHeld=0,connections=0,disconnects=0,runs=0;
     int32_t lastDisconnectReason=0;
     int8_t signal=0;
 };
@@ -70,10 +72,10 @@ public:
     using Bt=skateboard::core::ghostlink::Bt;
     static constexpr std::size_t networksRoom=Networks;
     // Every turn of the loop, before the radio half's: how the link stands. A phone connecting, new or
-    // again, has had nothing yet.
+    // again, has had nothing yet; nor has Biscuit when it begins another scan.
     void link(const PhoneLink& l) {
-        on_=l.enabled;connected_=l.connected;only_=l.connected && l.bluetoothOnly;
-        if(l.connections!=connectsSeen_){connectsSeen_=l.connections;networks_.forgetSent();devices_.forgetSent();}
+        on_=l.enabled;connected_=l.connected;classic_=l.connected && l.classicAsked;only_=l.connected && (l.bluetoothOnly || l.bluetoothAgain);
+        if(l.connections!=connectsSeen_ || l.runs!=runsSeen_){connectsSeen_=l.connections;runsSeen_=l.runs;networks_.forgetSent();devices_.forgetSent();}
     }
     // A pass's networks, before the list takes them.
     void networks(const NetworkTracker::Sighting* heard,std::size_t count,uint32_t nowMs) {
@@ -85,9 +87,9 @@ public:
     // A pass's Bluetooth devices, this board's own and the nodes', while a phone is connected.
     void devices(const DeviceTracker::Sighting* heard,std::size_t count,uint32_t nowMs) {
         if(!on_ || !connected_)return;
-        devices_.mode(only_,nowMs);                            // In Bluetooth only each device goes again every window.
+        devices_.mode(only_,nowMs);                            // In Bluetooth only, and to Biscuit, each device goes again every window.
         Bt b;
-        for(std::size_t i=0;i<count;++i)if(phoneDevice(heard[i],nowMs,b))devices_.observe(b);
+        for(std::size_t i=0;i<count;++i)if(phoneDevice(heard[i],nowMs,b,classic_))devices_.observe(b);
     }
     // For the radio half: the next network for its cursor (1 and `ap` filled, 0 to pass over one, -1 past
     // the end), and the next Bluetooth device waiting (1 and `bt` filled, 0 when none waits).
@@ -127,8 +129,8 @@ private:
     static unsigned long ul(uint32_t v) {return static_cast<unsigned long>(v);}
     PhoneNetworkFeed<Networks,NetworksRemembered> networks_;
     PhoneDeviceFeed<Devices,DevicesRemembered> devices_;
-    bool on_=false,connected_=false,only_=false;
-    uint32_t connectsSeen_=0,passes_=0;
+    bool on_=false,connected_=false,only_=false,classic_=false;
+    uint32_t runsSeen_=0,connectsSeen_=0,passes_=0;
 };
 // As the handheld's: 2,048 networks waiting and as many in the round being read, 512 Bluetooth devices
 // (ride_capacity.h). About 500 KB, for external memory.

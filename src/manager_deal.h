@@ -72,6 +72,8 @@ public:
     }
     // SKIMMER SEARCH: whether a node on Bluetooth that can is asked to inquire for Classic devices, from its next Hello.
     void inquires(bool on) {inquires_=on;}
+    // Whether a live node has been asked to, at its last Hello.
+    bool classicNow(uint32_t now) const {for(const Node& n:nodes_)if(live(n,now) && n.asked.bluetooth && n.asked.inquire)return true;return false;}
     // A node's scan totals for one channel, from its ScanTotals frame: the channel picture on its page.
     void scanTotals(const uint8_t id[3],uint8_t channel,const skateboard::core::nodelink::ScanCounts& counts) {
         const std::size_t slot=find(id);

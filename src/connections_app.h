@@ -50,7 +50,7 @@ public:
         // under NODES and TAKE ALL takes that tap: so the two that only open a page, which the back arrow undoes,
         // go there, and SCAN PLAN, which changes at one tap, goes last, at the right end, away from both.
         controls_[n++]={"UPDATE","",OpenUpdate,false};
-        controls_[n++]={"BRIDGES","",OpenBridges,false};
+        controls_[n++]={"BRIDGES","",OpenBridges,bridge};         // Lit while a bridge is on, as the switches are; the tap opens its page either way.
         if(accept)controls_[n++]={"LOSS","ACCEPT",AcceptLoss,false};
         controls_[n++]={"SCAN PLAN",plan,NextPlan,false};
         fleet_.controlCount=n;

@@ -26,7 +26,7 @@ public:
     static constexpr uint32_t carriedGoodMs=10000;     // or this, of one said with its speed and its course.
     static constexpr uint16_t carriedFromCms=100;      // Slower than this it is taken as standing: its place is used as said.
     static constexpr uint32_t wordGoodMs=30000;        // A handheld silent this long is no longer recording, nor the one listened to.
-    struct Counts {uint32_t wifiRows=0,bleRows=0,same=0,noPlace=0,notRecording=0,bad=0,notWritten=0,places=0,otherHands=0,ownRows=0;};
+    struct Counts {uint32_t wifiRows=0,bleRows=0,same=0,noPlace=0,notRecording=0,bad=0,notWritten=0,places=0,otherHands=0,ownRows=0,classicRows=0;};
     Record(skateboard::core::RecordGate::Entry* room,std::size_t slots) : gate_(room,slots) {}
     // A handheld's Position frame. The first handheld heard is the one listened to until it has been silent,
     // or until another says it is recording while this one is not.
@@ -65,10 +65,10 @@ public:
     template<class Write> void take(const uint8_t* frame,std::size_t length,uint8_t network,uint32_t nowMs,Write write) {
         namespace link=skateboard::core::nodelink;namespace wigle=skateboard::core::wigle;
         link::Header h;
-        if(!link::read(frame,length,network,h) || (h.kind!=link::Report && h.kind!=link::Bluetooth))return;
-        const bool wifi=h.kind==link::Report;
-        link::ReportReader networks;link::BluetoothReader devices;
-        if(wifi?!networks.begin(frame,length):!devices.begin(frame,length)){++counts_.bad;return;}
+        if(!link::read(frame,length,network,h) || (h.kind!=link::Report && h.kind!=link::Bluetooth && h.kind!=link::Classic))return;
+        const bool wifi=h.kind==link::Report,classic=h.kind==link::Classic;
+        link::ReportReader networks;link::BluetoothReader devices;link::ClassicReader answers;
+        if(wifi?!networks.begin(frame,length):classic?!answers.begin(frame,length):!devices.begin(frame,length)){++counts_.bad;return;}
         wigle::Stamp at;
         const bool recording=wanted(nowMs),placed=recording && stamp(nowMs,at);
         char text[192];
@@ -85,6 +85,19 @@ public:
                 if(size>0 && write(text,static_cast<std::size_t>(size)))++counts_.wifiRows;else ++counts_.notWritten;
             }
             if(networks.bad())++counts_.bad;
+            return;
+        }
+        if(classic) {                                        // Bluetooth Classic: a row of its own kind, counted with the Bluetooth rows.
+            skateboard::core::ClassicHeard c;
+            while(answers.next(c)) {
+                if(!recording){++counts_.notRecording;continue;}
+                if(!placed){++counts_.noPlace;continue;}
+                if(!c.signalKnown || !skateboard::core::bleSignalAvailable(c.signal))continue;   // A later answer may have a strength.
+                if(!gate_.worth(c.address,c.signal,at.latitude,at.longitude)){++counts_.same;continue;}
+                const int size=wigle::classicRow(text,sizeof text,c.address,c.name,c.signal,at,c.classKnown?c.deviceClass:skateboard::core::noDeviceClass);
+                if(size>0 && write(text,static_cast<std::size_t>(size))){++counts_.bleRows;++counts_.classicRows;}else ++counts_.notWritten;
+            }
+            if(answers.bad())++counts_.bad;
             return;
         }
         skateboard::core::BleHeard d;

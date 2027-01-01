@@ -14,6 +14,8 @@ namespace lookout {
 //   best     the strongest `now` so far, and when
 //   trace    the strongest reading in each half second of the last thirty
 //   lost     nothing heard for three seconds
+// A device that is heard only when it is asked (Bluetooth Classic) gives a reading about every twelve seconds: for one,
+// the same figures over longer times (`slow`), its trace ten minutes in cells of ten seconds.
 class Finder {
 public:
     enum class Trend : uint8_t {None, Steady, Warmer, Colder};
@@ -21,23 +23,25 @@ public:
     static constexpr uint32_t traceStepMs=500,nowMs=1000,lostMs=3000,trendFromMs=4000,trendToMs=2000;
     static constexpr int trendDb=3;
 
-    void clear() {*this=Finder{};}
+    struct Pace {uint32_t stepMs,nowMs,lostMs,trendFromMs,trendToMs;};
+    static constexpr Pace quick{traceStepMs,nowMs,lostMs,trendFromMs,trendToMs},slow{10000,9000,45000,45000,9000};
+    void clear(Pace pace=quick) {*this=Finder{};pace_=pace;}
     void add(int8_t dbm,uint32_t atMs) {
         if(dbm>=0 || dbm<-120)return;                  // Not a reading.
         readings_[head_%readings_.size()]={dbm,atMs};++head_;
         ++count_;lastMs_=atMs;heard_=true;
         advance(atMs);
-        int8_t& cell=trace_[(atMs/traceStepMs)%traceLength];
+        int8_t& cell=trace_[(atMs/pace_.stepMs)%traceLength];
         if(!cell || dbm>cell)cell=dbm;
-        const int now=median(atMs-nowMs,atMs+1);
+        const int now=median(atMs-pace_.nowMs,atMs+1);
         if(now<0 && (!bestDbm_ || now>bestDbm_)){bestDbm_=static_cast<int8_t>(now);bestMs_=atMs;}
     }
-    bool heard(uint32_t at) const {return heard_ && at-lastMs_<lostMs;}
-    // The median of the last second's readings, or 0 if none.
-    int now(uint32_t at) const {return heard(at)?median(at-nowMs,at+1):0;}
+    bool heard(uint32_t at) const {return heard_ && at-lastMs_<pace_.lostMs;}
+    // The median of the last second's readings, or 0 if none. A slow one's stands until its next.
+    int now(uint32_t at) const {const uint32_t from=seenFrom(at);return heard(at)?median(from-pace_.nowMs,from+1):0;}
     Trend trend(uint32_t at) const {
         if(!heard(at))return Trend::None;
-        const int was=median(at-trendFromMs,at-trendToMs),is=now(at);
+        const uint32_t from=seenFrom(at);const int was=median(from-pace_.trendFromMs,from-pace_.trendToMs),is=now(at);
         if(!was || !is)return Trend::None;
         return is-was>=trendDb?Trend::Warmer:was-is>=trendDb?Trend::Colder:Trend::Steady;
     }
@@ -50,7 +54,7 @@ public:
     std::array<int8_t,traceLength> trace(uint32_t at) const {
         Finder copy=*this;copy.advance(at);
         std::array<int8_t,traceLength> out{};
-        const uint32_t last=at/traceStepMs;
+        const uint32_t last=at/pace_.stepMs;
         for(std::size_t i=0;i<traceLength;++i) {
             const uint32_t step=last+1+i;              // last-59 .. last, as step % length.
             out[i]=copy.trace_[(step)%traceLength];
@@ -59,9 +63,11 @@ public:
     }
 private:
     struct Reading {int8_t dbm;uint32_t at;};
+    // The moment the figures are told from: now, or for a slow one its last reading, so that it is held against those before it.
+    uint32_t seenFrom(uint32_t at) const {return pace_.stepMs==traceStepMs?at:lastMs_;}
     // Empty the trace cells passed over since the last reading.
     void advance(uint32_t at) {
-        const uint32_t step=at/traceStepMs;
+        const uint32_t step=at/pace_.stepMs;
         if(!started_){started_=true;step_=step;trace_.fill(0);return;}
         if(int32_t(step-step_)<=0)return;
         const uint32_t gap=std::min<uint32_t>(step-step_,traceLength);
@@ -79,6 +85,7 @@ private:
         std::nth_element(got.begin(),got.begin()+n/2,got.begin()+n);
         return got[n/2];
     }
+    Pace pace_=quick;
     std::array<Reading,64> readings_{};std::size_t head_=0;
     std::array<int8_t,traceLength> trace_{};uint32_t step_=0;bool started_=false;
     uint32_t count_=0,lastMs_=0,bestMs_=0;int8_t bestDbm_=0;bool heard_=false;

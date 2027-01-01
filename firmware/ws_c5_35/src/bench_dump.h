@@ -51,7 +51,7 @@
         // A place that is a number and not nought, nought: no more is looked at, and nothing of it is printed.
         const double latitude=atof(field[7]),longitude=atof(field[8]);
         badPlace+=!(strchr(field[7],'.') && strchr(field[8],'.') && latitude>=-90 && latitude<=90 && longitude>=-180 && longitude<=180 && !(latitude==0 && longitude==0));
-        const bool isWifi=!strcmp(field[13],"WIFI"),isBle=!strcmp(field[13],"BLE");
+        const bool isWifi=!strcmp(field[13],"WIFI"),isBle=!strcmp(field[13],"BLE") || !strcmp(field[13],"BT");
         wifi+=isWifi;ble+=isBle;badType+=!isWifi && !isBle;
         if(isWifi) {
             ++(atoi(field[4])==1?wifiMeeting:wifiElsewhere);

@@ -87,4 +87,36 @@ inline int bleRow(char* out, std::size_t room, const uint8_t address[6], const c
     return detail::row(out, room, address, name, "Misc [LE]", 0, 0, rssi, stamp, "BLE", company == noMaker ? -1 : static_cast<long>(company));
 }
 
+// What a Bluetooth Classic device says it is, in the words the WiGLE application writes for its class of device.
+// A kind it has no word for is given the word of the group it is in; no class, or a group without one, is
+// "Uncategorized". `deviceClass` is the twenty-four bits as they came; anything wider is none.
+inline const char* classicKind(uint32_t deviceClass) {
+    struct Kind { uint16_t code; const char* word; };
+    static constexpr Kind kinds[] = {
+        {0x0100, "Computer"}, {0x0104, "Desktop"}, {0x0108, "Server"}, {0x010C, "Laptop"}, {0x0110, "PDA"}, {0x0114, "Palm"}, {0x0118, "Wearable Computer"},
+        {0x0200, "Phone"}, {0x0204, "Cellphone"}, {0x0208, "Cordless Phone"}, {0x020C, "Smartphone"}, {0x0210, "Modem/GW"}, {0x0214, "ISDN"},
+        {0x0400, "A/V"}, {0x0408, "Handsfree"}, {0x0410, "Mic"}, {0x0414, "Speaker"}, {0x0418, "Headphones"}, {0x041C, "Portable Audio"}, {0x0420, "Car Audio"},
+        {0x0424, "Settop"}, {0x0428, "HiFi"}, {0x042C, "VCR"}, {0x0430, "Camera"}, {0x0434, "Camcorder"}, {0x0438, "Monitor"}, {0x043C, "Display/Speaker"},
+        {0x0440, "Videoconf"}, {0x0448, "AV Toy"},
+        {0x0500, "Keyboard !p"}, {0x0540, "Keyboard"}, {0x0580, "Pointer"}, {0x05C0, "Keyboard+p"},
+        {0x0700, "Wearable"}, {0x0704, "Watch"}, {0x0708, "Pager"}, {0x070C, "Jacket"}, {0x0710, "Helmet"}, {0x0714, "Glasses"},
+        {0x0800, "Toy"}, {0x0804, "Robot"}, {0x0808, "Vehicle"}, {0x080C, "Doll"}, {0x0810, "Controller"}, {0x0814, "Game"},
+        {0x0900, "Health"}, {0x0904, "Blood Pressure"}, {0x0908, "Thermometer"}, {0x090C, "Scale"}, {0x0910, "Glucose"}, {0x0914, "PulseOxy"}, {0x0918, "Pulse"},
+        {0x091C, "Health Display"}};
+    if (deviceClass > 0xFFFFFF) return "Uncategorized";
+    const uint32_t code = deviceClass & 0x1FFC, group = code & 0x1F00;
+    const char* said = "Uncategorized";
+    for (const Kind& k : kinds) {
+        if (k.code == code) return k.word;
+        if (k.code == (group == 0x0500 ? (code & 0x05C0) : group)) said = k.word;
+    }
+    return said;
+}
+// One Bluetooth Classic device, type BT: its kind, then ";10", the application's number for a device it is not
+// paired with. The service's file has the class of device (its group and kind) where a network has its frequency.
+inline int classicRow(char* out, std::size_t room, const uint8_t address[6], const char* name, int rssi, const Stamp& stamp, uint32_t deviceClass) {
+    char kind[24]; std::snprintf(kind, sizeof kind, "%s;10", classicKind(deviceClass));
+    return detail::row(out, room, address, name, kind, 0, deviceClass > 0xFFFFFF ? 0 : static_cast<unsigned>(deviceClass & 0x1FFC), rssi, stamp, "BT");
+}
+
 } // namespace skateboard::core::wigle

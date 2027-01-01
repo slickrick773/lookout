@@ -93,7 +93,12 @@ constexpr uint16_t bleMakerData(uint16_t company,const uint8_t* data,std::size_t
 }
 // `nameShape`: a condition on the whole name, beside how it begins. DatedSerial is ten digits and
 // nothing else, the first five a date: the last digit of the year (from 2022), the month, the day.
-enum : uint8_t {nameAnyShape=0,nameDatedSerial=1};
+// EightMore is `nameStarts` and then eight letters or digits and nothing else: a short word and a serial number.
+enum : uint8_t {nameAnyShape=0,nameDatedSerial=1,nameEightMore=2};
+constexpr bool bleEightMore(const char* rest) {
+    for(int i=0;i<8;++i)if(!((rest[i]>='0' && rest[i]<='9') || (rest[i]>='A' && rest[i]<='Z') || (rest[i]>='a' && rest[i]<='z')))return false;
+    return !rest[8];
+}
 constexpr bool bleDatedSerial(const char* name) {
     for(int i=0;i<10;++i)if(name[i]<'0' || name[i]>'9')return false;
     const int month=(name[1]-'0')*10+name[2]-'0',day=(name[3]-'0')*10+name[4]-'0';
@@ -157,7 +162,7 @@ struct Watchlist {
             if(byName && std::strncmp(name,e.nameStarts,std::strlen(e.nameStarts)))continue;
             if(byService && e.service!=service)continue;
             if(byData && e.makerData!=makerData)continue;
-            if(byShape && !(e.nameShape==nameDatedSerial && bleDatedSerial(name)))continue;
+            if(byShape && !(e.nameShape==nameDatedSerial?bleDatedSerial(name):e.nameShape==nameEightMore && byName && bleEightMore(name+std::strlen(e.nameStarts))))continue;
             const uint16_t candidate=static_cast<uint16_t>(count+i+1);
             if(stronger(candidate,best))best=candidate;
         }

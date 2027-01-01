@@ -99,6 +99,32 @@ int main() {
         phone.link(linked(false,2));
         const lookout::DeviceTracker::Sighting late[1]={device(7,"T7")};
         phone.devices(late,1,18000);phone.link(linked(true,2));assert(phone.nextDevice(bt,18100)==1 && bt.mac[5]==2 && phone.nextDevice(bt,18100)==0);
+        // Biscuit beginning another scan on the same connection: everything is new to it again, once.
+        phone.devices(late,1,18200);assert(phone.nextDevice(bt,18300)==1 && bt.mac[5]==7);
+        phone.devices(late,1,18320);assert(phone.nextDevice(bt,18340)==0);
+        PhoneLink again=linked(true,2);again.runs=1;phone.link(again);
+        phone.devices(late,1,18400);phone.link(again);assert(phone.nextDevice(bt,18500)==1 && phone.nextDevice(bt,18500)==0);
+        // To Biscuit each device goes again every window while networks flow too.
+        again.bluetoothAgain=true;phone.link(again);
+        phone.devices(late,1,19000);assert(phone.nextDevice(bt,19100)==1 && phone.nextDevice(bt,19100)==0);
+        phone.devices(late,1,24000);assert(phone.nextDevice(bt,24100)==0);
+        phone.devices(late,1,29000);assert(phone.nextDevice(bt,29100)==1 && phone.nextDevice(bt,29100)==0);
+    }
+    {   // Heard by Bluetooth Classic alone: only once the application asked, with what it says it is.
+        auto owned=std::make_unique<Small>();Small& phone=*owned;wire::Bt bt;
+        PhoneLink l=linked(true,1);phone.link(l);
+        auto c=device(0x61,"MADE UP");c.classic=true;c.lowEnergy=false;c.randomAddress=false;c.deviceClass=0x240418;
+        const lookout::DeviceTracker::Sighting one[1]={c};
+        phone.devices(one,1,1000);assert(!phone.nextDevice(bt,1100));
+        l.classicAsked=true;phone.link(l);phone.devices(one,1,2000);
+        assert(phone.nextDevice(bt,2100)==1 && bt.classic && bt.deviceClass==0x240418 && !phone.nextDevice(bt,2100));   // Left out before, and not taken as had.
+        phone.devices(one,1,3000);assert(!phone.nextDevice(bt,3100));                                                // Once for a connection.
+        auto both=device(0x62,"BOTH");both.classic=true;const lookout::DeviceTracker::Sighting two[1]={both};
+        phone.devices(two,1,4000);assert(phone.nextDevice(bt,4100)==1 && !bt.classic);                                // On low energy too: as that.
+        auto none=device(0x63,"");none.classic=true;none.lowEnergy=false;const lookout::DeviceTracker::Sighting three[1]={none};
+        phone.devices(three,1,5000);auto later=none;later.lowEnergy=true;const lookout::DeviceTracker::Sighting four[1]={later};
+        phone.devices(four,1,5100);assert(phone.nextDevice(bt,5200)==1 && !bt.classic);                               // Waiting as Classic, then heard on low energy.
+        l=linked(true,2);phone.link(l);phone.devices(one,1,6000);assert(!phone.nextDevice(bt,6100));                   // Connected again: to be asked again.
     }
     {   // The counts line: the handheld's, name for name and in its order, then this board's two.
         auto owned=std::make_unique<Small>();Small& phone=*owned;wire::Ap ap;uint32_t cursor=0;

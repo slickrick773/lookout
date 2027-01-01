@@ -180,10 +180,13 @@ struct FinderModel {
 };
 struct FinderLayout { Rect subject{}, reading{}, trend{}, bar{}, trace{}, best{}; int segments = 0; };
 // Nine equal bands: name, reading (two), trend, bar, trace (three), best.
-inline FinderLayout finderLayout(Size size) {
+// `footer`: whether the page has buttons. Without any, a page too low for its words to clear each other has that room too.
+inline FinderLayout finderLayout(Size size, bool footer = true) {
     FinderLayout l;
     if (!supported(size)) return l;
-    const Rect b = chrome(size).body;
+    const Chrome c = chrome(size);
+    Rect b = c.body;
+    if (!footer && b.h / 9 < 18) b.h = c.footer.y + c.footer.h - b.y;
     const int u = b.h / 9;
     l.subject = {b.x, b.y, b.w, u};
     l.reading = {b.x, b.y + u, b.w, u * 2};
@@ -233,6 +236,7 @@ inline int finderColumn(int8_t dbm, int height) {
 class FinderScreen final : public Screen {
 public:
     explicit FinderScreen(const FinderModel& model) : model_(model) {}
+    bool hasFooter() const { return model_.footer[0].label || model_.footer[1].label; }
     Control footerControl(Size size, std::size_t slot) const {
         if (slot >= 2) return {{}, nullptr, 0, Availability::Hidden};
         const Chrome c = chrome(size);
@@ -242,12 +246,12 @@ public:
     }
     int litSegments(Size size) const {
         const int level = model_.level < 0 ? 0 : model_.level > 100 ? 100 : model_.level;
-        return (finderLayout(size).segments * level + 50) / 100;
+        return (finderLayout(size, hasFooter()).segments * level + 50) / 100;
     }
     void paint(Painter& p, Size size, const Theme& t) const override {
         if (!supported(size)) return;
         if (model_.dial.around) { paintRound(p, size, t); return; }
-        const FinderLayout l = finderLayout(size);
+        const FinderLayout l = finderLayout(size, hasFooter());
         const Chrome c = chrome(size);
         p.fill({0, 0, size.width, size.height}, t.background);
         p.fill(c.header, t.panel);

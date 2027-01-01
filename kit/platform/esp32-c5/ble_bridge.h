@@ -32,7 +32,15 @@ struct BleBridgeStats {
     uint32_t sent=0,rxDrops=0,txRetries=0,connections=0,disconnects=0;
     uint32_t txHeld=0;                  // Passes left for the next because memory was under the reserve.
     uint32_t sentBt=0;                  // Bluetooth devices among the lines; `sent` counts networks.
+    uint32_t runs=0;                    // Scans Biscuit has begun. Each begins with nothing sent, as a new connection does.
     bool bluetoothOnly=false;           // The phone asked for Bluetooth in place of networks.
+    // Each device goes again while it is heard, once a window (ghostlink's BT_WINDOW_MS): with Bluetooth
+    // alone, and always to Biscuit, which does not keep what comes in the first moments of a scan.
+    bool bluetoothAgain=false;
+    bool classicAsked=false;            // Bluetooth Classic devices are wanted: WarDriveGo asks for them, Biscuit takes them unasked. Only then may the provider give one.
+    uint32_t sentClassic=0;             // Of sentBt, those heard by Bluetooth Classic alone.
+    char command[24]{};                 // The last command Biscuit gave, its name alone: what follows one can be a password.
+    bool refused=false;                 // And whether it was one this bridge has no answer for.
     int32_t lastDisconnectReason=0;
     uint16_t interval=0,mtu=0;          // The link as the phone settled it: the interval in units of 1.25 ms.
     int8_t signal=0;                    // How loud the phone is here, in dBm, read every five seconds; nought while not known.
@@ -52,7 +60,7 @@ public:
     // phone among the networks: one line in `oneIn` while networks are flowing, and any line
     // the networks leave free. The board then says it has Bluetooth, and the phone may switch
     // it (`bt on`) to Bluetooth only: no networks go until `bt off` or the next connection.
-    // Not sent to Biscuit: this bridge knows no Bluetooth record of its.
+    // Biscuit says it at each start: everything, networks alone or Bluetooth alone.
     static void bluetooth(BtProvider provider,uint8_t oneIn=4) {
         State& s=state();s.btProvider=provider;s.btOneIn=oneIn<1?1:oneIn;
     }
@@ -73,6 +81,9 @@ public:
     }
     static bool available() {return state().registered;}
     enum class App { WarDriveGo, Biscuit };
+    // Every pass, for a product that may have a radio that hears Bluetooth Classic working for it: whether it has
+    // one now. WarDriveGo is told when it connects, and when that changes, and may then ask for its devices.
+    static void classic(bool heard) {state().classicHeard=heard;}
 
     // These requests and tick() run on the product loop. A mode switch
     // closes the old link before making the new service discoverable.
@@ -95,7 +106,10 @@ public:
         r.connections=s.connections.load();r.disconnects=s.disconnects.load();r.lastDisconnectReason=s.lastReason.load();
         r.interval=s.interval.load();r.mtu=s.mtu.load();r.signal=r.connected?s.signal.load():int8_t(0);
         if(s.session) {
-            r.queued=static_cast<uint16_t>(s.session->out.count);r.sent=s.session->sent;r.sentBt=s.session->sentBt;r.bluetoothOnly=s.session->btMode;r.txRetries=s.session->notifyFails;r.txHeld=s.session->held;
+            r.queued=static_cast<uint16_t>(s.session->out.count);r.sent=s.session->sent;r.sentBt=s.session->sentBt;r.bluetoothOnly=s.session->btMode;r.runs=s.session->runs;
+            r.classicAsked=s.activeApp.load()==App::Biscuit || s.session->coproc;r.sentClassic=s.session->sentClassic;
+            r.bluetoothAgain=s.session->btMode || s.activeApp.load()==App::Biscuit;
+            std::memcpy(r.command,s.session->asked,sizeof r.command);r.refused=s.session->refused;r.txRetries=s.session->notifyFails;r.txHeld=s.session->held;
             portENTER_CRITICAL(&s.rxGuard);r.rxDrops=s.session->rxDrops;portEXIT_CRITICAL(&s.rxGuard);
         }
         return r;
@@ -138,10 +152,12 @@ public:
             portEXIT_CRITICAL(&s.rxGuard);
             if(have && rx.epoch==st->seenEpoch)command(rx,now);
         }
+        if(!biscuit && st->classicTold!=s.classicHeard && st->out.free()>=6){capsNow();if(st->coproc)coprocNow(now);}
+        if(!biscuit && st->coproc && s.streaming.load() && uint32_t(now-st->coprocAt)>=COPROC_MS && st->out.free())coprocNow(now);
         for(unsigned filled=0;filled<s.atOnce.load();++filled) {
             if(!(s.streaming.load() && s.provider && apReady(now,st->connectedAt,st->out.free())))break;
             if(st->btMode){if(!bluetoothLine(now))break;continue;}
-            if(!biscuit && btTurn(st->sinceBt,s.btOneIn) && bluetoothLine(now))continue;
+            if(st->btToo && btTurn(st->sinceBt,s.btOneIn) && bluetoothLine(now))continue;
             if(restartRound(st->roundDone,now,st->roundAt)){st->roundDone=false;st->cursor=0;st->roundAt=now;}
             Ap ap;
             const int result=st->roundDone?0:s.provider(st->cursor,ap,now);
@@ -161,9 +177,9 @@ public:
                                         apLine(st->scratch,sizeof st->scratch,ap);
                 if(size){st->out.put(st->scratch,st->reply);++st->sent;++st->sweepAps;++st->sinceBt;}
             }
-            if(result<=0 && (biscuit || !bluetoothLine(now)))break;   // A line the networks left free.
+            if(result<=0 && (!st->btToo || !bluetoothLine(now)))break;   // A line the networks left free.
         }
-        if(st->btMode && s.streaming.load() && uint32_t(now-st->btWindowAt)>=BT_WINDOW_MS && st->out.free()) {
+        if(!biscuit && st->btMode && s.streaming.load() && uint32_t(now-st->btWindowAt)>=BT_WINDOW_MS && st->out.free()) {
             // The bridge lets go of none itself: what a product drops while it waits is the product's count.
             if(btStatusLine(st->scratch,sizeof st->scratch,st->windowBt,++st->btWindows,0))st->out.put(st->scratch,st->reply);
             st->windowBt=0;st->btWindowAt=now;
@@ -182,13 +198,18 @@ private:
         core::biscuit::Band band=core::biscuit::Band::Both;
         core::ghostlink::ChannelFilter channels;
         uint32_t reply=1,cursor=0,sent=0,sweepAps=0,sweeps=0,sentBt=0,sinceBt=0;
-        bool btMode=false;uint32_t windowBt=0,btWindows=0,btWindowAt=0;
+        bool btMode=false,btToo=true;         // Bluetooth alone; devices among the networks.
+        char asked[24]{};bool refused=false;
+        bool coproc=false,classicTold=false;  // The phone asked for Classic; whether it was last told there is a radio for it.
+        uint32_t sentClassic=0,windowClassic=0,coprocAt=0;
+        uint32_t runs=0,windowBt=0,btWindows=0,btWindowAt=0;
         uint32_t connectedAt=0,lastSend=0,roundAt=0,advertisedAt=0,signalAt=0,notifyFails=0,held=0;
         volatile uint32_t timingAt=0;volatile uint8_t timingTries=0;
     };
     struct State {
         const char* product="Board";const char* board="Board";ApProvider provider=nullptr;
         BtProvider btProvider=nullptr;uint8_t btOneIn=4;
+        bool classicHeard=false;              // Written and read in the product loop.
         Session* session=nullptr;bool registered=false;char name[24]{},biscuitName[24]{};
         App requestedApp=App::WarDriveGo;
         bool requestedOn=false,visibilityReady=false;
@@ -325,7 +346,8 @@ private:
         st->out.clear();st->command.reset();st->greeted=false;st->timeSynced=false;
         st->timeRequestedAt=now;st->band=core::biscuit::Band::Both;
         st->reply=1;st->cursor=0;st->sent=0;st->sentBt=0;st->sinceBt=0;st->sweepAps=0;st->sweeps=0;
-        st->btMode=false;st->windowBt=0;st->btWindows=0;st->btWindowAt=now;    // Every connection begins on networks.
+        st->btMode=false;st->btToo=true;st->windowBt=0;st->btWindows=0;st->btWindowAt=now;    // Every connection begins on networks.
+        st->coproc=false;st->classicTold=s.classicHeard;st->sentClassic=0;st->windowClassic=0;st->coprocAt=now;    // And without Classic, until it asks.
         st->channels=core::ghostlink::ChannelFilter{};st->roundDone=false;st->connectedAt=now;
         s.streaming=false;
     }
@@ -408,7 +430,9 @@ private:
         core::ghostlink::Bt bt;
         if(s.btProvider(bt,now)<=0)return false;
         st->sinceBt=0;
-        if(core::ghostlink::btLine(st->scratch,sizeof st->scratch,bt) && st->out.put(st->scratch,st->reply)){++st->sentBt;++st->windowBt;}
+        const size_t size=s.activeApp.load()==App::Biscuit?core::biscuit::btLine(st->scratch,sizeof st->scratch,bt):
+                                                           core::ghostlink::btLine(st->scratch,sizeof st->scratch,bt);
+        if(size && st->out.put(st->scratch,st->reply)){++st->sentBt;++st->windowBt;if(bt.classic){++st->sentClassic;++st->windowClassic;}}
         return true;
     }
     // The mode, and that a stream of it has begun.
@@ -432,10 +456,21 @@ private:
             st->greeted=true;
             return;
         }
-        char caps[160];
-        if(core::ghostlink::capsLine(caps,sizeof caps,s.board,s.btProvider!=nullptr)){std::snprintf(st->scratch,sizeof st->scratch,"%s chans=auto\n",caps);st->out.put(st->scratch,st->reply);}
+        capsNow();
         modeLines();
         st->greeted=true;
+    }
+    // What this board can do, as it is now.
+    static void capsNow() {
+        State& s=state();Session* st=s.session;
+        char caps[176];
+        st->classicTold=s.classicHeard;
+        if(core::ghostlink::capsLine(caps,sizeof caps,s.board,s.btProvider!=nullptr,s.btProvider && s.classicHeard)){std::snprintf(st->scratch,sizeof st->scratch,"%s chans=auto\n",caps);st->out.put(st->scratch,st->reply);}
+    }
+    static void coprocNow(uint32_t now) {
+        State& s=state();Session* st=s.session;
+        if(core::ghostlink::coprocLine(st->scratch,sizeof st->scratch,s.classicHeard,st->windowClassic,st->sentClassic))st->out.put(st->scratch,st->reply);
+        st->windowClassic=0;st->coprocAt=now;
     }
     static void command(const Received& rx,uint32_t now) {
         using namespace core::ghostlink;
@@ -469,6 +504,8 @@ private:
                 s.streaming=true;st->cursor=0;st->roundDone=false;st->roundAt=now;
                 modeLines();
             }
+        } else if(parsed.action==COPROC && canBluetooth && (s.classicHeard || st->coproc)) {
+            st->coproc=true;coprocNow(now);
         } else if(parsed.action==STOP) {
             s.streaming=false;
             st->out.put("WD:END reason=stop\n",st->reply);
@@ -480,7 +517,9 @@ private:
     static void biscuitCommand(const Received& rx,uint32_t now) {
         using namespace core::biscuit;
         State& s=state();Session* st=s.session;
-        const auto cmd=parse(std::string_view(reinterpret_cast<const char*>(rx.data),rx.length));
+        auto cmd=parse(std::string_view(reinterpret_cast<const char*>(rx.data),rx.length));
+        if(cmd.action==core::biscuit::Action::Start && !cmd.networks && !s.btProvider)cmd.action=core::biscuit::Action::Unsupported;
+        if(cmd.name[0]){std::memcpy(st->asked,cmd.name,sizeof st->asked);st->refused=cmd.action==core::biscuit::Action::Unsupported;}
         switch(cmd.action) {
         case core::biscuit::Action::TimeSync:
             // Phone owns location and wall-clock time. Lookout's timestamps
@@ -489,7 +528,10 @@ private:
             return;
         case core::biscuit::Action::Start:
             core::ghostlink::discardUnsent(st->out);
-            st->band=cmd.band;st->cursor=0;st->sent=0;
+            // The app may say the same start again: only one after a stop, or another kind, is a new scan.
+            if(!s.streaming.load() || st->btMode==cmd.networks || st->btToo!=cmd.bluetooth)++st->runs;
+            setMode(!cmd.networks,now);st->btToo=cmd.bluetooth;
+            st->band=cmd.band;st->cursor=0;st->sent=0;st->sentBt=0;
             st->roundDone=false;st->roundAt=now;s.streaming=true;
             std::snprintf(st->scratch,sizeof st->scratch,"RSP:%s:OK\nSTATUS:2:Scan started: %s\n",cmd.name,cmd.name);
             break;

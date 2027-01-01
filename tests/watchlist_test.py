@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     out=io.StringIO()
     with contextlib.redirect_stdout(out):
         gen.main(base,supplements=[root/'data/watchlist_supplement.csv'])
-    assert 'entries[175]' in out.getvalue() and '0xC0,0xD3,0x91,0xE0' in out.getvalue()
+    assert 'entries[180]' in out.getvalue() and '0xC0,0xD3,0x91,0xE0' in out.getvalue()
     # A drop row takes a prefix out wherever it came from, and only that prefix.
     less=temp/'less.csv'
     less.write_text('oui,vendor,category,confidence,notes\n02:00:00,TEST MAKER,dashcam,drop,synthetic\n02:00:01,TEST MAKER,dashcam,high,synthetic\n')
@@ -39,13 +39,13 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     shipped=(root/'firmware/ws_c5_35/src/watchlist_data.h').read_text()
     lines=re.findall(r'\{\{[^}]*\},"([^"]*)",(\d+),skateboard::core::(\w+)\},\s*// ([a-z-]+)',shipped)
     families=[int(x) for x in re.search(r'families\[\d+\]=\{([^}]*)\}',shipped).group(1).split(',')]
-    assert len(lines)==len(families)==259
+    assert len(lines)==len(families)==264
     # What each maker makes, for the alert's row: one for every entry, by the category beside it.
     said=[int(x) for x in re.search(r'kinds\[\d+\]=\{([^}]*)\}',shipped).group(1).split(',')]
     words=re.search(r'words\[kindCount\]=\{([^}]*)\}',(root/'src/alert_family.h').read_text()).group(1).replace('"','').split(',')
     wanted={'alpr':'PLATE READER','bodycam':'BODY CAM','ip-camera':'CAMERA','dashcam':'DASH CAM','action-cam':'ACTION CAM','drone':'DRONE',
-            'vehicle':'VEHICLE','radio':'RADIO','radar':'RADAR','lightbar':'LIGHTBAR','sensor':'SENSOR'}
-    assert len(said)==259 and all(words[kind]==wanted[category] for (_,_,_,category),kind in zip(lines,said))
+            'vehicle':'VEHICLE','radio':'RADIO','radar':'RADAR','lightbar':'LIGHTBAR','sensor':'SENSOR','train':'TRAIN GEAR','medical':'MEDICAL GEAR'}
+    assert len(said)==264 and all(words[kind]==wanted[category] for (_,_,_,category),kind in zip(lines,said))
     assert all(family==6 for (_,_,_,category),family in zip(lines,families) if category in('radio','radar','lightbar','sensor'))
     kinds={}
     for (label,bits,tier,category),family in zip(lines,families):
@@ -222,4 +222,4 @@ int main(){
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-I'+str(root),
                     '-I'+str(root/'kit/include'),'-I'+str(root/'src'),str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('watchlist: Samsara, Flipper and Pineapple HIGH; routers mark the row; tracker policy unchanged; cameras: dash and action alert, fixed mark the row; 259 prefixes')
+print('watchlist: Samsara, Flipper and Pineapple HIGH; routers mark the row; tracker policy unchanged; cameras: dash and action alert, fixed mark the row; 264 prefixes')

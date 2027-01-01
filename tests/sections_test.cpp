@@ -189,6 +189,7 @@ int main() {
             b.tap(b.chip());assert(app.page()==AlertsApp::Alert && app.focusKey()==original);
             b.tap(b.chip());assert(app.page()==AlertsApp::Alerts && app.scrollOffset()==listOffset);
             assert(!std::strcmp(app.frameModel().title,"OLD HIGH"));
+            assert(app.rested());app.live(alerts.data(),alerts.size());        // It kept its rows under that finger: in its own order again.
             // If the touched match disappears, releasing over its replacement does nothing.
             g=b.input.generation();runtime.pointer({PointerPhase::Down,p,g});
             alerts[slot].key=999;app.live(alerts.data(),alerts.size());

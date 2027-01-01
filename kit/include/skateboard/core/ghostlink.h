@@ -28,9 +28,11 @@ constexpr const char* FW_VERSION = "99.99.99";
 // The capabilities line sent on connect. `board` is the name the phone shows for the board:
 // letters, digits and underscores. `bluetooth`: the board has Bluetooth devices to send, and
 // answers the phone's switch to them (BLUETOOTH below).
-inline size_t capsLine(char* out, size_t cap, const char* board, bool bluetooth = false) {
-    const int k = snprintf(out, cap, "WD:CAPS fw=%s chip=esp32c5 bands=2g,5g ota=0 bt=%u gps=0 cap=0 usb=0 board_name=%s link=ble",
-                           FW_VERSION, bluetooth ? 1u : 0u, board);
+// `classic`: a radio that hears Bluetooth Classic works for the board now. The contract (1.6.8) calls such a
+// radio the board's co-processor and its mode `btc`; an application that knows it then asks with `coproc`.
+inline size_t capsLine(char* out, size_t cap, const char* board, bool bluetooth = false, bool classic = false) {
+    const int k = snprintf(out, cap, "WD:CAPS fw=%s chip=esp32c5 bands=2g,5g ota=0 bt=%u gps=0 cap=0 usb=0 board_name=%s %slink=ble",
+                           FW_VERSION, bluetooth ? 1u : 0u, board, classic ? "coproc=btc " : "");
     if (k < 0 || size_t(k) >= cap) { if (cap) out[0] = 0; return 0; }
     return size_t(k);
 }
@@ -119,7 +121,9 @@ struct Command {
 // BLUETOOTH is the phone's switch between what it is sent: `mode` says which way, or KEEP to
 // be told the mode. START carries WIFI when the command named Wi-Fi, BT when it named
 // Bluetooth, and KEEP for a start in whatever mode the board is in.
-enum Action { INVALID, START, STOP, IDENTITY, UNSUPPORTED, BLUETOOTH };
+// COPROC is the phone asking for the second radio's results, Bluetooth Classic here. Asking for a mode counts as
+// asking too; the mode is not the phone's to change, and the answer says which it is.
+enum Action { INVALID, START, STOP, IDENTITY, UNSUPPORTED, BLUETOOTH, COPROC };
 enum Mode { KEEP, WIFI, BT };
 struct ChannelFilter {
     bool enabled = false;
@@ -146,6 +150,7 @@ inline Parsed parse(const char* input) {
     else if (!strcmp(s, "bt on")) { r.action = BLUETOOTH; r.mode = BT; }
     else if (!strcmp(s, "bt off")) { r.action = BLUETOOTH; r.mode = WIFI; }
     else if (!strcmp(s, "bt")) r.action = BLUETOOTH;
+    else if (!strcmp(s, "coproc") || !strcmp(s, "coproc mode btc") || !strcmp(s, "coproc mode wifi") || !strcmp(s, "coproc mode off")) r.action = COPROC;
     else if (!strncmp(s, "wdstream start -wifi -ch ", sizeof("wdstream start -wifi -ch ") - 1)) {
         const char* p = s + sizeof("wdstream start -wifi -ch ") - 1;
         if (!*p) return r;
@@ -199,6 +204,10 @@ struct Bt {
     uint16_t company = 0;            // The maker number in its advertisement.
     bool     connectable = false;
     uint32_t at = 0;                 // ms timestamp (last heard)
+    // Heard by Bluetooth Classic alone. It goes only to an application that asked (COPROC): one that does not know
+    // the word would keep it as low energy.
+    bool     classic = false;
+    uint32_t deviceClass = 0x1F00;   // What it says it is; 0x1F00 is the standard's own "no kind given".
 };
 
 inline size_t btLine(char* out, size_t cap, const Bt& b) {
@@ -206,11 +215,13 @@ inline size_t btLine(char* out, size_t cap, const Bt& b) {
     size_t n = 0; const char* h = "0123456789abcdef";
     while (n < sizeof b.name && b.name[n]) { const uint8_t c = b.name[n]; hex[n * 2] = h[c >> 4]; hex[n * 2 + 1] = h[c & 15]; ++n; }
     hex[n * 2] = 0;
-    if (b.hasCompany) snprintf(mfg, sizeof mfg, "%04X", unsigned(b.company));
+    if (b.hasCompany && !b.classic) snprintf(mfg, sizeof mfg, "%04X", unsigned(b.company));
+    char kind[40] = "";
+    if (b.classic) snprintf(kind, sizeof kind, " kind=classic cod=%06lx src=coproc", (unsigned long)(b.deviceClass & 0xFFFFFF));
     const int k = snprintf(out, cap,
-        "WD:BT ts=%lu mac=%02X:%02X:%02X:%02X:%02X:%02X type=%s rssi=%d name_hex=%s mfg=%s conn=%u\n",
+        "WD:BT ts=%lu mac=%02X:%02X:%02X:%02X:%02X:%02X type=%s rssi=%d name_hex=%s mfg=%s conn=%u%s\n",
         (unsigned long)b.at, b.mac[0], b.mac[1], b.mac[2], b.mac[3], b.mac[4], b.mac[5],
-        b.random ? "random" : "public", int(b.rssi), hex, mfg, b.connectable ? 1u : 0u);
+        b.random && !b.classic ? "random" : "public", int(b.rssi), hex, mfg, b.connectable && !b.classic ? 1u : 0u, kind);
     if (k < 0 || size_t(k) >= cap) { if (cap) out[0] = 0; return 0; }
     return size_t(k);
 }
@@ -237,6 +248,16 @@ constexpr uint32_t BT_WINDOW_MS = 10000;
 inline size_t btStatusLine(char* out, size_t cap, uint32_t devices, uint32_t windows, uint32_t dropped) {
     const int k = snprintf(out, cap, "WD:STATUS bt=%lu scans=%lu dropped=%lu\n",
                            (unsigned long)devices, (unsigned long)windows, (unsigned long)dropped);
+    if (k < 0 || size_t(k) >= cap) { if (cap) out[0] = 0; return 0; }
+    return size_t(k);
+}
+
+// The second radio's state, to an application that asked: on asking, and every COPROC_MS while it stays. `n`
+// devices since the last such line, `total` since it asked. `heard`: that radio works for the board now.
+constexpr uint32_t COPROC_MS = 15000;
+inline size_t coprocLine(char* out, size_t cap, bool heard, uint32_t n, uint32_t total) {
+    const int k = snprintf(out, cap, "WD:COPROC mode=btc state=%s n=%lu total=%lu dropped=0 fw=%s\n", heard ? "scan" : "idle",
+                           (unsigned long)n, (unsigned long)total, FW_VERSION);
     if (k < 0 || size_t(k) >= cap) { if (cap) out[0] = 0; return 0; }
     return size_t(k);
 }

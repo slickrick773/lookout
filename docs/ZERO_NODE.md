@@ -39,10 +39,14 @@ nothing Classic, and does as PASSIVE SCAN says for Low Energy.
 
 After that it takes updates by radio like any node, from the card of either handheld.
 
-## What it does not do yet
+## Recording, phone and FIND
 
-- A Classic device is not among a recording's devices, and is not sent to the phone.
-- FIND does not follow a device heard only over Classic.
+From v0.11.0, on either handheld:
+
+- **Recordings** have the Classic devices, as type BT in the WiGLE file.
+- **WarDriveGo and Biscuit** get them with the rest.
+- **FIND** follows one: NEARBY, BLE, tap a row that says **BT**, FIND. Carry the node with you: the reading says how near the device is to it, not to the
+  handheld. It comes about every twelve seconds, and only while the device answers, which for most is while it is being paired.
 
 ## Build it
 

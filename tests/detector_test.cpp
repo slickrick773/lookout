@@ -207,7 +207,7 @@ int main() {
         for(std::size_t i=0;i<bleWatchShipped;++i) {
             const auto& e=bleWatchShippedEntries[i];
             assert(e.label[0] && std::strlen(e.label)<=14);
-            assert(list.matchBle(e.company,e.nameShape==recon::nameDatedSerial?"2091500001":e.nameStarts,e.service,e.makerData)==i+1);
+            assert(list.matchBle(e.company,e.nameShape==recon::nameDatedSerial?"2091500001":e.nameShape==recon::nameEightMore?(std::string(e.nameStarts)+"TEST0001").c_str():e.nameStarts,e.service,e.makerData)==i+1);
         }
         // What the new lines are for, and what they leave alone.
         auto label=[&](uint16_t company,uint16_t service){return list.label(list.matchBle(company,"",service));};
@@ -226,17 +226,17 @@ int main() {
         assert(!std::strcmp(label(0x01AB,0xFD5F),"CAM GLASSES") && !*label(0x01AB,0) && !*label(0x058E,0));   // Meta's maker number alone: a headset.
         assert(!std::strcmp(label(0x0D53,0),"SMART GLASSES") && !std::strcmp(label(recon::noCompany,0x3300),"GUNSHOT SENSOR"));
         {   // Camera glasses, made-up addresses.
-            // Meta's service alone, or Luxottica's number alone, marks; both at once are HIGH.
-            const auto glasses=list.matchBle(0x01AB,"",0xFD5F);assert(list.tier(glasses)==recon::watchCorroborate);
+            // Meta's service alone, or Luxottica's number alone, marks; both at once are HIGH. Meta's number and its service: MED.
+            const auto glasses=list.matchBle(0x01AB,"",0xFD5F);assert(list.tier(glasses)==recon::watchWarn && list.tier(list.matchBle(recon::noCompany,"",0xFD5F))==recon::watchCorroborate);
             lookout::DeviceTracker near;near.watch(&list);
             lookout::DeviceTracker::Sighting pair{{0x42,0,0,0,0,7},"",true,0x01AB,-84};pair.service=0xFD5F;
-            assert(near.pass(&pair,1,1000) && near.matched()==1 && near.warned()==0 && near.alerted()==0);
+            assert(near.pass(&pair,1,1000) && near.matched()==1 && near.warned()==1 && near.alerted()==0);
             lookout::DeviceTracker::Sighting headset{{0x42,0,0,0,0,8},"",true,0x01AB,-60};
-            assert(near.pass(&headset,1,2000) && near.matched()==1 && near.warned()==0);   // The maker alone: nothing.
+            assert(near.pass(&headset,1,2000) && near.matched()==1 && near.warned()==1);   // The maker alone: nothing.
             for(uint16_t maker:{0x03C2,0x060C})assert(list.tier(list.matchBle(maker,"",0))==recon::watchWarn);
             assert(list.tier(list.matchBle(recon::noCompany,"",0xFE45))==recon::watchWarn);
             lookout::DeviceTracker::Sighting smart{{0x42,0,0,0,0,9},"",true,0x0D53,-70};
-            assert(near.pass(&smart,1,3000) && near.matched()==2 && near.warned()==0 && near.alerted()==0);
+            assert(near.pass(&smart,1,3000) && near.matched()==2 && near.warned()==1 && near.alerted()==0);
             smart.address[5]=10;smart.service=0xFD5F;
             assert(near.pass(&smart,1,4000) && near.matched()==3 && near.alerted()==1);
             const auto both=list.matchBle(0x0D53,"",0xFD5F);assert(!std::strcmp(list.label(both),"CAM GLASSES") && list.tier(both)==recon::watchAlert);
@@ -369,7 +369,13 @@ int main() {
             }
             assert(tags==2);
         }
-        assert(bleWatchShipped==87); // Motive's three among them. Flock's battery pack, three lines, is in tests/watchlist_test.py.
+        {   // KARR's alarm and MeshCore's radios, made-up numbers: the row is marked and nothing is told.
+            for(const char* name:{"QT 00000001","DR TEST0001"}){const auto w=list.matchBle(recon::noCompany,name);assert(w && !std::strcmp(list.label(w),"KARR ALARM") && list.tier(w)==recon::watchCorroborate);}
+            for(const char* name:{"QT","QT ","QT Speaker","DR Test","DR 0000001","DR 000000011","QT0000001","qt 00000001","XQT 00000001"})assert(!list.matchBle(recon::noCompany,name));
+            const auto mesh=list.matchBle(recon::noCompany,"MeshCore-TEST");assert(mesh && !std::strcmp(list.label(mesh),"MESHCORE") && list.tier(mesh)==recon::watchCorroborate && !list.matchBle(recon::noCompany,"MeshCore"));
+            assert(lookout::family::ofLabel("KARR ALARM")==lookout::family::Vehicles && lookout::family::ofLabel("MESHCORE")==lookout::family::Gear);
+        }
+        assert(bleWatchShipped==91); // Motive's three among them. Flock's battery pack, three lines, is in tests/watchlist_test.py.
     }
     std::printf("tracker: %u passes published, %u lost, %u reads, 0 torn, %u replaced\n",tracker.published(),tracker.dropped(),reads.load(),tracker.replaced());
     }
@@ -1348,6 +1354,22 @@ int main() {
         app.huntClock(ms+300);assert(app.finderModel().dial.mark==-1 && std::strncmp(app.finderModel().trend,"TURN",4));
         app.open(A::Alerts);assert(!app.wantsTurn());
     }
+    {   // ALERTS rests after a scroll: its rows on screen stay where they are, whatever comes, and then it asks for its order again.
+        using A=lookout::AlertsApp;
+        skateboard::Input input;A app(input,{480,274});
+        static A::LiveAlert list[12];
+        for(int i=0;i<12;++i){auto& a=list[i];a=A::LiveAlert{};a.key=100+i;a.kind="BLE";a.ble=true;a.signal=-50;a.address[0]=0x02;a.address[5]=uint8_t(i);a.heardAtMs=1000;std::snprintf(a.why,sizeof a.why,"ROW %d",i);}
+        app.open(A::Alerts);app.huntClock(1000);app.live(list,12);
+        const auto send=[&](skateboard::PointerPhase phase,skateboard::Point at){if(const auto action=app.dispatch({phase,at,input.generation()},true))app.perform(action);};
+        const auto v=app.scrollViewport();const skateboard::Point low{v.x+v.w/2,v.y+v.h-6},high{low.x,v.y+6};
+        send(skateboard::PointerPhase::Down,low);send(skateboard::PointerPhase::Move,high);send(skateboard::PointerPhase::Up,high);
+        const auto from=app.listModel().windowFirst;const auto key=app.listed(from)->key,next=app.listed(from+1)->key;
+        std::reverse(list,list+12);app.huntClock(2000);app.live(list,12);
+        assert(app.listed(from)->key==key && app.listed(from+1)->key==next && app.count()==12 && !app.rested());
+        for(int i=0;i<12;++i)assert(app.findMatch(100+i));                    // None is lost or twice there.
+        app.huntClock(2600);assert(app.rested() && !app.rested());
+        app.live(list,12);for(int i=0;i<12;++i)assert(app.listed(i)->key==list[i].key);
+    }
     {   // The FIND tab beside ALERTS asks which one and never picks; with none, it says so.
         using A=lookout::AlertsApp;
         skateboard::Input input;A app(input,{480,320});
@@ -1401,6 +1423,20 @@ int main() {
             assert(app.huntSignal(-60,9999) && app.huntLevel()==70);
             app.huntClock(12999);assert(app.huntLevel()==-1);
             assert(app.huntSignal(-60,12999) && app.huntLevel()==70);
+            {   // One heard by Classic alone: no radio here follows it, its list gives a reading now and then, and each is beeped for a moment.
+                app.huntDevice("TEST CLASSIC",a.address,-70,13000,true);app.huntClock(13000);
+                uint8_t at[6];assert(!app.huntTarget(at) && app.findsClassic() && app.findClassicTarget(at) && at[5]==1 && app.huntLevel()==50);
+                app.huntClock(16000);assert(app.huntLevel()==-1 && !app.huntLost());
+                app.classicHeard(-50,14000);assert(app.finder().readings()==1);             // The same one, read again.
+                app.huntClock(25000);app.classicHeard(-50,25000);assert(app.finder().readings()==2 && app.huntLevel()==90);
+                app.huntClock(69999);assert(!app.huntLost());app.huntClock(70000);assert(app.huntLost());
+                // An alert of that kind, the same, from the alert list.
+                app.open(A::Alerts);auto c=a;c.classic=true;c.heardAtMs=70000;c.signal=-60;app.live(&c,1);app.hunt(0);
+                assert(app.findsClassic() && !app.huntTarget(at) && !app.findClassicTarget(at) && app.huntLevel()==70);
+                c.heardAtMs=70900;app.live(&c,1);assert(app.finder().readings()==1);
+                c.heardAtMs=82000;app.huntClock(82000);app.live(&c,1);assert(app.finder().readings()==2);
+                app.huntClock(127000);assert(app.huntLost());app.huntClock(13000);
+            }
             // Wi-Fi follows the existing sixty-second stale-row threshold.
             app.open(A::Alerts);a.ble=false;a.heardAtMs=13000;
             app.huntClock(13000);app.live(&a,1);app.hunt(0);
@@ -1536,7 +1572,12 @@ int main() {
             (lookout::family::ofLabel(list.label(w))==lookout::family::Cameras?cameras:other)++;
         }
         assert(cameras==4 && other==1);                                      // The attack tool is in no family: always told.
-        assert(lookout::nameWatchShipped==21 && !std::strcmp(lookout::nameWatchShippedEntries[20].label,"DRONE ID"));   // air events are not names.
+        {   // Cameras made to be hidden, by their own network: a medium alert in the cameras family; without the hyphen, nothing.
+            for(const char* name:{"GHBB-000000-TESTA","FHBB-000000-TESTA","bhcc-000000-testa"}){const auto w=list.matchName(name);
+                assert(w && !std::strcmp(list.label(w),"SPY CAMERA") && list.tier(w)==recon::watchWarn && lookout::family::ofLabel(list.label(w))==lookout::family::Cameras);}
+            for(const char* name:{"GHBB","GHBBTEST","XGHBB-0","HHBB-000000"})assert(!list.matchName(name));
+        }
+        assert(lookout::nameWatchShipped==24 && !std::strcmp(lookout::nameWatchShippedEntries[23].label,"DRONE ID"));   // air events are not names.
         {   // Dash and action cameras by the name of their own network: an alert, in the cameras family; one letter off, or a name that only looks alike, is nothing.
             static NetworkTracker cams;cams.watch(&list);
             const S road[]={{{0x02,0,0,0,9,1},"BlackVue750X-TEST01",6,20,1,-50},{{0x02,0,0,0,9,2},"viofo_a129_test",36,20,1,-50},{{0x02,0,0,0,9,3},"70mai_TEST_0001",1,20,1,-50},

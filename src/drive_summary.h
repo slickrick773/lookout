@@ -176,7 +176,7 @@ private:
             good=high>=0 && low>=0 && (i==5 || line_[i*3+2]==':');
             address[i]=static_cast<uint8_t>(high*16+low);
         }
-        const bool bluetooth=good && !std::strcmp(fields[13],"BLE");
+        const bool bluetooth=good && (!std::strcmp(fields[13],"BLE") || !std::strcmp(fields[13],"BT"));
         if(!good || (!bluetooth && std::strcmp(fields[13],"WIFI"))){++strange_;return;}
         ++rows_;time(fields[3]);
         if(things_.add(address,bluetooth))++(bluetooth?devices_:networks_);

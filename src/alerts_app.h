@@ -7,6 +7,7 @@
 #include "skateboard/core/sightings.h"
 #include "handheld_data.h"
 #include "section_app.h"
+#include "list_rest.h"
 #include "direction.h"
 #include "drone_facts.h"
 #include "met_before.h"
@@ -189,17 +190,28 @@ public:
     // `folded`: how many more follow those, each in a group whose line is among them. They are on no list, but a
     // page open on one, a tap or a notice that means one, and RADAR's marks go on finding it.
     void live(const LiveAlert* list,std::size_t count,std::size_t folded=0) {
+        struct Line {uint32_t key;uint8_t group;};std::array<Line,maxRows> shown{};std::size_t shownCount=0;      // The rows on screen, for a list that rests.
+        const std::size_t shownFirst=listModel().windowFirst;
+        if(live_ && listing() && rest_.resting(huntNow_))for(;shownCount<std::min(listModel().windowCount,shown.size()) && shownFirst+shownCount<liveCount_;++shownCount)
+            shown[shownCount]={liveAlerts_[shownFirst+shownCount].key,liveAlerts_[shownFirst+shownCount].group};
         live_=true;liveCount_=std::min(count,liveCap);liveTotal_=std::min(count+folded,liveCap);
         // The holder's own device is seen whatever was acknowledged: without that its row lost MINE and its grey at
         // the next list, and ACK ALL stayed lit for it.
         for(std::size_t i=0;i<liveTotal_;++i){liveAlerts_[i]=list[i];const bool still=stillSeen(list[i]);liveAlerts_[i].seen=still || list[i].mine;}
+        // Resting, each row on screen stays where it is. What is new is told as ever, and has its place once the list is made again.
+        for(std::size_t k=0;k<shownCount && shownFirst+k<liveCount_;++k)for(std::size_t i=0;i<liveCount_;++i)
+            if(shown[k].group?liveAlerts_[i].group==shown[k].group:liveAlerts_[i].key==shown[k].key) {
+                if(i!=shownFirst+k){std::swap(liveAlerts_[i],liveAlerts_[shownFirst+k]);}
+                break;
+            }
+        kept_=kept_ || shownCount;
         if(pressedKey_ && !findMatch(pressedKey_))pressedKey_=0;
         for(std::size_t i=0;i<liveTotal_;++i)if(skateboard::core::bleSignalAvailable(liveAlerts_[i].signal))trail_.add(liveAlerts_[i].key,liveAlerts_[i].signal,liveAlerts_[i].heardAtMs);
         if((current_==Alert || current_==More) && selectedIndex()!=none)lastSelected_=liveAlerts_[selectedIndex()];
         if(current_==Hunt && !free_ && !findsBle()) {  // A table's reading of what is being found, when it is a new one. Never of a Bluetooth device.
             const std::size_t index=huntedIndex();
-            if(index!=none && liveAlerts_[index].heardAtMs!=tableReadAt_ && skateboard::core::bleSignalAvailable(liveAlerts_[index].signal))
-                {tableReadAt_=liveAlerts_[index].heardAtMs;finder_.add(liveAlerts_[index].signal,tableReadAt_);}
+            if(index!=none && (findsClassic()?classicNew(liveAlerts_[index].heardAtMs):liveAlerts_[index].heardAtMs!=tableReadAt_) && skateboard::core::bleSignalAvailable(liveAlerts_[index].signal))
+                {tableReadAt_=liveAlerts_[index].heardAtMs;classicCameAt_=huntNow_;finder_.add(liveAlerts_[index].signal,tableReadAt_);}
         }
         // A signal a product is following is fresher than the table's: it is kept while HUNT shows it.
         if(current_!=Hunt)following_=false;
@@ -243,12 +255,15 @@ public:
             }
         }
         const auto action=SectionApp::dispatch(event,ready);
+        rest_.touch(event.phase,liveScroll(action),huntNow_);
         // The toolkit validates the same row geometry, generation and drag intent.
         // Resolve the contact by its Down key even when the ranking changed under it.
         if(event.phase==skateboard::PointerPhase::Up && action>=RowBase && action<RowBase+liveCap)
             return pressedKey_?OpenPressedMatch:0;
         return action;
     }
+    // True once, when a list that rested while it was given anew rests no longer: it is to be given again, in its own order.
+    bool rested() {if(!kept_ || rest_.resting(huntNow_))return false;kept_=false;return true;}
     uint32_t focusKey() const {return current_==Alert || current_==More?selectedKey_:current_==Hunt && !free_?huntedKey_:0;}
     bool listing() const {return current_==Alerts || current_==Pick;}      // A page that lists the alerts.
     void history(bool on){history_=on;rebuild();}
@@ -274,7 +289,23 @@ public:
     // Hunt a Bluetooth device that is on no alert: one picked from a list of what is near. The
     // product follows it and gives its signal with huntSignal(); until then the meter shows nothing
     // (findsBle()). Leaving the HUNT page ends it.
-    void huntDevice(const char* name,const uint8_t address[6],int8_t dbm,uint32_t heardAtMs) {findFree(name,address,dbm,heardAtMs,false,0);}
+    // `classic`: one known by Bluetooth Classic alone. No radio of a handheld hears it: an ESP32-S31-Zero node asks, and
+    // what it says comes by the list, with classicHeard(). So its readings are far apart, and say how near it is to that node.
+    void huntDevice(const char* name,const uint8_t address[6],int8_t dbm,uint32_t heardAtMs,bool classic=false) {findFree(name,address,dbm,heardAtMs,false,0,classic);}
+    bool findsClassic() const {
+        if(huntingDevice())return freeClassic_;
+        if(current_!=Hunt || !live_)return false;
+        const std::size_t index=huntedIndex();return index!=none && liveAlerts_[index].ble && liveAlerts_[index].classic;
+    }
+    // One picked from a list, for whoever holds the list: an alert's own reading comes with live().
+    bool findClassicTarget(uint8_t out[6]) const {
+        if(!huntingDevice() || !freeClassic_)return false;
+        std::copy(freeAddress_,freeAddress_+6,out);return true;
+    }
+    void classicHeard(int8_t dbm,uint32_t heardAtMs) {
+        if(!huntingDevice() || !freeClassic_ || !classicNew(heardAtMs) || !skateboard::core::bleSignalAvailable(dbm))return;
+        tableReadAt_=followedAt_=freeTableAt_=heardAtMs;classicCameAt_=huntNow_;freeDbm_=dbm;finder_.add(dbm,heardAtMs);rebuild();
+    }
     // Find a Wi-Fi network or client that is on no alert: as huntDevice(), with the channel it
     // was heard on (0 if not known), for a product that can sit its radio there. The meter begins at the level given here.
     void findWifi(const char* name,const uint8_t address[6],uint8_t channel,int8_t dbm,uint32_t heardAtMs) {findFree(name,address,dbm,heardAtMs,true,channel);}
@@ -404,10 +435,10 @@ public:
     // meter. Otherwise -1. For a product that beeps faster as the level rises.
     // The live alert on the HUNT page, if it is a Bluetooth device still heard: its address.
     bool huntTarget(uint8_t out[6]) const {
-        if(huntingDevice()){if(freeWifi_)return false;std::copy(freeAddress_,freeAddress_+6,out);return true;}
+        if(huntingDevice()){if(freeWifi_ || freeClassic_)return false;std::copy(freeAddress_,freeAddress_+6,out);return true;}
         if(current_!=Hunt || !live_)return false;
         const std::size_t index=huntedIndex();
-        if(index==none || !liveAlerts_[index].ble)return false;
+        if(index==none || !liveAlerts_[index].ble || liveAlerts_[index].classic)return false;      // A Classic one says nothing unasked: nothing to follow.
         std::copy(liveAlerts_[index].address,liveAlerts_[index].address+6,out);
         return true;
     }
@@ -432,11 +463,11 @@ public:
     bool huntLost() const {
         if(current_!=Hunt)return false;
         if(findsBle())return !following_ || uint32_t(huntNow_-followedAt_)>=bleLostMs;
-        if(free_)return !skateboard::core::bleSignalAvailable(freeDbm_) || uint32_t(huntNow_-followedAt_)>=3000;
+        if(free_)return !skateboard::core::bleSignalAvailable(freeDbm_) || uint32_t(huntNow_-followedAt_)>=(freeClassic_?Finder::slow.lostMs:3000);
         if(!live_)return false;
         const auto index=huntedIndex();if(index==none)return false;
         const auto& a=liveAlerts_[index];
-        return !skateboard::core::bleSignalAvailable(a.signal) || uint32_t(huntNow_-(following_?followedAt_:a.heardAtMs))>=60000u;
+        return !skateboard::core::bleSignalAvailable(a.signal) || uint32_t(huntNow_-(following_?followedAt_:a.heardAtMs))>=(findsClassic()?Finder::slow.lostMs:60000u);
     }
     // Timestamp the advertisement itself; polling the same reading cannot renew it.
     // `steady` is a frame sent at one strength to everyone, such as a beacon. Others may be aimed or
@@ -461,6 +492,7 @@ public:
     }
     int huntLevel() const {
         if(huntLost())return -1;
+        if(findsClassic() && uint32_t(huntNow_-classicCameAt_)>=classicBeepMs)return -1;    // A few beeps for a reading, and quiet until the next: an old one is not beeped as news.
         if(huntingDevice())return std::max(0,std::min(100,(freeDbm_+95)*2));
         if(current_!=Hunt || !live_)return -1;
         const std::size_t index=huntedIndex();
@@ -696,21 +728,22 @@ protected:
             const bool away=!nothing && findBeyond();
             const bool beyond=away && findLend_!=FindLend::Asking && findLend_!=FindLend::Sitting;   // Followed after all, by another radio.
             const bool asking=away && findLend_==FindLend::Asking;
-            const bool lost=!nothing && (huntLost() || (beyond && free_));
+            const bool lost=!nothing && (huntLost() || (beyond && free_)),classic=!nothing && findsClassic();
             const bool begun=lost && findsBle() && !following_ && uint32_t(huntNow_-findingAt_)<bleLostMs;   // Not heard yet, and as yet no reason to say it cannot be.
             if(const int smooth=finder_.now(huntNow_))dbm=smooth;
             const int level=nothing || lost?0:Finder::level(dbm);
             const T trend=finder_.trend(huntNow_);
-            const char* word=nothing?(huntedKey_?"NO LONGER HEARD":"PICK SOMETHING"):beyond && (lost || trend==T::None)?(findLend_==FindLend::NoNode?"NO NODE TO LEND":findLend_==FindLend::GivenBack?"NODE GIVEN BACK":"THIS RADIO HAS NO 5 GHZ"):
+            const char* word=nothing?(huntedKey_?"NO LONGER HEARD":"PICK SOMETHING"):classic && !lost && trend==T::None?"CARRY THE S31-ZERO":beyond && (lost || trend==T::None)?(findLend_==FindLend::NoNode?"NO NODE TO LEND":findLend_==FindLend::GivenBack?"NODE GIVEN BACK":"THIS RADIO HAS NO 5 GHZ"):
                              asking && (lost || trend==T::None)?"ASKING A NODE":begun?"LISTENING":lost?"NOT HEARD":
                              trend==T::Warmer?"WARMER":trend==T::Colder?"COLDER":trend==T::Steady?"STEADY":"LISTENING";
             const R wordRole=nothing || lost?R::Muted:trend==T::Warmer?R::Success:trend==T::Colder?R::Warning:R::Text;
             traceBuf_=finder_.trace(huntNow_);
             const char* best=finder_.bestDbm()?text("BEST %d dBm  %lu S AGO",finder_.bestDbm(),static_cast<unsigned long>(finder_.bestAgeMs(huntNow_)/1000)):"";
+            if(classic && finder_.bestDbm())best=text("S31-ZERO BEST %d dBm",finder_.bestDbm());
             if(beyond && free_){traceBuf_.fill(0);best=text("HEARD ON CH %u",static_cast<unsigned>(freeChannel_));}     // The list's one reading is not this page's.
             finderModel_={"",subject,nothing?"":beyond && free_?"NOT FOLLOWED":begun?"NOTHING YET":lost?"SIGNAL LOST":text("%d dBm",dbm),word,wordRole,level,
                           traceBuf_.data(),traceBuf_.size(),best,nothing || lost?R::Muted:level>=55?R::Danger:R::Warning,{}};
-            if(turnThere_ && !nothing) {
+            if(turnThere_ && !nothing && !classic) {
                 const auto& way=direction_.solve(huntNow_);
                 // Weakest to strongest of what was heard, by the way faced at the time.
                 float low=0,high=-200;
@@ -884,6 +917,7 @@ private:
     std::size_t selected_=0,hunted_=0,pending_=0,watchCount_=0;
     uint32_t acked_=0;int level_=30;
     uint32_t huntNow_=0,followedAt_=0,freeTableAt_=0;
+    ListRest rest_;bool kept_=false;
     int8_t followedDbm_=0;bool following_=false;
     Page huntFrom_=Alerts;         // Where the arrow on the hunt leads: the alert, or the list it was picked from. Alerts: out.
     bool free_=false;char freeName_[16]{};uint8_t freeAddress_[6]{};int8_t freeDbm_=0;
@@ -1014,13 +1048,16 @@ private:
     RadarView radarView_{};RadarPage radarPage_{radarView_};RadarFit radarFit_{};
     static constexpr uint32_t bleLostMs=3000;           // A Bluetooth device this long unheard is lost.
     uint32_t findingAt_=0;                              // When the page was opened on what it shows.
-    void startFinding(const LiveAlert& a) {startFinding(a.signal,a.heardAtMs,a.ble);}
-    void startFinding(int8_t dbm,uint32_t heardAtMs,bool ble) {
-        finder_.clear();tableReadAt_=heardAtMs;findingAt_=huntNow_;direction_.clear();steadyHeard_=turnedHeard_=upSet_=false;upAt_=facing_;
-        if(!ble && skateboard::core::bleSignalAvailable(dbm))finder_.add(dbm,heardAtMs);      // The list's own reading of a Bluetooth device is not this page's (findsBle()).
+    void startFinding(const LiveAlert& a) {startFinding(a.signal,a.heardAtMs,a.ble,a.ble && a.classic);}
+    // A list says its age in whole seconds, so one reading read twice may seem a second apart; two are never under eight.
+    bool classicNew(uint32_t heardAtMs) const {return int32_t(heardAtMs-tableReadAt_)>3000;}
+    static constexpr uint32_t classicBeepMs=3000;uint32_t classicCameAt_=0;bool freeClassic_=false;
+    void startFinding(int8_t dbm,uint32_t heardAtMs,bool ble,bool classic) {
+        classicCameAt_=heardAtMs;finder_.clear(classic?Finder::slow:Finder::quick);tableReadAt_=heardAtMs;findingAt_=huntNow_;direction_.clear();steadyHeard_=turnedHeard_=upSet_=false;upAt_=facing_;
+        if((!ble || classic) && skateboard::core::bleSignalAvailable(dbm))finder_.add(dbm,heardAtMs);      // The list's own reading of a Bluetooth device is not this page's (findsBle()).
     }
-    void findFree(const char* name,const uint8_t address[6],int8_t dbm,uint32_t heardAtMs,bool wifi,uint8_t channel) {
-        freeWifi_=wifi;freeChannel_=channel;startFinding(dbm,heardAtMs,!wifi);
+    void findFree(const char* name,const uint8_t address[6],int8_t dbm,uint32_t heardAtMs,bool wifi,uint8_t channel,bool classic=false) {
+        freeWifi_=wifi;freeClassic_=classic;freeChannel_=channel;startFinding(dbm,heardAtMs,!wifi,classic);
         freeTableAt_=heardAtMs;followedAt_=heardAtMs;following_=false;huntFrom_=Alerts;
         std::snprintf(freeName_,sizeof freeName_,"%s",name && name[0]?name:"UNNAMED");
         std::copy(address,address+6,freeAddress_);freeDbm_=dbm;free_=true;

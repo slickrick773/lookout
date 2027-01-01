@@ -20,6 +20,11 @@ size_t bluetooth(uint8_t* out,int devices) {
     for(int i=0;i<devices;++i){skateboard::core::BleHeard d;d.address[0]=0x06;d.address[5]=static_cast<uint8_t>(i);d.signal=-70;d.company=76;assert(w.add(d));}
     return w.size();
 }
+size_t classic(uint8_t* out,int8_t signal,uint32_t kind,bool known=true) {
+    link::ClassicWriter w(out,250);assert(w.begin(0,node));
+    skateboard::core::ClassicHeard d;d.address[0]=0x0A;d.address[5]=0x31;d.signal=signal;d.signalKnown=known;d.classKnown=kind!=skateboard::core::noDeviceClass;d.deviceClass=d.classKnown?kind:0;d.named("MADE UP",7,false);
+    assert(w.add(d));return w.size();
+}
 link::PositionNow said(bool fix,bool recording,uint32_t utc=1700000000) {
     link::PositionNow p;p.marks=static_cast<uint8_t>((fix?link::HasFix|link::HasTime:0)|(recording?link::Recording:0));
     if(fix){p.latitudeE7=5000000;p.longitudeE7=2500000;p.hdopTenths=12;p.utc=utc;}
@@ -116,6 +121,16 @@ int main() {
         p.speedCms=1000;p.marks&=static_cast<uint8_t>(~link::HasCourse);r.place(hand,p,1000);
         assert(r.stamp(4000,at) && at.latitude==0.5 && at.longitude==0.25);
         assert(r.stamp(1000+Record::placeGoodMs,at) && !r.stamp(1000+Record::placeGoodMs+1,at));
+    }
+    {   // Bluetooth Classic from a node: a row of type BT by the same rules, and counted with the Bluetooth rows.
+        static skateboard::core::RecordGate::Entry room[64];Record r(room,64);file.clear();
+        r.take(f,classic(f,-60,0x240418),0,900,keep);assert(file.empty() && r.counts().notRecording==1);
+        r.place(hand,said(true,true),1000);r.began();
+        r.take(f,classic(f,-60,0x240418,false),0,1100,keep);assert(file.empty() && !r.counts().bleRows);       // No strength: it waits for one.
+        r.take(f,classic(f,-60,0x240418),0,1200,keep);r.take(f,classic(f,-60,0x240418),0,1300,keep);
+        assert(r.counts().bleRows==1 && r.counts().classicRows==1 && r.counts().same==1 && !r.counts().bad);
+        assert(file=="0a:00:00:00:00:31,MADE UP,Headphones;10,2023-11-14 22:13:20,0,1048,-60,0.500000,0.250000,0.0,6.0,,,BT\n");
+        r.began();file.clear();r.take(f,classic(f,-60,skateboard::core::noDeviceClass),0,1400,keep);assert(file.find(",Uncategorized;10,")!=std::string::npos);
     }
     std::puts("manager record: pass");
 }

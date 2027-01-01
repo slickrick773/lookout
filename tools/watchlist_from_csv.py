@@ -16,11 +16,11 @@ import csv, sys
 from contextlib import ExitStack
 
 # The CSV's category to a family the settings page can turn off. Anything else is in none.
-FAMILY = {"alpr": 1, "bodycam": 1, "ip-camera": 1, "dashcam": 1, "action-cam": 1, "drone": 3, "vehicle": 4,
+FAMILY = {"alpr": 1, "bodycam": 1, "ip-camera": 1, "dashcam": 1, "action-cam": 1, "drone": 3, "vehicle": 4, "train": 4,
           "radio": 6, "radar": 6, "lightbar": 6, "sensor": 6}
 # The CSV's category to what an alert's row calls the thing (src/alert_family.h, in that order).
 KIND = {"alpr": 1, "bodycam": 2, "ip-camera": 3, "dashcam": 4, "action-cam": 5, "drone": 6, "vehicle": 7,
-        "radio": 8, "radar": 9, "lightbar": 10, "sensor": 11}
+        "radio": 8, "radar": 9, "lightbar": 10, "sensor": 11, "train": 12, "medical": 13}
 
 def main(path, raised=(), warned=(), supplements=()):
     rows = []

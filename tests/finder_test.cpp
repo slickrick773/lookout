@@ -30,6 +30,17 @@ int main() {
     assert(tr[59]==-60 && tr[55]==-75 && tr[56]==0 && tr[0]==0);
     tr=g.trace(12100+29000);assert(tr[1]==-60 || tr[0]==-60);
     tr=g.trace(12100+31000);for(auto v:tr)assert(v==0);       // All of it older than thirty seconds.
+    {   // A slow one: a reading every twelve seconds holds between two, tells nearer from farther, and is lost after forty-five.
+        Finder s;s.clear(Finder::slow);uint32_t at=100000;
+        s.add(-80,at);assert(s.now(at+13000)==-80 && s.now(at+20000)==-80 && s.trend(at+1000)==T::None && s.trend(at+30000)==T::None);
+        s.add(-70,at+12000);assert(s.trend(at+30000)==T::Warmer);s.clear(Finder::slow);s.add(-80,at);
+        for(int i=0;i<3;++i)s.add(-80,at+=12000);
+        assert(s.trend(at+1000)==T::Steady);
+        s.add(-60,at+=12000);s.add(-58,at+=12000);
+        assert(s.trend(at+1000)==T::Warmer && s.now(at+1000)>=-60 && s.heard(at+44000) && !s.heard(at+45000) && s.now(at+45000)==0);
+        int cells=0;for(auto v:s.trace(at))cells+=v!=0;assert(cells>=5 && s.trace(at)[59]==-58);
+        s.clear();s.add(-70,at);assert(!s.heard(at+3100));                     // And the quick one again.
+    }
     assert(Finder::level(-95)==0 && Finder::level(-45)==100 && Finder::level(-70)==50 && Finder::level(0)==0);
     std::printf("finder: now, trend, best, trace and lost from one device's readings\n");
 }

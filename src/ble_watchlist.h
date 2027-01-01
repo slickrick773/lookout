@@ -26,6 +26,13 @@ inline constexpr recon::BleWatchEntry bleWatchShippedEntries[]={
     {recon::noCompany,"Flipper","FLIPPER",recon::watchAlert},
     {recon::noCompany,"Meshtastic","MESHTASTIC",recon::watchCorroborate},
     {recon::noCompany,"WardriveESP","WARDRIVE RIG",recon::watchCorroborate},
+    // MeshCore's radios, by the start its firmware gives the name. Some send the name only when asked, which a
+    // passive scan does not do.
+    {recon::noCompany,"MeshCore-","MESHCORE",recon::watchCorroborate},
+    // KARR, an alarm and immobilizer that dealers fit in cars: "QT " or "DR " and eight more, as published in a
+    // study of car remotes (USENIX Security 2026). Marked only: it is in a great many ordinary cars.
+    {recon::noCompany,"QT ","KARR ALARM",recon::watchCorroborate,0,0xFFFF,0,recon::nameEightMore},
+    {recon::noCompany,"DR ","KARR ALARM",recon::watchCorroborate,0,0xFFFF,0,recon::nameEightMore},
     // Serial services used by Flipper Zero variants; stronger identity than a changeable name.
     // Compared with SquachWatch's source; not yet board-verified by Lookout. 0x3080 is the same for
     // one that does not say its colour. The maker number is registered to Flipper Devices.
@@ -107,7 +114,7 @@ inline constexpr recon::BleWatchEntry bleWatchShippedEntries[]={
     // device with the maker's registered address. An alert, as that address is.
     {recon::noCompany,"Axon Device","AXON GEAR",recon::watchAlert},
     // Glasses with cameras. 0xFD5F is registered to Meta Platforms Technologies; that it is what
-    // the camera glasses send is from field reports. Meta's general maker number is left out:
+    // the camera glasses send is from field reports. Meta's general maker number alone is left out:
     // its headsets send it too. The other three are makers of glasses, registered: Luxottica,
     // Snapchat, Vuzix; and Snapchat's service. Snapchat's lines and Vuzix's are medium alerts.
     //
@@ -116,6 +123,9 @@ inline constexpr recon::BleWatchEntry bleWatchShippedEntries[]={
     // too. The two brands by name are MED.
     //
     {0x0D53,"","CAM GLASSES",recon::watchAlert,0xFD5F},
+    // Meta's maker number and its service together: MED, from one published capture of its camera glasses being
+    // switched on. Its headsets may send the same.
+    {0x01AB,"","CAM GLASSES",recon::watchWarn,0xFD5F},
     {recon::noCompany,"Ray-Ban","CAM GLASSES",recon::watchWarn},
     {recon::noCompany,"Oakley","CAM GLASSES",recon::watchWarn},
     {recon::noCompany,"","CAM GLASSES",recon::watchCorroborate,0xFD5F},

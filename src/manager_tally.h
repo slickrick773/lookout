@@ -49,7 +49,7 @@ public:
     void kept(const char* text,std::size_t length) {
         uint8_t address[6];
         if(!open_ || !this->address(text,length,address))return;
-        const bool wifi=ends(text,length,",WIFI\n"),bluetooth=!wifi && ends(text,length,",BLE\n");
+        const bool wifi=ends(text,length,",WIFI\n"),bluetooth=!wifi && (ends(text,length,",BLE\n") || ends(text,length,",BT\n"));
         if(!wifi && !bluetooth)return;
         if(things_->add(address,bluetooth))++(bluetooth?devices_:networks_);
     }
