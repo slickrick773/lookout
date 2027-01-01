@@ -1,14 +1,21 @@
 # Lookout on the 4.3" handheld
 
-The big screen for the car or the desk: a Waveshare ESP32-S31-Touch-LCD-4.3C, 800 by 480. It runs the radio nodes, shows
-Lookout's pages with room to read them, and draws your drive on a map.
+The big screen for the car or the desk: a Waveshare ESP32-S31-Touch-LCD-4.3C, 800 by 480. **It runs on its own.**
+
+![HOME with nothing else on](releases/v0.10.0/alone-home.png)
+
+**Alone** it lists Wi-Fi on 2.4 GHz and Bluetooth, alerts on what is on the watch list, and has FIND, RADAR and SPECTRUM.
+There is nothing to set up: flash it and turn it on. With no node on, Home says 2.4 ONLY.
+
+**You can wardrive with it alone,** with WarDriveGo or Biscuit on your phone: it streams what it hears, and the phone adds the place and keeps the log. It needs no GPS and no card
+for this. [How to turn it on](../README.md#wardrive-with-your-phone).
+
+**With more boards** it does more. Radio nodes give it 5 GHz. It has no GPS, so a 3.5" handheld close by gives it your position, and then it records drives on its card, follows
+you on the map and warns before mapped cameras.
 
 ![HOME, DRIVE on a map, NODES and RADAR](releases/v0.10.0/board-sheet.png)
 
-Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
-
-It works alone: Wi-Fi on 2.4 GHz, Bluetooth, their alerts, and the stream to your phone. For 5 GHz add radio nodes. It has no GPS, so to record drives on its card, follow you on the map or
-warn of mapped cameras it needs a 3.5" handheld close by.
+Here it has twelve nodes and a 3.5" handheld beside it. Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 ## What it needs
 
@@ -16,7 +23,7 @@ warn of mapped cameras it needs a 3.5" handheld close by.
 | --- | --- |
 | Alerts from Bluetooth, SPECTRUM on 2.4 GHz | The board alone |
 | The Wi-Fi list, CLIENTS, PROBES and Wi-Fi alerts, 2.4 GHz | The board alone; with radio nodes on, they do it and hear far more |
-| Streaming to WarDriveGo or Biscuit | The board and your phone. No GPS on the board: the phone adds the place |
+| Wardriving with WarDriveGo or Biscuit | The board and your phone, which adds the place |
 | 5 GHz networks in the lists, alerts and recordings | A radio node with 5 GHz, or a Lookout 3.5" handheld close by with NODES and SHARE POSITION on and TAKE ALL off |
 | 5 GHz on SPECTRUM and FIND | A radio node with 5 GHz on build 28 or later, such as the XIAO ESP32-C5, or that same 3.5" handheld |
 | A place, a recording, the map following you | A Lookout 3.5" handheld with a GPS fix, NODES + PHONE, SHARE POSITION on, close by |
@@ -39,6 +46,10 @@ joins or a 3.5" handheld hands over what it scans. A recording's Wi-Fi rows stil
 It takes a few minutes. The page saves the board's first 64 KB to your downloads first; that file holds its settings, so keep it private.
 
 ## Set it up
+
+**On its own:** turn it on. That is all. A card is optional: it holds the makers' names, updates and logs.
+
+**With nodes, or a 3.5" handheld beside it:**
 
 1. Card in, power on.
 2. On the board: **NODES** is already on when it is new (SETTINGS, NODES + PHONE). Nodes with no board yet join as they call in, up to 32 of them.

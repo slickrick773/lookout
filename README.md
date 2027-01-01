@@ -2,36 +2,47 @@
 
 They have been watching you for years. Lookout watches back.
 
-A handheld that listens to Wi-Fi (2.4 and 5 GHz) and Bluetooth and tells you when a plate reader, camera, tracker or drone it knows is near.
+A handheld that listens to Wi-Fi and Bluetooth and tells you when a plate reader, camera, tracker or drone it knows is near.
 It says what matched and why. A match is a reason to look, not proof.
 
-**Two ways it finds a camera:**
+**It runs on two handhelds, the 3.5" and the 4.3". You need only one: each works on its own.**
 
-- **It hears it:** the camera's Wi-Fi or Bluetooth, when you are near.
-- **It is on your map:** with a GPS and [a file you make](docs/MAPS.md), it warns you before a plate reader, police camera or city camera that volunteers
-  have mapped, even one that sends nothing.
-
-A silent camera that nobody has mapped gets past both, so no alert does not mean that nothing is there.
-
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [All files of v0.10.0](../../releases/latest) (to start you do not need them) · [Release notes](docs/releases/v0.10.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.10.0.md) · [All files of v0.10.0](../../releases/latest) (to start you do not need them) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
-<img src="docs/releases/v0.3.0/home.png" width="30%" alt="Home: a plate reader heard nearby, and what else is around">
-<img src="docs/releases/v0.3.0/alert.png" width="30%" alt="The alert: a plate reader, how strong, and that its maker's address gave it away">
+<img src="docs/releases/v0.3.0/home.png" width="24%" alt="The 3.5&quot; handheld's Home: a plate reader heard nearby, and what else is around">
+<img src="docs/releases/v0.10.0/alone-home.png" width="60%" alt="The 4.3&quot; handheld's Home, on its own: the same alerts on a bigger screen">
 </p>
-<p align="center"><sub>Drawn from the real pages, with made-up devices.</sub></p>
+<p align="center"><sub>HOME on the 3.5" handheld, and on the 4.3" handheld running alone. Drawn from the real pages, with made-up devices.</sub></p>
+
+## Pick your handheld
+
+| On its own | 3.5" handheld | 4.3" handheld |
+| --- | --- | --- |
+| Board | [Waveshare ESP32-C5-Touch-LCD-3.5](https://www.waveshare.com/esp32-c5-touch-lcd-3.5.htm) | [Waveshare ESP32-S31-Touch-LCD-4.3C](https://www.waveshare.com/esp32-s31-touch-lcd-4.3c.htm) |
+| Wi-Fi | 2.4 and 5 GHz | 2.4 GHz |
+| Bluetooth, alerts, the watch list | Yes | Yes |
+| FIND, RADAR, SPECTRUM, the lists | Yes | Yes |
+| **Wardrive with your phone,** in WarDriveGo or Biscuit | Yes | Yes, no GPS needed: the phone has one |
+| GPS | Add one | No |
+| Records drives on its own card, follows you on a map, warns before a mapped camera | Yes, with the GPS and a card | No: these need your position |
+| Good for | Carrying, and drives without a phone | The car or the desk |
+
+**You can wardrive with the 4.3" handheld alone.** It streams the networks and Bluetooth devices it hears to WarDriveGo or Biscuit, and the phone adds the place
+and keeps the log. [Turn it on](#wardrive-with-your-phone). Alone, its Wi-Fi is 2.4 GHz only.
+
+**What the 4.3" handheld lacks, other boards can add.** [Radio nodes](#if-you-add-boards) give it 5 GHz. A 3.5" handheld close by gives it your position, and with
+that it records, follows you on the map and warns before mapped cameras too. [More on the 4.3" handheld](docs/BOARD_43.md).
 
 ## Start here
 
-Lookout runs on two handhelds, and either works alone. These steps are for the **3.5" handheld**: 2.4 and 5 GHz, and it takes a GPS. The **4.3" handheld**
-has a bigger screen. [Alone it gives 2.4 GHz and Bluetooth alerts](docs/BOARD_43.md#what-it-needs), and streams to your phone. 5 GHz comes from nodes, and your
-place, for its own recordings and map, from a 3.5" one.
+The same three steps for either handheld:
 
-1. **Get the board:** [Waveshare ESP32-C5-Touch-LCD-3.5](https://www.waveshare.com/esp32-c5-touch-lcd-3.5.htm). It is all you need to scan and get alerts.
-2. **Flash it:** plug it into a computer, open the [flasher](https://slickrick773.github.io/lookout/), pick the 3.5" handheld and follow the steps.
-3. **Press RST.** It starts listening. Scanning is passive by default.
+1. **Get the board:** one of the two above. It is all you need to scan and get alerts.
+2. **Flash it:** plug it into a computer, open the [flasher](https://slickrick773.github.io/lookout/), pick your handheld and follow the steps.
+3. **Turn it on.** The 3.5" handheld wants a press of RST after flashing; the 4.3" one starts by itself. It starts listening.
 
-**To record your drives** add both: a microSD card formatted FAT32 (cards over 32 GB usually come as exFAT, which it cannot read), and a
+**To record your drives on the 3.5" handheld** add both: a microSD card formatted FAT32 (cards over 32 GB usually come as exFAT, which it cannot read), and a
 [Waveshare LC76G GPS](https://www.waveshare.com/lc76g-gnss-module.htm) on the board's I2C header: four wires,
 VCC to 3V3, GND to GND, SDA to SDA and SCL to SCL.
 Without a GPS fix no network is written, because a row needs a place and a time.
@@ -39,28 +50,25 @@ Without a GPS fix no network is written, because a row needs a place and a time.
 **To see a map, and be told before you pass a mapped camera,** you need those two and the map files. You make them once, free,
 on a web page: [the map maker](https://slickrick773.github.io/lookout/maps/), in Chrome or Edge on a computer. [How](docs/MAPS.md).
 
-Everything else is optional: a battery, [a printed case](https://github.com/slickrick773/waveshare-c5-35-battery-case)
-([MakerWorld](https://makerworld.com/en/models/3871491-battery-case-for-waveshare-esp32-c5-touch-lcd-3-5)), and [more boards](#if-you-add-boards).
+**A battery for the 3.5" handheld** is optional. Lookout charges it at 200 mA, so it must be one whose maker allows 200 mA or more: look on the
+battery or its data sheet. If yours is 3,000 mAh or more and its maker allows 400 mA, SETTINGS, BATTERY, SIZE has LARGE, which charges at 400 mA.
+Never pick LARGE for a smaller one: it can overheat. The board cannot tell which battery it has, so go back to SMALL before you fit a smaller one.
+([More](docs/SETTINGS.md#battery-on-the-handheld)) There is [a printed case](https://github.com/slickrick773/waveshare-c5-35-battery-case) for it too
+([MakerWorld](https://makerworld.com/en/models/3871491-battery-case-for-waveshare-esp32-c5-touch-lcd-3-5)).
 
 **Stuck?** [Open an issue](../../issues) and say which board, which version (SETTINGS, ABOUT) and what the screen says.
 
-**Which battery.** Lookout charges it at 200 mA, so it must be one whose maker allows 200 mA or more: look for the charge current on the
-battery or its data sheet. If yours is 3,000 mAh or more and its maker allows 400 mA, SETTINGS, BATTERY, SIZE has LARGE, which charges at 400 mA.
-Never pick LARGE for a smaller one: it can overheat. The board cannot tell which battery it has, so go back to SMALL before you fit a smaller one.
-([More](docs/SETTINGS.md#battery-on-the-handheld))
+## Two ways it finds a camera
 
-## Why Lookout
+- **It hears it:** the camera's Wi-Fi or Bluetooth, when you are near.
+- **It is on your map:** with your position and [a file you make](docs/MAPS.md), it warns you before a plate reader, police camera or city camera that
+  volunteers have mapped, even one that sends nothing.
 
-- **It explains itself.** Every alert says what it is, what matched and which radio heard it.
-- **It helps you find the thing.** FIND follows one device by its signal while you walk.
-- **It shows everything at once.** RADAR puts up to 512 devices on one scope, the louder the nearer the middle.
-- **It maps your drive.** No phone, no internet: the map is a file on its card.
-- **It updates without a cable.** You press a button. It takes signed images only, from its card or over your own Wi-Fi. If a new one does not run well, the old one comes back.
-- **It grows if you want it to.** Add radio nodes to hear more, and lock the link between your boards with your own key.
+A silent camera that nobody has mapped gets past both, so no alert does not mean that nothing is there.
 
 ## What it looks for
 
-367 entries on [the watch list](docs/DETECTION_COVERAGE.md): 259 makers' address blocks, 87 Bluetooth signs, 20 network names, one frame rule.
+Both handhelds look for the same things: 367 entries on [the watch list](docs/DETECTION_COVERAGE.md): 259 makers' address blocks, 87 Bluetooth signs, 20 network names, one frame rule.
 Not all of them alert. Home and fixed security cameras, vehicle routers and some others are only marked in the lists:
 [which do what](docs/DETECTION_COVERAGE.md).
 
@@ -80,79 +88,86 @@ Switch any family off.
 
 <a id="on-the-handheld"></a>
 
-## On the 3.5" handheld
+## What it does
+
+On both handhelds, except where a line says otherwise.
 
 <p align="center">
-<img src="docs/releases/v0.3.0/find.png" width="30%" alt="FIND: one device's signal, and the way to turn after one turn with a directional antenna">
-<img src="docs/releases/v0.3.0/radar.png" width="30%" alt="RADAR: every device on one scope">
+<img src="docs/releases/v0.3.0/find.png" width="19%" alt="FIND: one device's signal, and the way to turn after one turn with a directional antenna">
+<img src="docs/releases/v0.3.0/radar.png" width="19%" alt="RADAR: every device on one scope">
+<img src="docs/releases/v0.3.0/spectrum.png" width="19%" alt="SPECTRUM: a Wi-Fi band as the radio hears it">
+<img src="docs/releases/v0.10.0/drive-map.png" width="19%" alt="DRIVE on a map: a recording under way, and an arrow where you are">
+<img src="docs/releases/v0.10.0/mapped-alpr.png" width="19%" alt="MAPPED ALPR, AHEAD: told before a plate reader that is on the map">
 </p>
-<p align="center">
-<img src="docs/releases/v0.3.0/spectrum.png" width="30%" alt="SPECTRUM: a Wi-Fi band as the radio hears it">
-<img src="docs/releases/v0.10.0/drive-map.png" width="30%" alt="DRIVE on a map: a recording under way, and an arrow where you are">
-<img src="docs/releases/v0.10.0/mapped-alpr.png" width="30%" alt="MAPPED ALPR, AHEAD: told before a plate reader that is on the map">
-</p>
-<p align="center"><sub>FIND, RADAR, SPECTRUM, DRIVE, and DRIVE before a mapped plate reader (a made-up town). FIND is shown after a turn with a directional antenna, DRIVE with a map on the card.
-The drive is made up; the map is downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
+<p align="center"><sub>FIND, RADAR, SPECTRUM, DRIVE, and DRIVE before a mapped plate reader (a made-up town), on the 3.5" handheld. FIND is shown after a turn with a directional
+antenna. The drive is made up; the map is downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
 
 **Alerts**
 
-- HIGH, MED or LOW, alerts first and the rest under them. ACK takes one off HOME; ALERTS still lists it, marked SEEN.
+- **It explains itself.** Each alert is HIGH, MED or LOW and says what it is, what matched and which radio heard it.
+- **ACK** takes one off HOME; ALERTS still lists it. **MINE** marks a device as yours: it stops raising alerts.
 - **ALERT BEEP** says it out loud. Switch it off in SETTINGS, SOUND.
-- **MINE** marks a device as yours: it stops raising alerts.
-- **Your own watch names.** Write names to watch for in a small text file on the card, and Lookout alerts on those too. [How](docs/WATCH_NAMES.md).
+- **Your own watch names,** in a small text file on the card. [How](docs/WATCH_NAMES.md).
 - **EARLIER.** An alert's DETAILS says on how many earlier drives the same thing was told, and when last.
   [What it keeps, and how to wipe it](docs/DETECTION_COVERAGE.md#heard-on-earlier-drives).
 
 **Looking around**
 
-- **FIND.** Hunt one device by signal. Fit a directional antenna, turn once on the spot, and a mark shows its best guess at the bearing.
-- **RADAR.** Wi-Fi squares, Bluetooth diamonds, alerts big and in their colour. Standing still it is range only, and says so. Turn once, slowly,
-  with a directional antenna, and what it heard clearly all the way round moves to its estimated bearing. Filter by kind or by range; no
-  filter hides an alert.
-- **SPECTRUM.** Both Wi-Fi bands, drawn from the radio's own samples.
+- **FIND.** Follow one device by its signal while you walk. On the 3.5" handheld, fit a directional antenna, turn once on the spot, and a mark shows
+  its best guess at the direction.
+- **RADAR.** Up to 512 devices on one scope, the louder the nearer the middle. It shows how near, not which way; the 3.5" handheld can
+  estimate the way after a slow turn with a directional antenna.
+- **SPECTRUM.** A Wi-Fi band drawn from the radio's own samples. On the 4.3" handheld 5 GHz needs nodes.
 - **Lists.** WI-FI, BLE, CLIENTS, PROBES, CHANNELS, and a device's signal HISTORY.
-- **GLOSSARY.** TERMS, GEAR, MAKERS, LORE. What each thing is, who makes it, and why you would want to know.
+- **GLOSSARY.** What each thing is, who makes it, and why you would want to know.
 
-**Recording**
+**Driving** (the 4.3" handheld needs your position from a 3.5" one for REC, MAP and mapped cameras)
 
 - **REC** writes the drive to the card, GPS track and all, in the format of WiGLE, a public map of wireless networks. POI saves the spot
-  in the recording; the map does not show it. A saved
-  drive opens on its numbers and its track, over the map if the card has one there.
-- **MAP.** With a map file on the card, DRIVE shows your drive on it as you go, with you in the middle. + and - zoom, and a finger moves it. An arrow is you moving, a dot is
-  you stopped, a flag is the end of a finished drive. [Make your map](docs/MAPS.md).
-- **Mapped cameras.** The map maker also makes a file of the plate readers, police cameras and city cameras OpenStreetMap volunteers have
-  mapped. The map marks them, and about ten seconds before one, while you have a GPS fix, an outlined bar says so: from the map, not heard. Two falling notes for a plate
+  in the recording. AUTO REC starts by itself at the first GPS fix; off until you ask.
+- **MAP.** DRIVE shows your drive on a map file from the card: no phone, no internet. + and - zoom, and a finger moves it. An arrow is you moving, a dot is
+  you stopped, a flag is the end of a finished drive. With no map, DRIVE shows the channels. [Make your map](docs/MAPS.md).
+- **Mapped cameras.** About ten seconds before one that is on your map, an outlined bar says so. Two falling notes for a plate
   reader, one short note for a police or city camera. No mark, or no word, does not mean no camera. [What each mark means](docs/MAPS.md#cameras-on-the-map).
-- **AUTO REC** starts by itself at the first GPS fix. Off until you ask.
-- **CAPTURE** writes a file for Wireshark. Off until you ask.
+- **Wardrive with your phone.** Either handheld streams what it hears over Bluetooth to WarDriveGo or Biscuit. It needs no GPS and no card for this: the phone adds the place.
+  [Turn it on](#wardrive-with-your-phone).
 - **Uploads.** Sends your drives to WiGLE, WarDrift and WDG Wars, sites that collect them. [Over your own Wi-Fi, only when you say](docs/UPLOADS.md).
-- **Phone.** Streams what it hears over Bluetooth to a phone app: WarDriveGo or Biscuit. The handheld needs no GPS for this: the phone adds the place.
 - **SCAN PLAN.** BALANCE, EVEN, LINGER, or CUSTOM, where you choose how often each group of channels is visited.
+- **CAPTURE** writes a file for Wireshark; off until you ask. The 4.3" handheld captures channel 1 only.
+
+<a id="wardrive-with-your-phone"></a>
+
+**To wardrive with your phone,** on either handheld:
+
+1. SETTINGS, NODES + PHONE, FLEET, **BRIDGES**.
+2. Pick **WARDRIVE GO** or **BISCUIT**. The row says WAITING.
+3. Open the app on your phone and connect to Lookout. The row says SENDING NETWORKS.
 
 **Looking after itself**
 
-- **BOARD UPDATE.** SETTINGS, NODES + PHONE. From the card, or this project's latest release over your own Wi-Fi. [More](#updating-the-handheld).
+- **BOARD UPDATE,** without a cable, from the card or over your own Wi-Fi. [More](#updating-the-handheld).
 - **CHARGE MODE.** Hold BOOT for three seconds: radios off, screen dark, only charging. A tap shows the battery.
-- Nine colour themes, a time zone for the clock, portrait and landscape.
+- Colour themes, a time zone for the clock, portrait and landscape.
 
 ## If you add boards
 
-The 3.5" handheld needs none of these.
+Neither handheld needs these. They help it hear more.
 
 | Board | What it adds |
 | --- | --- |
-| Seeed XIAO ESP32-C5 or LilyGO T-Dongle C5, as **radio nodes** | They share out the Wi-Fi channels and can listen for Bluetooth, so the 3.5" handheld hears more. It updates them by radio |
-| [Waveshare ESP32-S31-Zero](https://www.waveshare.com/esp32-s31-zero.htm), as a **node** | Bluetooth Classic, which the 3.5" handheld's own radio cannot hear. It calls out to do it: [what it is and what it sends](docs/ZERO_NODE.md) |
-| [Waveshare ESP32-S31-Touch-LCD-4.3C](https://www.waveshare.com/esp32-s31-touch-lcd-4.3c.htm), the **4.3" handheld** | A bigger screen. It runs the nodes and shows the same pages, the map and the mapped camera warnings included, with room to read them. Alone it does 2.4 GHz and Bluetooth, and streams to your phone. 5 GHz comes from nodes, and its place from a 3.5" handheld, as it has no GPS: [how to set it up](docs/BOARD_43.md) |
+| Seeed XIAO ESP32-C5 or LilyGO T-Dongle C5, as **radio nodes** | They share out the Wi-Fi channels, 2.4 and 5 GHz, and can listen for Bluetooth. Your handheld updates them by radio |
+| [Waveshare ESP32-S31-Zero](https://www.waveshare.com/esp32-s31-zero.htm), as a **node** | Bluetooth Classic. It calls out to hear it: [what it is and what it sends](docs/ZERO_NODE.md) |
+| **The other handheld** | Together, the 4.3" one runs the nodes and is the big screen, and the 3.5" one gives it your position and 5 GHz: [how to set them up](docs/BOARD_43.md#set-it-up) |
 
 **Pair them.** One secret key for your set: your boards then talk encrypted and take no orders from anybody else's. The key goes in by cable.
 A board without it says NOT PAIRED. [How to pair](docs/PAIR_YOUR_BOARDS.md).
 
-A node only listens until its handheld says otherwise. It does call out for one by radio whenever it has power. [What Lookout sends](DISCLAIMER.md#what-it-sends).
+A node only listens until its handheld says otherwise. It does call out for one by radio whenever it has power. The 4.3" handheld answers nodes from its first
+start, because NODES is on there when it is new; you can switch it off. [What Lookout sends](DISCLAIMER.md#what-it-sends).
 
-<p align="center"><img src="docs/releases/v0.10.0/board-sheet.png" width="62%" alt="The optional 4.3&quot; board: HOME, DRIVE on a map, NODES and RADAR"></p>
+<p align="center"><img src="docs/releases/v0.10.0/board-sheet.png" width="62%" alt="The 4.3&quot; handheld with nodes and a 3.5&quot; handheld beside it: HOME, DRIVE on a map, NODES and RADAR"></p>
 
-<p align="center"><sub>The optional 4.3" handheld. Desk drawings: the devices and the drive are made up. The map is
+<p align="center"><sub>The 4.3" handheld with twelve nodes and a 3.5" handheld beside it. Desk drawings: the devices and the drive are made up. The map is
 downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
 
 ## The flasher
@@ -160,8 +175,10 @@ downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStree
 Nothing to install: **[slickrick773.github.io/lookout](https://slickrick773.github.io/lookout/)**
 
 Open it in desktop Chrome or Edge, plug the board in, pick its pack, connect, type the end of the address it shows, tick which board it is, write. It
-flashes the 3.5" handheld, the radio nodes and the 4.3" handheld over USB. Before it writes, it sends a file with the board's saved settings to your downloads
+flashes both handhelds and the nodes. Before it writes, it sends a file with the board's saved settings to your downloads
 folder: keep that to yourself.
+
+If a board does not answer, put it in download mode by hand: hold BOOT, tap RST, release BOOT, then connect.
 
 <details>
 <summary><b>What the flasher does, step by step</b></summary>
@@ -183,18 +200,21 @@ folder: keep that to yourself.
 
 </details>
 
-When it says done, press RST on the board once. If the board does not answer, put it in download mode by hand: hold BOOT, tap RST, release BOOT, then connect.
-
-A 3.5" handheld's SD card takes a few files from the release: the vendor names (`vendors.bin`) and the radio nodes' update files. The flasher can put them on the card through the cable: step 3 on the page, with the 3.5" handheld running Lookout and its card in. A card reader works too: unzip the release's card pack (`lookout-VERSION-card.zip`) on the computer and copy the files inside its folder, not the folder, to the card's top folder. Without the names, VENDOR shows UNKNOWN and scans and alerts still work. To make the names file yourself, see [Vendor names from the card](docs/VENDOR_NAMES.md).
+**Files for the card** (optional): the makers' names (`vendors.bin`) and the nodes' update files. Without the names, VENDOR shows UNKNOWN, and scans and alerts
+still work. Unzip the release's `lookout-VERSION-card.zip` on the computer and copy the files inside its folder, not the folder, to the card's top folder.
+For the 3.5" handheld the flasher can do it through the cable: step 3 on the page. [Make the names file yourself](docs/VENDOR_NAMES.md).
 
 <a id="updating-the-handheld"></a>
 
-### Updating the 3.5" handheld
+### Updating your handheld
 
-From v0.6.0 on, the 3.5" handheld can update itself: SETTINGS, NODES + PHONE, BOARD UPDATE. An older one needs the flasher once.
-CHECK CARD looks for `lookout_board_2.upd` and `lookout_board_2.bin`, both from [the release](../../releases/latest), in the card's top folder.
-CHECK ONLINE asks this project's latest release, over the Wi-Fi in your [keys file](docs/UPLOADS.md), a small text file on the card. It restarts to look, and scans nothing meanwhile. Only an image signed with Lookout's key is taken. The new
-one starts on trial: if it does not run well for a minute, the old one comes back. The flasher is still the way to change the node images the 3.5" handheld carries.
+SETTINGS, NODES + PHONE, BOARD UPDATE, on the 3.5" handheld from v0.6.0 and the 4.3" one from v0.4.0. An older one needs the flasher once.
+
+- **CHECK ONLINE** asks this project's latest release, over the Wi-Fi in your [keys file](docs/UPLOADS.md), a small text file on the card. The 4.3" handheld joins 2.4 GHz networks only.
+- **CHECK CARD** looks in the card's top folder for two files from [the release](../../releases/latest): `lookout_board_2.bin` and `lookout_board_2.upd` for the 3.5" handheld,
+  `lookout_board_1.bin` and `lookout_board_1.upd` for the 4.3" one.
+
+Only an image signed with Lookout's key is taken. The new one starts on trial: if it does not run well, the old one comes back.
 
 ### Offline
 
@@ -262,14 +282,15 @@ idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # 
 | `firmware/` | The board builds: the 3.5" handheld, the nodes and the 4.3" handheld |
 | `kit/` | Skateboard: screens, tables, matching and the radio code for the chip |
 | `tests/` | Desk tests |
-| `web/flasher/` | The flasher page |
+| `web/` | The flasher page and the map maker page |
 | `tools/` | Scripts for a computer: maps, camera marks, makers' names, pairing |
 | `docs/` | What each part does |
 
 ## Coming next
 
-- Bluetooth Classic devices in recordings and in FIND, with an ESP32-S31-Zero node.
 - Lookout on Waveshare's 2.8" ESP32-C5 board.
+- A GPS for the 4.3" handheld, so it records and maps on its own.
+- Bluetooth Classic devices in recordings and in FIND, with an ESP32-S31-Zero node.
 
 Plans change. Want something else, or to help with one of these? [Open an issue](../../issues).
 
