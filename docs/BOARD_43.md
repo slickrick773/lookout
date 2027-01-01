@@ -10,12 +10,12 @@ There is nothing to set up: flash it and turn it on. With no node on, Home says 
 **You can wardrive with it alone,** with WarDriveGo or Biscuit on your phone: it streams what it hears, and the phone adds the place and keeps the log. It needs no GPS and no card
 for this. [How to turn it on](../README.md#wardrive-with-your-phone).
 
-**With more boards** it does more. Radio nodes give it 5 GHz. It has no GPS, so a 3.5" handheld close by gives it your position, and then it records drives on its card, follows
-you on the map and warns before mapped cameras.
+**With more boards** it does more. Radio nodes give it 5 GHz. Recording on its own card, following you on the map and warning before mapped cameras need a GPS fix, which a 3.5" handheld close by
+gives it. Without one you can still wardrive with WarDriveGo or Biscuit.
 
-![HOME, DRIVE on a map, NODES and RADAR](releases/v0.10.0/board-sheet.png)
+![HOME, DRIVE on a map, NODES and RADAR](releases/v0.11.0/board-sheet.png)
 
-Here it has twelve nodes and a 3.5" handheld beside it. Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+Here it has nodes and a 3.5" handheld beside it. Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
 ## What it needs
 

@@ -1,0 +1,49 @@
+name: Something is wrong
+description: A screen, an alert, flashing, or anything else that does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everything here is public. Leave out Wi-Fi names and passwords, device addresses, places, and the settings file the flasher saved.
+        Found a security hole? [Report it privately](https://github.com/slickrick773/lookout/blob/main/SECURITY.md) instead.
+  - type: dropdown
+    id: board
+    attributes:
+      label: Which board?
+      options:
+        - 3.5" handheld (ESP32-C5)
+        - 4.3" handheld (ESP32-S31)
+        - Radio node (XIAO or T-Dongle)
+        - ESP32-S31-Zero node
+        - The flasher or map maker web page
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Which version?
+      description: On a handheld it is in SETTINGS, ABOUT.
+      placeholder: 0.11.0
+    validations:
+      required: true
+  - type: textarea
+    id: screen
+    attributes:
+      label: What does the screen say, and what did you expect?
+      description: A photo helps. Check it for names and places first.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do just before?
+      placeholder: |
+        1. Opened ...
+        2. Pressed ...
+  - type: input
+    id: extras
+    attributes:
+      label: Anything connected?
+      description: A card, a GPS, nodes, a battery, a phone app.

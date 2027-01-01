@@ -46,6 +46,7 @@ Lookout's own page in SETTINGS for the battery in the 3.5" handheld. The 4.3" ha
 
 - It is SMALL until you change it: on a new board, after an update from a version without this page, and after RESTORE DEFAULTS. It also goes
   back to SMALL if Lookout cannot read what you picked.
+- Never pick LARGE for a smaller battery: it can overheat.
 - A change works at once and is kept through restarts and updates. The board cannot tell which battery it has: go back to SMALL **before** you
   fit a smaller one.
 - **RESTART MAY BRING 400 MA** under SIZE means that SMALL is in use but could not be saved. Do not fit a smaller battery until that line is
