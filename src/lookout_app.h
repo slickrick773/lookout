@@ -2,6 +2,7 @@
 // Lookout is free software under the GNU General Public License, version 3, with an additional permission
 // under section 7 for Espressif's compiled libraries. The terms are in LICENSE and README.md.
 #include <bitset>
+#include "board_names.h"
 #include "banner.h"
 #include "alert_family.h"
 #include "connections_app.h"
@@ -432,7 +433,8 @@ public:
         A a{};
         a.key=told::keySpace|in.number;a.raised=in.number;a.relayed=true;a.evidence=evidence;
         a.kind=word?word:radio;
-        std::snprintf(a.why,sizeof a.why,"%s",toldLabel(in,list));
+        const char* said=toldLabel(in,list);
+        std::snprintf(a.why,sizeof a.why,"%s",said!=told::unnamedWord?said:manager_?LOOKOUT_SMALL " ALERT":LOOKOUT_LARGE " ALERT");   // One it cannot name: whose it is.
         std::snprintf(a.name,sizeof a.name,"%s",word?word:in.name[0]?in.name:in.radio==link::AlertBluetooth?"UNNAMED":in.radio==link::AlertWifiClient?"ASKS FOR ANY":"HIDDEN");
         if(watch) {
             a.matched=matchedBy(watch);a.stayMinutes=w.alertAfterMinutes(watch);a.persistence=evidence>=2 && a.stayMinutes!=0;
@@ -785,7 +787,6 @@ public:
                 if(ackShown_!=alerts_.ackRevision())acknowledged();
                 if(child_==Drive) {
                     if(drive_.requested())autoStarted_=settings_.autoRec();
-                    if(action==DriveApp::ShowChannels)drive_.refreshChannels(nowMs_);
                     rebuild();
                 }
                 return result;
@@ -1243,7 +1244,7 @@ private:
                 m.action=(health&8)?0:(health&3)?skateboard::Action(OpenChecks):
                          (health&4)?skateboard::Action(OpenNodes):seen?skateboard::Action(BarAlerts):0;
                 if(notPaired_) {                                    // Before what the scan says: this is why no node comes, or no place.
-                    m.state=manager_?"HANDHELD NOT PAIRED":"NOT PAIRED";m.detail=manager_?"IT HAS NO KEY":"PAIRED BOARDS NEARBY";
+                    m.state=manager_?LOOKOUT_SMALL " HANDHELD NOT PAIRED":"NOT PAIRED";m.detail=manager_?"IT HAS NO KEY":"PAIRED BOARDS NEARBY";
                     m.role=R::Warning;m.filled=false;m.glyph=G::Warn;m.action=SettingsApp::OpenPairing;
                 }
                 m.act=m.action?">":"";
@@ -1309,7 +1310,7 @@ private:
             };
             const bool fault=health && !starting() && !unknownNode;
             std::snprintf(nowLine_.data(),nowLine_.size(),fault?"NOW  %s %s":"NOW",scanLabel,scanIssue);
-            if(notPaired_)std::snprintf(nowLine_.data(),nowLine_.size(),"NOW  %s",manager_?"HANDHELD NOT PAIRED":"NOT PAIRED");
+            if(notPaired_)std::snprintf(nowLine_.data(),nowLine_.size(),"NOW  %s",manager_?LOOKOUT_SMALL " HANDHELD NOT PAIRED":"NOT PAIRED");
             m.moreCaption=nowLine_.data();m.moreRole=fault || notPaired_?R::Warning:R::Muted;m.moreCount=4;
             m.more={{near(0,"WI-FI",WifiBase,feeds_.networks),near(1,"BLE",BleBase,feeds_.devices),
                      near(2,"CLIENTS",WifiBase+6,feeds_.clients),near(3,"PROBES",WifiBase+1,feeds_.probes)}};
@@ -2127,7 +2128,7 @@ private:
     char bannerAge_[24]{};bool bannerOld_=false;
     bool alertExpiryPending_=false;uint32_t alertExpiryAt_=0;
     uint32_t nowMs_=0,wifiAt_=0,bleAt_=0,wifiNoneAt_=0,homeShown_=0;
-    std::array<char,10> nodeText_{};std::array<char,28> nowLine_{};char nowText_[7][6]{};
+    std::array<char,10> nodeText_{};std::array<char,32> nowLine_{};char nowText_[7][6]{};
     uint32_t settingsListed_=0,mineListed_=0,trucksListed_=0;std::array<TruckBar,8> truckBars_{};bool vendorMoved_=false,autoStarted_=false,huntMoved_=false,filesMoved_=false,driveMoved_=false;
     ReconApp::Page nearbyList_=ReconApp::Networks;
     // Origins are unique: one per non-Status Child (including None), plus

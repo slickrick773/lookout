@@ -13,7 +13,7 @@ It says what matched and why. A match is a reason to look, not proof.
 
 A silent camera that nobody has mapped gets past both, so no alert does not mean that nothing is there.
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [All files of v0.9.0](../../releases/latest) (to start you do not need them) · [Release notes](docs/releases/v0.9.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [All files of v0.10.0](../../releases/latest) (to start you do not need them) · [Release notes](docs/releases/v0.10.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.3.0/home.png" width="30%" alt="Home: a plate reader heard nearby, and what else is around">
@@ -23,8 +23,9 @@ A silent camera that nobody has mapped gets past both, so no alert does not mean
 
 ## Start here
 
-Lookout runs on two handhelds. The **3.5" handheld** is all you need, and what these steps are for. The **4.3" handheld** is an optional second one with a
-bigger screen: it works [beside the 3.5" one](#if-you-add-boards), not alone.
+Lookout runs on two handhelds, and either works alone. These steps are for the **3.5" handheld**: 2.4 and 5 GHz, and it takes a GPS. The **4.3" handheld**
+has a bigger screen. [Alone it gives 2.4 GHz and Bluetooth alerts](docs/BOARD_43.md#what-it-needs), and streams to your phone. 5 GHz comes from nodes, and your
+place, for its own recordings and map, from a 3.5" one.
 
 1. **Get the board:** [Waveshare ESP32-C5-Touch-LCD-3.5](https://www.waveshare.com/esp32-c5-touch-lcd-3.5.htm). It is all you need to scan and get alerts.
 2. **Flash it:** plug it into a computer, open the [flasher](https://slickrick773.github.io/lookout/), pick the 3.5" handheld and follow the steps.
@@ -35,8 +36,8 @@ bigger screen: it works [beside the 3.5" one](#if-you-add-boards), not alone.
 VCC to 3V3, GND to GND, SDA to SDA and SCL to SCL.
 Without a GPS fix no network is written, because a row needs a place and a time.
 
-**To see a map, and be told before you pass a mapped camera,** you need those two and the map files, which you make once, free, on a Mac or a computer
-with Ubuntu (not Windows): [how](docs/MAPS.md).
+**To see a map, and be told before you pass a mapped camera,** you need those two and the map files. You make them once, free,
+on a web page: [the map maker](https://slickrick773.github.io/lookout/maps/), in Chrome or Edge on a computer. [How](docs/MAPS.md).
 
 Everything else is optional: a battery, [a printed case](https://github.com/slickrick773/waveshare-c5-35-battery-case)
 ([MakerWorld](https://makerworld.com/en/models/3871491-battery-case-for-waveshare-esp32-c5-touch-lcd-3-5)), and [more boards](#if-you-add-boards).
@@ -87,8 +88,8 @@ Switch any family off.
 </p>
 <p align="center">
 <img src="docs/releases/v0.3.0/spectrum.png" width="30%" alt="SPECTRUM: a Wi-Fi band as the radio hears it">
-<img src="docs/releases/v0.8.0/drive-map.png" width="30%" alt="DRIVE on a map: a recording under way, and an arrow where you are">
-<img src="docs/releases/v0.9.0/mapped-alpr.png" width="30%" alt="MAPPED ALPR, AHEAD: told before a plate reader that is on the map">
+<img src="docs/releases/v0.10.0/drive-map.png" width="30%" alt="DRIVE on a map: a recording under way, and an arrow where you are">
+<img src="docs/releases/v0.10.0/mapped-alpr.png" width="30%" alt="MAPPED ALPR, AHEAD: told before a plate reader that is on the map">
 </p>
 <p align="center"><sub>FIND, RADAR, SPECTRUM, DRIVE, and DRIVE before a mapped plate reader (a made-up town). FIND is shown after a turn with a directional antenna, DRIVE with a map on the card.
 The drive is made up; the map is downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
@@ -117,7 +118,7 @@ The drive is made up; the map is downtown Chicago, © <a href="https://www.opens
 - **REC** writes the drive to the card, GPS track and all, in the format of WiGLE, a public map of wireless networks. POI saves the spot
   in the recording; the map does not show it. A saved
   drive opens on its numbers and its track, over the map if the card has one there.
-- **MAP.** With a map file on the card, DRIVE shows your drive on it as you go. FOLLOW keeps you in the middle. An arrow is you moving, a dot is
+- **MAP.** With a map file on the card, DRIVE shows your drive on it as you go, with you in the middle. + and - zoom, and a finger moves it. An arrow is you moving, a dot is
   you stopped, a flag is the end of a finished drive. [Make your map](docs/MAPS.md).
 - **Mapped cameras.** The map maker also makes a file of the plate readers, police cameras and city cameras OpenStreetMap volunteers have
   mapped. The map marks them, and about ten seconds before one, while you have a GPS fix, an outlined bar says so: from the map, not heard. Two falling notes for a plate
@@ -125,7 +126,7 @@ The drive is made up; the map is downtown Chicago, © <a href="https://www.opens
 - **AUTO REC** starts by itself at the first GPS fix. Off until you ask.
 - **CAPTURE** writes a file for Wireshark. Off until you ask.
 - **Uploads.** Sends your drives to WiGLE, WarDrift and WDG Wars, sites that collect them. [Over your own Wi-Fi, only when you say](docs/UPLOADS.md).
-- **Phone.** Streams what it hears over Bluetooth to a phone app: WarDriveGo or Biscuit.
+- **Phone.** Streams what it hears over Bluetooth to a phone app: WarDriveGo or Biscuit. The handheld needs no GPS for this: the phone adds the place.
 - **SCAN PLAN.** BALANCE, EVEN, LINGER, or CUSTOM, where you choose how often each group of channels is visited.
 
 **Looking after itself**
@@ -142,14 +143,14 @@ The 3.5" handheld needs none of these.
 | --- | --- |
 | Seeed XIAO ESP32-C5 or LilyGO T-Dongle C5, as **radio nodes** | They share out the Wi-Fi channels and can listen for Bluetooth, so the 3.5" handheld hears more. It updates them by radio |
 | [Waveshare ESP32-S31-Zero](https://www.waveshare.com/esp32-s31-zero.htm), as a **node** | Bluetooth Classic, which the 3.5" handheld's own radio cannot hear. It calls out to do it: [what it is and what it sends](docs/ZERO_NODE.md) |
-| [Waveshare ESP32-S31-Touch-LCD-4.3C](https://www.waveshare.com/esp32-s31-touch-lcd-4.3c.htm), the **4.3" handheld** | A bigger screen. It runs the nodes and shows the same pages, the map and the mapped camera warnings included, with room to read them. It has no GPS and no 5 GHz of its own, so it works beside a 3.5" handheld and does not replace one: [how to set it up](docs/BOARD_43.md) |
+| [Waveshare ESP32-S31-Touch-LCD-4.3C](https://www.waveshare.com/esp32-s31-touch-lcd-4.3c.htm), the **4.3" handheld** | A bigger screen. It runs the nodes and shows the same pages, the map and the mapped camera warnings included, with room to read them. Alone it does 2.4 GHz and Bluetooth, and streams to your phone. 5 GHz comes from nodes, and its place from a 3.5" handheld, as it has no GPS: [how to set it up](docs/BOARD_43.md) |
 
 **Pair them.** One secret key for your set: your boards then talk encrypted and take no orders from anybody else's. The key goes in by cable.
 A board without it says NOT PAIRED. [How to pair](docs/PAIR_YOUR_BOARDS.md).
 
 A node only listens until its handheld says otherwise. It does call out for one by radio whenever it has power. [What Lookout sends](DISCLAIMER.md#what-it-sends).
 
-<p align="center"><img src="docs/releases/v0.8.0/board-sheet.png" width="62%" alt="The optional 4.3&quot; board: HOME, DRIVE on a map, NODES and RADAR"></p>
+<p align="center"><img src="docs/releases/v0.10.0/board-sheet.png" width="62%" alt="The optional 4.3&quot; board: HOME, DRIVE on a map, NODES and RADAR"></p>
 
 <p align="center"><sub>The optional 4.3" handheld. Desk drawings: the devices and the drive are made up. The map is
 downtown Chicago, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</sub></p>
@@ -267,7 +268,6 @@ idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # 
 
 ## Coming next
 
-- One map across a state line.
 - Bluetooth Classic devices in recordings and in FIND, with an ESP32-S31-Zero node.
 - Lookout on Waveshare's 2.8" ESP32-C5 board.
 

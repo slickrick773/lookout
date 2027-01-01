@@ -13,7 +13,8 @@ bool supported(Size size);
 // A wide page on fine glass (800 by 480 at 4.3 inches is a third finer than the handhelds): bands, rows and
 // body text are a third larger there, so they are the same size in the hand. By width alone, which a page
 // keeps when a band is taken off its height.
-constexpr bool largePage(Size size) { return size.width >= 720; }
+// Also one held upright, and what is left of it inside a frame's bands.
+constexpr bool largePage(Size size) { return size.width >= 720 || (size.width >= 440 && size.height >= 440); }
 // The size of a caption beside body text of `textScale`: the smallest, and the next where the body is large.
 constexpr int captionScale(int textScale) { return textScale >= 3 ? 2 : 1; }
 struct Chrome { Rect header, body, footer; int gap; };

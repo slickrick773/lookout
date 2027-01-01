@@ -39,25 +39,29 @@ def main():
 
     # It is for somebody who has never used a terminal: short, and no line with options to type before the part for the others.
     easy, _, long_way = guide.partition("\n## For people who know a terminal\n")
-    assert len(guide.split()) < 3100 and long_way, "%d words" % len(guide.split())
+    assert len(guide.split()) < 3350 and long_way, "%d words" % len(guide.split())
     assert re.findall(r"python3 [^\n`]*", easy) == ["python3 tools/map_helper.py", "python3 tools/map_pack.py pack"], re.findall(r"python3 [^\n`]*", easy)
     # What the 4.3" board needs of the handheld is said once, by the switches' own names, before anything is made.
     need = easy.partition("## What you need")[2].partition("\n## ")[0]
     for word, source in (("NODES + PHONE", "settings_app.h"), ("FLEET", "settings_app.h"), ("NODES", "connections_app.h"), ("SHARE POS", "connections_app.h")):
         assert word in need and '"%s"' % word in read("src", source), word
     assert "BOARD_43.md#set-it-up" in need and "PAIR_YOUR_BOARDS.md" in need
+    # The way with nothing to install comes first, and its buttons are the page's own.
+    page = read("web", "maps", "index.html")
+    for button in ("Find", "Make my map", "Save to card", "Download the files instead"):
+        assert "**%s**" % button in easy.partition("## In your browser")[2].partition("\n## ")[0] and ">%s</button>" % button in page, button
     # The steps that are done again have the card in them, and the map maker's questions are its own, in its order.
     steps = re.findall(r"^(\d)\. \*\*(.+?)\*\*", easy.partition("## Make them")[2].partition("\n## ")[0], re.M)
     assert [n for n, _ in steps] == list("12345678") and "terminal" in steps[2][1] and "card in the computer" in steps[3][1] and "steps 3 to 8" in easy, steps
     questions = [q.upper() for q in re.findall(r"^   - \*\*(.+?\?)\*\*", easy, re.M)]
     asks = re.findall(r'print\("(?:\\n)?(?:\d\. )?([A-Z ]+\?)\\n"\)', read("tools", "map_helper.py"))
     assert len(questions) == 5 and questions == asks, (questions, asks)
-    # What stopped a reader who followed it: a password that does not show, a no that ends it, and a saved drive's page, which has CLOSER and no FOLLOW.
+    # What stopped a reader who followed it: a password that does not show, a no that ends it, and a saved drive's page, which has CLOSER and no +.
     assert "**Nothing shows while you type.**" in easy
     rows = {row.split("|")[1].strip(): row.split("|")[2] for row in easy.splitlines() if row.startswith("| ")}
     assert "type no, do step 5 again" in rows["YOUR FILE HAS NOTHING IN ABOUT \u2026 OF THIS MAP"]
     for heading in ("NOT SHOWN THIS FAR OUT, NOT SHOWN SO FAR OUT", "SOME CAMERAS NOT SHOWN, SOME PLATE READERS NOT SHOWN"):
-        assert "press FOLLOW" in rows[heading].replace("Press", "press") and "CLOSER" in rows[heading], heading
+        assert "press +," in rows[heading].replace("Press", "press") and "CLOSER" in rows[heading], heading
     saved = easy.partition("\n## A saved drive's map\n")[2].partition("\n## ")[0]
     for word in ("CLOSER", "WHOLE", "NO MAP HERE"):
         assert word in saved and '"%s"' % word in read("src", "files_app.h") + read("src", "drive_track_page.h") + read("src", "manager_map.h"), word

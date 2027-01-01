@@ -3,11 +3,12 @@
 The big screen for the car or the desk: a Waveshare ESP32-S31-Touch-LCD-4.3C, 800 by 480. It runs the radio nodes, shows
 Lookout's pages with room to read them, and draws your drive on a map.
 
-![HOME, DRIVE on a map, NODES and RADAR](releases/v0.8.0/board-sheet.png)
+![HOME, DRIVE on a map, NODES and RADAR](releases/v0.10.0/board-sheet.png)
 
 Desk drawings: the devices and the drive are made up. The map is downtown Chicago, © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 
-It works beside a Lookout 3.5" handheld and does not replace one. It has no GPS: where it is comes from the 3.5" handheld.
+It works alone: Wi-Fi on 2.4 GHz, Bluetooth, their alerts, and the stream to your phone. For 5 GHz add radio nodes. It has no GPS, so to record drives on its card, follow you on the map or
+warn of mapped cameras it needs a 3.5" handheld close by.
 
 ## What it needs
 
@@ -15,6 +16,7 @@ It works beside a Lookout 3.5" handheld and does not replace one. It has no GPS:
 | --- | --- |
 | Alerts from Bluetooth, SPECTRUM on 2.4 GHz | The board alone |
 | The Wi-Fi list, CLIENTS, PROBES and Wi-Fi alerts, 2.4 GHz | The board alone; with radio nodes on, they do it and hear far more |
+| Streaming to WarDriveGo or Biscuit | The board and your phone. No GPS on the board: the phone adds the place |
 | 5 GHz networks in the lists, alerts and recordings | A radio node with 5 GHz, or a Lookout 3.5" handheld close by with NODES and SHARE POSITION on and TAKE ALL off |
 | 5 GHz on SPECTRUM and FIND | A radio node with 5 GHz on build 28 or later, such as the XIAO ESP32-C5, or that same 3.5" handheld |
 | A place, a recording, the map following you | A Lookout 3.5" handheld with a GPS fix, NODES + PHONE, SHARE POSITION on, close by |
@@ -69,13 +71,13 @@ half a minute, the 3.5" handheld runs the nodes again.
 - **CAPTURE.** What is on channel 1 only, where the board and its nodes meet. Management and data frames, as on the 3.5" handheld.
 - **Air alerts.** An evil twin is told from what the nodes hear, the open network and the locked one on any channels. A deauth flood
   and a Pwnagotchi are told from what the C5 nodes hear, on any channel, from node build 30 on, and from what the board itself hears on
-  channel 1. With a 3.5" handheld as its node, what the 3.5" handheld hears of them on other channels is told here too, its row saying HAND.
+  channel 1. With a 3.5" handheld as its node, what the 3.5" handheld hears of them on other channels is told here too, its row saying 3.5" WIFI.
 - **Battery percent.** It is worked out for a 1,000 mAh battery, the one sold with the board. With another size it will be off.
 - **CHARGE MODE.** Hold BOOT for three seconds, then let go. The board restarts to a battery page alone, radios off, and the screen goes
   dark after fifteen seconds; a tap lights it. BACK TO LOOKOUT, or a press of BOOT, brings Lookout back. Stop a recording first. The board
   charges in ordinary use too.
-- **ROTATION**, **BATTERY** (the size of the battery), **SHARE POSITION** and the **Chameleon Ultra** are the 3.5" handheld's alone and not offered here.
-  The screen is always wide.
+- **BATTERY** (the size of the battery), **SHARE POSITION** and the **Chameleon Ultra** are the 3.5" handheld's alone and not offered here.
+- **ROTATION** turns the screen upright, as on the 3.5" handheld: SETTINGS, DISPLAY.
 
 Everything else is the 3.5" handheld's own pages.
 
@@ -94,7 +96,7 @@ not need the file. More: [Vendor names from the card](VENDOR_NAMES.md).
 The map under your drive is a file you make once on a computer and put on this board's card, in its `maps` folder. The same file works in
 the 3.5" handheld, on the 3.5" handheld's own card. [How to make one](MAPS.md)
 
-SETTINGS, ABOUT lists the maps it found. Zoomed out on a drive too long for the map, the page asks for FOLLOW. Past the map's
+SETTINGS, ABOUT lists the maps it found. A drive too long to show whole is followed instead, and the page says so. Past the map's
 edge it says NO MAP PACK COVERS THIS PLACE, and your way is not drawn until you are back on the map.
 
 ## Mapped cameras
@@ -147,9 +149,8 @@ FILES, DRIVES, tap the drive, SEND. The keys file is the 3.5" handheld's, on thi
 | What you see | What it is |
 | --- | --- |
 | No 5 GHz networks, Home says 2.4 ONLY | No node has joined and no 3.5" handheld is handing over its scan: the board is scanning for itself. Look at NODES, and at SHARE POSITION on the 3.5" handheld. |
-| NO HANDHELD HEARD | NODES or SHARE POSITION is off on the 3.5" handheld, or it is too far away. |
 | REC does not start | No 3.5" handheld with a fix is heard. With more than one on, the board takes one that has a fix. |
-| HANDHELD NOT PAIRED | A 3.5" handheld near it has no key, or not yours: [pair it](PAIR_YOUR_BOARDS.md#a-new-handheld-when-your-boards-are-already-paired). |
+| 3.5" HANDHELD NOT PAIRED | A 3.5" handheld near it has no key, or not yours: [pair it](PAIR_YOUR_BOARDS.md#a-new-handheld-when-your-boards-are-already-paired). |
 | The 3.5" handheld is not heard after pairing | Only one of the two has the key, or their six digits differ. Look at PAIRING on both. |
 | The count goes up and down by one | The 3.5" handheld is at the edge of range. |
 | Lit screen, no picture | Unplug it and plug it in again. |

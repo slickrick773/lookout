@@ -19,7 +19,7 @@ PREVIEWS = recon settings shell release card_holds
 .PHONY: test free-number-test board-clock-test pin-check logging-check journal-read previews $(addsuffix -test,$(TESTS)) $(addsuffix -preview,$(PREVIEWS))
 
 # Built files go in build/, which git ignores.
-test: public-export-test passive-start-test wifi-memory-test crew-scan-test flasher-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test air-wiring-test $(addsuffix -test,$(TESTS))
+test: public-export-test passive-start-test wifi-memory-test crew-scan-test flasher-test map-page-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test air-wiring-test $(addsuffix -test,$(TESTS))
 	@echo "lookout: all desk tests passed"
 
 .PHONY: air-wiring-test
@@ -43,6 +43,10 @@ public-export-test:
 .PHONY: crew-scan-test
 crew-scan-test:
 	@if [ -f tests/crew_scan_test.py ]; then python3 tests/crew_scan_test.py; else echo "crew scan test: not in this copy"; fi
+
+.PHONY: map-page-test
+map-page-test:
+	node --test web/maps/test/maps.test.mjs
 
 .PHONY: flasher-test
 flasher-test:

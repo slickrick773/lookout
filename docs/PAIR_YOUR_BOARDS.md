@@ -56,7 +56,7 @@ Write it, leave it plugged in, press RST, then do steps 3, 5 and 6.
 ## When a board says NOT PAIRED
 
 - **NOT PAIRED** on a 3.5" handheld's Home: it has no key, and paired boards are near. If they are yours, tap it and give this 3.5" handheld the key as above. It hears them only with NODES on. If they are somebody else's, leave it be.
-- **HANDHELD NOT PAIRED** on the 4.3" handheld: a 3.5" handheld near it is sharing its position without the key, and it is not taken. Give that 3.5" handheld the key.
+- **3.5" HANDHELD NOT PAIRED** on the 4.3" handheld: a 3.5" handheld near it is sharing its position without the key, and it is not taken. Give that 3.5" handheld the key.
 
 ## Good to know
 

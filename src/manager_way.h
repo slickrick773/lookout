@@ -2,6 +2,9 @@
 // The way driven over a map (manager_map.h), for a page that gives it a room (drive_way.h). FOLLOW keeps the
 // newest place in the middle at one zoom; without it the whole way is shown at whatever zoom holds it,
 // and on a small screen, once none does, the newest place is followed.
+// With the page's own three buttons (hands(), drive_way.h) it opens following, and a finished drive whole. Closer and
+// wider keep the newest place in the middle while it is followed; a drag, or either of them on the whole drive, leaves
+// the map round a place of its own until the third button goes back.
 #include "drive_route.h"
 #include "drive_way.h"
 #include "manager_map.h"
@@ -9,18 +12,21 @@
 namespace lookout::manager {
 class Way final : public DriveWay {
 public:
-    enum : skateboard::Action {Follow=0xFFFFFFA1u};            // A number no page of LookoutApp's uses.
+    enum : skateboard::Action {Follow=OverBack};
     explicit Way(bool button=true):button_(button) {map_.over(true);}   // The scale and the credit over the map: it has the whole room.
     void from(const drives::Route* route,Squares* maps) {route_=route;maps_=maps;stale_=true;}
     // Cameras other people have mapped, marked under the way. Null: none.
     void cameras(MappedCameras* list) {cameras_=list;map_.cameras(list);stale_=true;}
     // What stands at the newest place: an arrow, a dot, or a finished drive's flag (manager_map.h).
     // Given to the map with the next placing (moved()), never in the middle of a drawing.
-    void end(MapTrail::End what,unsigned way=0) {if(what==end_ && (what!=MapTrail::End::Arrow || way==endWay_))return;end_=what;endWay_=way;stale_=true;}
+    void end(MapTrail::End what,unsigned way=0) {if(what==end_ && (what!=MapTrail::End::Arrow || way==endWay_))return;
+        if(hands_ && (what==MapTrail::End::Flag)!=(end_==MapTrail::End::Flag))home(what!=MapTrail::End::Flag);   // A drive is over, or the next one goes.
+        end_=what;endWay_=way;stale_=true;
+    }
     // A line for under the words when no map holds the place: what the card does hold. Kept by whoever gives it.
     void holding(const char* line) {holding_=line;}
     void changed() {stale_=true;}                              // The way has a new place.
-    void follow(bool on) {if(on!=following_){following_=on;stale_=true;}}
+    void follow(bool on) {if(on!=following_ || free_ || zoom_)home(on);}
     bool following() const {return following_;}
     bool mapped() const {return map_.mapped();}
     const MapTrail& map() const {return map_;}
@@ -45,8 +51,7 @@ public:
         if(cameras_ && cameras_->due(nowMs))stale_=true;       // A card that refused them is asked again.
         if(maps_ && maps_->came(nowMs))stale_=true;            // Squares that draw themselves: more of the map is there.
         if(!stale_)return false;
-        stale_=resting_=false;map_.end(end_,endWay_);
-        if(route_ && room_.w>0 && room_.h>0)map_.place(room_,scale_,*route_,maps_,following_?MapTrail::View::Following:MapTrail::View::Whole);
+        placing();
         // The first mark of a list, or of another kind in it, at a start or long after: what the marks are is said for as long again, from when it is seen.
         // Only one painted with a mark there counts as said (paint()): marks may come and go while another page is open.
         if(credit_!=Waiting && cameras_ && map_.noted() && (std::strcmp(cameras_->date(),readersSaid_) || map_.kindsMarked()&~kindsSaid_))sayAgain();
@@ -68,19 +73,37 @@ public:
         else {
             // No map, and why, in plain words: the way is not drawn without one.
             p.fill(room_,t.background);
-            // Clear of the column the page lays down the way's left side.
-            const int high=9*scale_,middle=room_.y+room_.h/2,column=std::min(room_.w/3,overColumn(scale_)+12);
-            const skateboard::Rect clear{room_.x+column,middle-high,room_.w-column-8,high};
+            // Clear of the column the page lays down the way's left side; and of its buttons at the right, or under both where there is no room between.
+            const bool under=hands_ && room_.h>room_.w*3/4;
+            const int high=9*scale_,middle=under?room_.y+room_.h*3/4+high:room_.y+room_.h/2,column=under?8:std::min(room_.w/3,overColumn(scale_)+12);
+            const skateboard::Rect clear{room_.x+column,middle-high,room_.w-column-8-(hands_ && !under && room_.w<720?overHandWide(scale_)+8:0),high};
             words(p,clear,why(map_.miss()),t.muted,scale_,-1);
             if(holding_ && holding_[0] && map_.miss()!=MapTrail::Miss::NoMaps)words(p,{clear.x,middle+2,clear.w,high},holding_,t.muted,std::max(1,scale_-1),1);
         }
-        if(button_)p.button(follow(),"FOLLOW",overTheme(t),following_);
+        if(button_ && !hands_)p.button(follow(),"FOLLOW",overTheme(t),following_);
     }
-    void addHits(skateboard::HitList& hits) const override {if(button_ && room_.h>0)hits.add(follow(),Follow);}
+    void addHits(skateboard::HitList& hits) const override {if(button_ && !hands_ && room_.h>0)hits.add(follow(),Follow);}
     bool act(skateboard::Action action) override {
+        if(hands_)return byHand(action);
         if(!button_ || action!=Follow)return false;
         following_=!following_;stale_=true;
         return true;
+    }
+    void hands(bool on) override {if(on!=hands_){hands_=on;home(on && end_!=MapTrail::End::Flag);}}
+    OverHand hand() const override {
+        OverHand h;
+        if(map_.mapped() && maps_){h.in=map_.nextZoom(*maps_,1)>=0;h.out=map_.nextZoom(*maps_,-1)>=0;}
+        const bool over=end_==MapTrail::End::Flag;
+        h.away=over?free_ || following_:free_ || zoom_ || !following_;
+        h.back=!h.away?over?nullptr:"WHOLE":over?"WHOLE":"ME";
+        return h;
+    }
+    void grab() override {if(map_.mapped()){from_=inMiddle();grabbed_=true;}else grabbed_=false;}
+    bool more() const override {return maps_ && map_.mapped() && maps_->more();}
+    void pan(int dx,int dy) override {
+        if(!grabbed_)return;
+        middle_=map_.dragged(from_,dx,dy);zoom_=map_.zoom();free_=true;following_=false;
+        placing();
     }
     static const char* why(MapTrail::Miss miss) {
         switch(miss) {
@@ -92,6 +115,30 @@ public:
         }
     }
 private:
+    // Where the map opens: followed at its own zoom, or the whole drive.
+    void home(bool follow) {following_=follow;free_=false;zoom_=0;stale_=true;}
+    squares::Share inMiddle() const {const auto g=map_.ground();return map_.placeAt(g.x+g.w/2,g.y+g.h/2);}
+    void placing() {
+        stale_=resting_=false;map_.end(end_,endWay_);
+        if(!route_ || room_.w<=0 || room_.h<=0)return;
+        map_.followAt(following_ && zoom_?zoom_:MapTrail::followZoom);
+        if(free_)map_.around(middle_,zoom_,true);
+        map_.place(room_,scale_,*route_,maps_,free_?MapTrail::View::Around:following_?MapTrail::View::Following:MapTrail::View::Whole);
+    }
+    bool byHand(skateboard::Action action) {
+        if(action==OverBack)home(end_==MapTrail::End::Flag?false:hand().away);
+        else if(action==OverIn || action==OverOut) {
+            const int zoom=map_.mapped() && maps_?map_.nextZoom(*maps_,action==OverIn?1:-1):-1;
+            if(zoom<0)return true;
+            // Following, or the whole drive no longer fits and its newest place is in the middle: that stays there.
+            if(!free_ && map_.view()==MapTrail::View::Following)following_=true;
+            else if(!free_){middle_=inMiddle();free_=true;following_=false;}
+            zoom_=following_ && zoom==MapTrail::followZoom?0:static_cast<uint8_t>(zoom);
+        } else return false;
+        placing();
+        return true;
+    }
+    bool hands_=false,free_=false,grabbed_=false;uint8_t zoom_=0;squares::Share middle_{},from_{};   // By hand: not round the newest place; and the zoom, 0 its own.
     MapTrail::End end_=MapTrail::End::Dot;unsigned endWay_=0;
     // One line, or two in a room too narrow for it at the smallest size, parted at the last space that fits. The
     // second goes under the first; `grows` -1 moves both up by it, to stay clear of what is under them.

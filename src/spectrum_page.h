@@ -48,10 +48,12 @@ public:
         const int top=tall?head+48:head+2;
         l.reading=tall?skateboard::Rect{8,size.height-56,w-16,52}:skateboard::Rect{8,size.height-44,w*56/100-12,42};
         l.busy=tall?skateboard::Rect{8,l.reading.y-40,w-16,34}:skateboard::Rect{w*56/100+4,size.height-42,w*44/100-12,38};
-        const int bottom=(tall?l.busy.y:l.reading.y)-4,pastH=tall?62:34;
+        // A large board upright has room over: the hills as high as their picture goes, and the flat sweeps have the rest.
+        const int bottom=(tall?l.busy.y:l.reading.y)-4,both=bottom-20-top;
+        const int pastH=tall && skateboard::largePage(size)?both-std::min(both*62/100,SpectrumTerrain::highFor(w)):tall?62:34;
         l.past={0,bottom-pastH,w,pastH};
         l.axis={0,l.past.y-20,w,20};
-        l.hills={0,top,w,std::min(l.axis.y-top,SpectrumTerrain::mostHigh)};
+        l.hills={0,top,w,std::min(l.axis.y-top,SpectrumTerrain::highFor(w))};
         return l;
     }
     // Before each frame, with the sweep as it now is.
@@ -196,7 +198,7 @@ private:
         const Rect show=p.kept(l.past);if(show.h<=0)return;
         const int cells=static_cast<int>(sweep_.band().cells()),wide=std::min(l.past.w,SpectrumTerrain::mostWide);std::array<uint16_t,SpectrumTerrain::mostWide> line;
         for(int y=show.y;y<show.y+show.h;++y) {
-            const std::size_t row=static_cast<std::size_t>(y-l.past.y);
+            const int rows=static_cast<int>(spectrum::Sweep::rows),down=y-l.past.y;const std::size_t row=static_cast<std::size_t>(l.past.h>rows?down*rows/l.past.h:down);
             if(row>=sweep_.rowsFilled())break;
             for(int x=0;x<wide;++x) {
                 const int at=std::clamp(x*cells*16/l.past.w-8,0,(cells-1)*16),c=at/16,part=at&15;

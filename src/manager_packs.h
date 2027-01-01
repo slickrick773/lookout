@@ -14,8 +14,8 @@
 //
 // Each pack keeps its own squares, so two that share an edge never write over one another, a pack is taken
 // off a card by deleting its folder, and a folder holds no more than its own region's columns. The board reads
-// the manifests once for each mount of a card (Packs::clear() before another's): a square is then asked only of the packs whose bounds hold it, in the order
-// found, and one that no pack holds costs the card nothing. A pack.txt in the maps folder itself says the same
+// the manifests once for each mount of a card (Packs::clear() before another's): a square is then asked only of the packs whose bounds hold it, those that
+// hold all of it first and of those the newest (Packs::next), and one that no pack holds costs the card nothing. A pack.txt in the maps folder itself says the same
 // of squares kept there. Squares there with no manifest, as cards had before packs, are "loose": any place,
 // asked last, as they always were.
 //
@@ -45,6 +45,12 @@ struct Pack {
         if(zoom>deep || !(zooms>>zoom&1))return false;
         const unsigned down=deep-zoom;
         return column>=west>>down && column<=east>>down && row>=north>>down && row<=south>>down;
+    }
+    // It has all of the square's ground. At its edge a pack's squares run on past what was drawn, and are bare there.
+    bool whole(uint8_t zoom,uint32_t column,uint32_t row) const {
+        if(!has(zoom,column,row))return false;
+        const unsigned down=deep-zoom;
+        return column<<down>=west && ((column+1)<<down)-1<=east && row<<down>=north && ((row+1)<<down)-1<=south;
     }
     // Where in a pack's one file the eight bytes for a square are, for a square it has().
     uint64_t placeAt(uint8_t zoom,uint32_t column,uint32_t row) const {
@@ -215,11 +221,22 @@ public:
     uint32_t zooms() const {uint32_t all=looseZooms_;for(std::size_t i=0;i<count_;++i)all|=packs_[i].zooms;return all;}
     uint64_t squares() const {uint64_t all=0;for(std::size_t i=0;i<count_;++i)all+=packs_[i].squares;return all;}
     uint64_t bytes() const {uint64_t all=0;for(std::size_t i=0;i<count_;++i)all+=packs_[i].bytes;return all;}
-    // The next pack after `after` that says it has this square, or -1: begin with -1, and ask again while a
+    // The packs that say they have this square, one at a time: those with all of its ground first, of those the
+    // newest data, and then as they were found. The one after `after`, or -1: begin with -1, and ask again while a
     // pack's own file turns out not to be there.
     int next(uint8_t zoom,uint32_t column,uint32_t row,int after=-1) const {
-        for(std::size_t i=static_cast<std::size_t>(after+1);i<count_;++i)if(packs_[i].has(zoom,column,row))return static_cast<int>(i);
-        return -1;
+        // True if `a` is asked before `b`.
+        const auto before=[&](int a,int b) {
+            const Pack& p=packs_[static_cast<std::size_t>(a)];const Pack& q=packs_[static_cast<std::size_t>(b)];
+            const bool one=p.whole(zoom,column,row),other=q.whole(zoom,column,row);
+            if(one!=other)return one;
+            const int newer=std::strcmp(p.date,q.date);           // 2026-12-20: as words they are in order.
+            return newer?newer>0:a<b;
+        };
+        int best=-1;
+        for(int i=0;i<static_cast<int>(count_);++i)
+            if(packs_[static_cast<std::size_t>(i)].has(zoom,column,row) && (after<0 || before(after,i)) && (best<0 || before(i,best)))best=i;
+        return best;
     }
     // The first pack that holds a place, or -1.
     int at(squares::Share place) const {

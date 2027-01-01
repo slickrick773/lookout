@@ -43,7 +43,7 @@ struct DriveReport {
 class DriveApp final : public SectionApp {
 public:
     enum Page : uint8_t {Live=1, Saved, Stop, Upload};
-    enum : skateboard::Action {OpenLowBand=510,OpenHighBand=511,OpenSavedFiles=512,ShowMap=513,ShowChannels=514};
+    enum : skateboard::Action {OpenLowBand=510,OpenHighBand=511,OpenSavedFiles=512,PanTo=515,PanEnd=516};
     enum class Mark : uint8_t {None, Queued, Logged, Failed};
 
     DriveApp(skateboard::Input& input,skateboard::Size size) : SectionApp(input,size) {low_.fill(-1);high_.fill(-1);start();}
@@ -80,16 +80,15 @@ public:
     }
     // The way driven as the board draws it (drive_way.h), as the live page's body in place of the channels. None: as it was.
     void way(DriveWay* way) {way_=way;}
-    // On a handheld the way is a page beside the channels, not in their place: MAP on the one and CHANNELS on the
-    // other, while the board says there is a map (`mapThere`). It opens on the map, and what the person chose holds
-    // until the restart, a card taken out and put back between. With no map the page is as it is without a way.
-    void choice(bool on) {if(on!=choice_){choice_=on;rebuild();}}
+    // On a handheld the way is the page while the board says there is a map (`mapThere`), and the channels are while there
+    // is none. With no map the page is as it is without a way.
+    void choice(bool on) {if(on!=choice_){choice_=on;rebuild();}if(way_)way_->hands(on);}
     bool mapThere(bool there) {                                // True if the page that shows is another now.
         if(there==mapThere_)return false;
         mapThere_=there;sampled_=false;rebuild();
-        return first() && way_ && choice_;                     // The map comes or goes, or with CHANNELS chosen its MAP button does.
+        return first() && way_ && choice_;                     // The map comes or goes.
     }
-    // The card has a map and the board no memory for it now: said where its MAP button would be, until there is.
+    // The card has a map and the board no memory for it now: said beside the page's own button, until there is.
     bool mapNoRoom(bool none) {                                // True if the page that shows is another now.
         const bool was=lacksRoom();
         mapNoRoom_=none;return first() && was!=lacksRoom();
@@ -102,15 +101,50 @@ public:
     // page moves nothing under a finger. Zero: not the handheld's map page.
     uint32_t touchable() const {
         if(!choice_ || !over() || !first())return 0;
-        const uint32_t word=current_==Saved?static_cast<uint32_t>(std::strlen(wayStatus_)):0;
-        return 1u|current_<<1|(wayPrimary_?16u:0)|(secondary_?32u:0)|(requested_?64u:0)|(opensFiles()?128u:0)|word<<8|static_cast<uint32_t>(overText_)<<16;
+        const auto hand=way_->hand();
+        return 1u|current_<<1|(wayPrimary_?16u:0)|(secondary_?32u:0)|(requested_?64u:0)|(opensFiles()?128u:0)|(hand.in?256u:0)|(hand.out?512u:0)|(hand.back?1024u:0)|static_cast<uint32_t>(overText_)<<16;
     }
-    skateboard::Rect wayRoom() const {return way_?Dashboard::wayRoom(choice_?size():contentSize()):skateboard::Rect{};}   // The channels page has a foot, and the map's room does not wait for it to go.
-    // The parts of that room nothing lies over, on a handheld. Worked out for any word a drive may have, so that the map does not step as the words change.
+    skateboard::Rect wayRoom() const {return !way_?skateboard::Rect{}:choice_?overSmall(Dashboard::wayRoom(size()),overText_).map:Dashboard::wayRoom(contentSize());}   // The channels page has a foot, and the map's room does not wait for it to go.
+    // The parts of that room nothing lies over, on a handheld.
     OverClear wayClear() const {
         if(!way_ || !choice_)return {};
-        return overClear(wayRoom(),overText_,"SEND",static_cast<int>(sizeof wayStatus_)-1,true);
+        return overClear(Dashboard::wayRoom(size()),overText_);
     }
+    // A finger on the handheld's map drags it: one put down on the map itself, and not on what lies over it. Until it has
+    // gone `slop` pixels it is no drag, and from then on it can be no tap.
+    skateboard::Action dispatch(skateboard::PointerEvent event,bool ready) override {
+        using Phase=skateboard::PointerPhase;
+        const skateboard::Point at{event.point.x-origin().x,event.point.y-origin().y};
+        const bool mine=choice_ && over() && first() && event.generation==generation();
+        if(event.phase==Phase::Down) {
+            const auto room=wayRoom();
+            touching_=mine && ready && skateboard::contains(room,at.x,at.y) && !hits(size()).find(event.point);
+            dragging_=false;touchedAt_=at;
+        } else if(touching_ && !mine)touching_=dragging_=false;
+        else if(touching_) {
+            const int dx=at.x-touchedAt_.x,dy=at.y-touchedAt_.y;
+            if(!dragging_ && event.phase==Phase::Move && std::max(std::abs(dx),std::abs(dy))>=slop){
+                dragging_=true;
+                if(moved_){baseX_=panX_;baseY_=panY_;}     // The last drag's end waits for a frame yet: this one goes on from there.
+                else {baseX_=baseY_=0;way_->grab();}
+            }
+            const bool ends=event.phase!=Phase::Move,was=dragging_;
+            if(was && event.phase!=Phase::Cancel){const int x=baseX_+dx,y=baseY_+dy;moved_=moved_ || x!=panX_ || y!=panY_ || way_->more();panX_=x;panY_=y;}
+            if(ends)touching_=dragging_=false;
+            if(was)return ends?PanEnd:moved_?PanTo:0;
+        }
+        return SectionApp::dispatch(event,ready);
+    }
+    bool liveScroll(skateboard::Action action) const override {return action==PanTo || action==PanEnd || SectionApp::liveScroll(action);}
+    skateboard::Repaint perform(skateboard::Action action) override {
+        if(action!=PanTo && action!=PanEnd)return SectionApp::perform(action);
+        if(!choice_ || !over() || !first())return {{},true,false};
+        if(moved_){way_->pan(panX_,panY_);++pans_;}
+        moved_=false;
+        auto room=wayRoom();room.x+=origin().x;room.y+=origin().y;
+        return {room,true,false};                 // The map alone, and all that lies over it: the rest is as it was.
+    }
+    uint32_t pans() const {return pans_;}                       // Drawings a drag has asked for, since the start.
     bool canUpload() const {return sends_ && hasSaved_ && csv()>=0 && live_.uploadable && !requested_ && !stopping_ && !disabled_;}
     // A board with nothing to send a drive over offers no SEND; its finished drive's page is otherwise the same.
     void sends(bool on) {sends_=on;rebuild();}
@@ -256,10 +290,6 @@ protected:
         }
     }
     bool on(skateboard::Action action) override {
-        if(first() && offers() && (action==ShowMap || action==ShowChannels)) {
-            channels_=action==ShowChannels;sampled_=false;
-            return false;
-        }
         switch(current_) {
         case Live:
             if(wayActs(action))break;
@@ -293,22 +323,28 @@ private:
         explicit Dashboard(const DriveApp& app):app_(app) {}
         skateboard::HitList hits(skateboard::Size size) const override {
             skateboard::HitList hits;
-            if(app_.secondary_ && !(app_.choice_ && app_.over()))secondary(size).addHit(hits);
-            if(app_.choice_ && app_.over()) {
+            if(app_.secondary_ && !(app_.choice_ && app_.over() && !small(size,1).wide))secondary(size).addHit(hits);
+            if(app_.choice_ && app_.over() && !small(size,1).wide) {
                 const auto o=small(size,app_.overText_);
-                app_.over()->addHits(hits);
-                hits.add(o.channels,ShowChannels);
-                if(app_.secondary_)hits.add(o.second,ButtonA);
-                if(app_.wayPrimary_)hits.add(o.button,Primary);
-                if(app_.opensFiles())hits.add(o.status,OpenSavedFiles);
+                const auto hand=app_.over()->hand();
+                if(app_.opensFiles())hits.add(o.files,OpenSavedFiles);
+                hits.add(overTouch(o,o.in),OverIn,hand.in);hits.add(overTouch(o,o.out),OverOut,hand.out);
+                if(hand.back)hits.add(overTouch(o,o.back),OverBack);
+                if(app_.secondary_)hits.add(overTouch(o,o.second),ButtonA);
+                if(app_.wayPrimary_)hits.add(overTouch(o,o.button),Primary);
                 return hits;
             }
-            if(app_.offers())mapButton(size).addHit(hits);
             if(app_.over()) {
+                const int scale=app_.choice_?app_.overText_:app_.theme().textScale;      // As it is drawn: the size chosen in SETTINGS.
                 app_.way_->addHits(hits);
-                if(app_.wayPrimary_)hits.add(wayButton(size,app_.wayPrimary_,app_.theme().textScale),Primary);
+                if(app_.choice_) {
+                    const auto o=small(size,scale);const auto hand=app_.over()->hand();
+                    hits.add(overTouch(o,o.in),OverIn,hand.in);hits.add(overTouch(o,o.out),OverOut,hand.out);
+                    if(hand.back)hits.add(overTouch(o,o.back),OverBack);
+                }
+                if(app_.wayPrimary_)hits.add(wayButton(size,app_.wayPrimary_,scale),Primary);
                 // The finished drive's word opens its files, as the same word on the frame does without a way.
-                if(app_.current_==Saved && (app_.csv()>=0 || app_.track()>=0) && app_.wayStatus_[0])hits.add(wayChip(size,app_.theme().textScale),OpenSavedFiles);
+                if(app_.current_==Saved && (app_.csv()>=0 || app_.track()>=0) && app_.wayStatus_[0])hits.add(wayChip(size,scale),OpenSavedFiles);
                 return hits;
             }
             for(int band=0;band<2;++band) {
@@ -324,13 +360,18 @@ private:
             const auto c=chrome(size);
             const Rect body{c.body.x,c.body.y,c.body.w,size.height-c.body.y-c.gap};
             p.fill({0,0,size.width,size.height},t.background);
-            if(app_.choice_ && app_.over()){paintSmall(p,size,t);return;}
+            if(app_.choice_ && app_.over() && !small(size,1).wide){paintSmall(p,size,t);return;}
             if(app_.over()) {                                  // The way has the whole page; everything else is laid over it.
                 app_.way_->paint(p,t);
                 const int scale=t.textScale,small=scale>=3?2:1;
                 // Down the left side under the way's own button, clear of a notice across the page's head: the four counts.
-                const Rect counts=wayCounts(size,scale);
+                const Rect counts=app_.choice_?this->small(size,scale).counts:wayCounts(size,scale);
                 const skateboard::Theme over=overTheme(t);const int figure=overFigure(scale);
+                if(app_.choice_) {                             // Under the counts, and drawn as the page's other buttons.
+                    const auto o=this->small(size,scale);const auto hand=app_.over()->hand();skateboard::Theme none=over;none.bright=none.text=t.disabled;
+                    p.button(o.out,"-",hand.out?over:none,false);p.button(o.in,"+",hand.in?over:none,false);
+                    if(hand.back)p.button(o.back,hand.back,over,hand.away);
+                }
                 for(int i=0;i<4;++i) {
                     const Rect tile=cell(counts,i,1,4,wayEdge-2);
                     const auto& metric=app_.cardsModel().cards[i];
@@ -384,12 +425,11 @@ private:
                 p.label({body.x+2+word,y-distanceH,7*6*t.textScale,distanceH},wifidwell::label(live.pace),live.paceAuto?t.success:t.text,Align::Left,t.textScale);
             }
             p.fill({body.x,y,body.w,1},t.border);
-            const int beside=app_.offers() || app_.lacksRoom()?action.x-mapButton(size).rect.x:0;   // MAP stands beside the other button's place, whether or not there is one now.
+            const int beside=app_.lacksRoom()?action.x-noRoomAt(size).x:0;
             p.label({body.x+2,y+1,body.w-action.w-beside-5,action.h},"NETWORKS BY CH",t.text,Align::Left,t.textScale);
-            if(app_.offers())mapButton(size).paint(p,t);
-            else if(app_.lacksRoom()) {                        // Two small lines in its place, of nine letters each.
+            if(app_.lacksRoom()) {                             // Two small lines beside the button's place, of nine letters each.
                 static constexpr const char* words="NO MEMORY FOR A MAP";
-                const Rect at=mapButton(size).rect;
+                const Rect at=noRoomAt(size);
                 char first[10];std::snprintf(first,sizeof first,"%.9s",words);
                 p.label({at.x,at.y+at.h/2-9,at.w,7},first,t.warning,Align::Center,1);
                 p.label({at.x,at.y+at.h/2+2,at.w,7},words+10,t.warning,Align::Center,1);
@@ -464,42 +504,47 @@ private:
         }
         // The handheld's map page: where everything is over the way (overSmall), and drawing it.
         OverSmall small(skateboard::Size size,int scale) const {
-            return overSmall(wayRoom(size),scale,app_.secondary_?app_.secondary_:"POI",static_cast<int>(std::strlen(app_.wayStatus_)),app_.opensFiles(),app_.wayPrimary_!=nullptr);
+            return overSmall(wayRoom(size),scale);
         }
         void paintSmall(skateboard::Painter& p,skateboard::Size size,const skateboard::Theme& t) const {
             using namespace skateboard;
             app_.over()->paint(p,t);
-            const int scale=t.textScale,caption=captionScale(scale),figure=overFigure(scale);
+            const int scale=t.textScale,caption=captionScale(scale),figure=overFigure(scale),line=7*caption;
             const auto o=small(size,scale);
-            const Theme over=overTheme(t);
+            p.fill(o.panel,t.panel);
+            p.fill(o.panel.y>o.map.y?Rect{o.panel.x,o.panel.y,o.panel.w,1}:Rect{o.panel.x,o.panel.y,1,o.panel.h},t.border);
             for(int i=0;i<4;++i) {
-                const Rect tile=cell(o.counts,i,1,4,wayEdge-2);
+                const Rect tile=cell(o.counts,i,1,4,4);
                 const auto& metric=app_.cardsModel().cards[i];
                 p.fill(tile,t.background);p.outline(tile,t.border);
-                p.label({tile.x+6,tile.y+4,tile.w-8,7*caption},metric.label,t.muted,Align::Left,caption);
-                p.label({tile.x+6,tile.y+7*caption+7,tile.w-8,7*figure},metric.value,over.bright,Align::Left,figure);
+                p.label({tile.x+6,tile.y+4,tile.w-8,line},metric.label,t.muted,Align::Left,caption);
+                p.label({tile.x+6,tile.y+line+7,tile.w-8,7*figure},metric.value,t.accentHigh,Align::Left,figure);
             }
-            p.button(o.channels,"CHANNELS",over);
-            if(app_.secondary_)p.button(o.second,app_.secondary_,over);
-            if(app_.wayPrimary_)p.button(o.button,app_.requested_?"STOP":"START",over);
-            if(app_.wayStatus_[0]) {
-                const int s=o.statusScale;const uint16_t ink=skateboard::color(t,app_.wayStatusRole_);
-                p.fill(o.status,t.background);p.outline(o.status,t.border);
-                const int mark=o.statusMark?6*s:0,word=(static_cast<int>(std::strlen(app_.wayStatus_))*6-1)*s,left=o.status.x+(o.status.w-mark-word)/2;
-                if(mark)p.fill({left,o.status.y+o.status.h/2-2*s,4*s,4*s},ink);
-                p.label({left+mark,o.status.y,o.status.x+o.status.w-1-left-mark,o.status.h},app_.wayStatus_,ink,Align::Left,s);
+            const auto hand=app_.over()->hand();
+            overSign(p,o.in,true,hand.in,t,scale);overSign(p,o.out,false,hand.out,t,scale);
+            if(hand.back)overPress(p,o.back,hand.back,t,scale,hand.away?Press::Lit:Press::Plain);
+            if(app_.secondary_)overPress(p,o.second,app_.secondary_,t,o.pressScale);
+            if(app_.wayPrimary_)overPress(p,o.button,app_.requested_?"STOP":"START",t,o.pressScale,app_.requested_?Press::Stop:Press::Start);
+            if(const char* word=app_.wayStatus_;word[0]) {
+                // Two lines on its side for a word too long for one, parted at a space; the mark is beside the first.
+                const uint16_t ink=skateboard::color(t,app_.wayStatusRole_);
+                const int mark=line+4,letters=static_cast<int>(std::strlen(word)),fits=(o.status.w-mark)/(6*caption);
+                int cut=letters;
+                if(letters>fits && o.statusLines>1){for(cut=fits;cut>0 && (word[cut]!=' ' || letters-cut<=2);)--cut;if(cut<=0)cut=letters;}   // Never the arrow alone.
+                char head[28];std::snprintf(head,sizeof head,"%.*s",cut,word);
+                const int y=cut<letters || o.statusLines<2?o.status.y:o.status.y+o.status.h-line;     // One line alone stands next to the button.
+                p.fill({o.status.x,y,line,line},ink);
+                p.label({o.status.x+mark,y,o.status.w-mark,line},head,ink,Align::Left,caption);
+                if(cut<letters)p.label({o.status.x+mark,y+line+2,o.status.w-mark,line},word+cut+1,ink,Align::Left,caption);
             }
             if(const auto& live=app_.live();live.pace<wifidwell::Count) {
-                const char* plan=wifidwell::label(live.pace);
-                const int word=5*6*caption,left=o.plan.x+(o.plan.w-word-(static_cast<int>(std::strlen(plan))*6-1)*caption)/2;
-                p.fill(o.plan,t.background);p.outline(o.plan,t.border);
-                p.label({left,o.plan.y,word,o.plan.h},"PLAN",t.muted,Align::Left,caption);
-                p.label({left+word,o.plan.y,o.plan.x+o.plan.w-1-left-word,o.plan.h},plan,live.paceAuto?t.success:t.text,Align::Left,caption);
+                p.label({o.plan.x,o.plan.y,5*6*caption,line},"PLAN",t.muted,Align::Left,caption);
+                p.label({o.plan.x+5*6*caption,o.plan.y,o.plan.w-5*6*caption,line},wifidwell::label(live.pace),live.paceAuto?t.success:t.text,Align::Right,caption);
             }
         }
-        skateboard::Control mapButton(skateboard::Size size) const {
+        skateboard::Rect noRoomAt(skateboard::Size size) const {
             const auto other=secondary(size).rect;
-            return {{other.x-(wayEdge-2)-skateboard::buttonWidths[0],other.y,skateboard::buttonWidths[0],skateboard::buttonHeight},"MAP",ShowMap};
+            return {other.x-(wayEdge-2)-skateboard::buttonWidths[0],other.y,skateboard::buttonWidths[0],skateboard::buttonHeight};
         }
         skateboard::Rect bandPlot(skateboard::Size size,int band) const {
             const auto c=skateboard::chrome(size);
@@ -527,9 +572,8 @@ private:
         if(!over()){status(label,role);return;}
         std::snprintf(wayStatus_,sizeof wayStatus_,"%s",label);wayStatusRole_=role;
     }
-    // The way, when it is what the page shows; and whether the channels page has the button that shows it.
-    DriveWay* over() const {return way_ && (!choice_ || (mapThere_ && !channels_))?way_:nullptr;}
-    bool offers() const {return way_ && choice_ && mapThere_;}
+    // The way, when it is what the page shows.
+    DriveWay* over() const {return way_ && (!choice_ || mapThere_)?way_:nullptr;}
     bool lacksRoom() const {return way_ && choice_ && !mapThere_ && mapNoRoom_;}
     bool opensFiles() const {return current_==Saved && (csv()>=0 || track()>=0) && wayStatus_[0];}
     // The way's own button. Any tap here starts the input afresh; where the way is the only page it is done again with the next report.
@@ -538,7 +582,9 @@ private:
         inputChanged_=inputChanged_ || !choice_;
         return true;
     }
-    DriveWay* way_=nullptr;bool choice_=false,mapThere_=false,mapNoRoom_=false,channels_=false;int overText_=1;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
+    static constexpr int slop=8;
+    bool touching_=false,dragging_=false,moved_=false;skateboard::Point touchedAt_{};int panX_=0,panY_=0,baseX_=0,baseY_=0;uint32_t pans_=0;
+    DriveWay* way_=nullptr;bool choice_=false,mapThere_=false,mapNoRoom_=false;int overText_=1;const char* wayPrimary_=nullptr;char wayStatus_[28]{};R wayStatusRole_=R::Muted;
     Networks source_=nullptr;const void* context_=nullptr;
     std::array<int,recon::lowChannels.size()> low_{};
     std::array<int,ReconApp::surveyHighChannels.size()> high_{};

@@ -3,6 +3,7 @@
 A made-up extract, written here: a few nodes within a degree of nought, a road, a pond, a park, a way
 that is none of them and one that lies elsewhere. The drawing is tried only where pycairo is."""
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -103,6 +104,12 @@ def main():
     assert tool.kind_of({"building": "yes"})[0] == tool.K_BUILDING and tool.kind_of({"building": "no"}) is None
     assert tool.kind_of({"railway": "rail"})[0] == tool.K_RAIL and tool.kind_of({"railway": "rail", "tunnel": "yes"}) is None
     assert tool.kind_of({"waterway": "river"}) == (tool.K_WATER_LINE, "river") and tool.kind_of({"name": "nothing"}) is None
+    # A road's name as it is written, in letters that are the board's own; its ways end to end, whichever way round.
+    assert tool.short("North Made-\u00fcp  Street") == "N MADE-UP ST" and tool.short("Street") == "STREET" and tool.short("\u5730") == ""
+    with open(os.path.join(os.path.dirname(__file__), "..", "kit", "src", "font5x7.cpp")) as f:
+        drawn = re.findall(r'"([.#]{5})"', f.read())
+    assert len(drawn) == 665 and [int(d, 32) for d in tool.LETTERS] == [int(d.replace("#", "1").replace(".", "0"), 2) for d in drawn]
+    assert tool.joined([[(1, 1), (2, 2)], [(9, 9), (8, 8)], [(3, 3), (2, 2)], [(0, 0), (1, 1)]]) == [[(3, 3), (2, 2), (1, 1), (0, 0)], [(8, 8), (9, 9)]]
     # Where things go agrees with the board's own arithmetic (tests/manager_map_test.cpp).
     x, y = tool.world(np.array([0.5]), np.array([0.5]), 10)
     assert abs(x[0] - 131436.089) < 0.01 and abs(y[0] - 130707.906) < 0.01
@@ -161,8 +168,15 @@ def main():
             return (rgb[0] & 0xF8) << 8 | (rgb[1] & 0xFC) << 3 | rgb[2] >> 3
 
         assert colour_at(0.5020, 0.5000) == as565(tool.WATER) and colour_at(0.4968, 0.5000) == as565(tool.GREEN)
-        assert colour_at(0.4990, 0.5000) == as565(tool.ROADS["primary"][1]) and colour_at(0.5045, 0.4955) == as565(tool.GROUND)
-        assert colour_at(0.5020, 0.5000, 15) == as565(tool.WATER) and colour_at(0.4990, 0.5000, 15) == as565(tool.ROADS["primary"][1])
+        assert colour_at(0.4990, 0.4963) == as565(tool.ROADS["primary"][1]) and colour_at(0.5045, 0.4955) == as565(tool.GROUND)
+        assert colour_at(0.5020, 0.5000, 15) == as565(tool.WATER) and colour_at(0.4990, 0.4963, 15) == as565(tool.ROADS["primary"][1])
+        # The road's name along it, in the middle: white letters, and nothing of them where the road has none.
+        names = tool.names_at(read.roads, box, 16)
+        placed = {n for square in names.values() for n in square}
+        assert {n[0] for n in placed} == {"MADE-UP RD"} and not tool.names_at(read.roads, box, 12), placed
+        across = [colour_at(0.4990 + up * 2e-6, 0.5000 + east * 1e-5) for up in range(-4, 5) for east in range(-40, 40)]
+        assert across.count(0xFFFF) > 40 and as565(tool.NAME_EDGE) in across
+        assert 0xFFFF not in [colour_at(0.5045, 0.4955 + east * 1e-5) for east in range(200)]
         # In the lake, on its island, and on the lake again at the box's far edge, squares away from its nearest corner.
         assert colour_at(0.5020, 0.5035) == as565(tool.WATER) and colour_at(0.5005, 0.5035) == as565(tool.GROUND)
         assert colour_at(0.4980, 0.5049) == as565(tool.WATER) and colour_at(0.5045, 0.5035) == as565(tool.GROUND)

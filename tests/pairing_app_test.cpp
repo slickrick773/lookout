@@ -131,10 +131,10 @@ int main() {
         const auto painted=[&]{Labels l;app.paint(l,whole,app.theme());assert(!l.cut);return l;};
         turn();assert(!app.notPaired());
         for(int i=0;i<4;++i){++seen.clearPlaces;turn();}
-        assert(app.notPaired() && painted().has("HANDHELD NOT PAIRED") && painted().has("IT HAS NO KEY"));
+        assert(app.notPaired() && painted().has("3.5\" HANDHELD NOT PAIRED") && painted().has("IT HAS NO KEY") && painted().has("NOW  3.5\" HANDHELD NOT PAIRED"));
         assert(value(page,A::Row::Near)=="NOT PAIRED" && page.place(A::Row::SetUp)<0);
         app.perform(SettingsApp::OpenPairing);painted();app.perform(exitAction);
-        now+=PairingDesk::nearMs;turn();assert(!app.notPaired() && !painted().has("HANDHELD NOT PAIRED"));
+        now+=PairingDesk::nearMs;turn();assert(!app.notPaired() && !painted().has("3.5\" HANDHELD NOT PAIRED"));
         assert(board.setPairedOnly(true));for(int i=0;i<4;++i){++seen.clearPlaces;turn();}assert(app.notPaired());       // PAIRED ONLY on: said just the same.
         now+=PairingDesk::nearMs;turn();assert(!app.notPaired());
         // Another set's key near does not make this board one that is not paired.
@@ -143,7 +143,7 @@ int main() {
     }
     int everScale=0,everTile=0,everCount=0;                              // The 4.3" board's Home, the same with one alert or two and at every text size.
     for(Size whole:{Size{800,480},Size{480,320},Size{320,480}})for(unsigned alerts:{1u,2u})for(uint8_t text:{0,1,2}) {      // Alerts have Home's band: NOT PAIRED is over the counts and on a tile, and takes no room of its own.
-        const bool manager=whole.width==800;const char* words=manager?"HANDHELD NOT PAIRED":"NOT PAIRED";
+        const bool manager=whole.width==800;const char* words=manager?"3.5\" HANDHELD NOT PAIRED":"NOT PAIRED";
         Input input;LookoutFeeds feeds{};static const recon::Watchlist list{nullptr,0,nullptr,0,nameWatchShippedEntries,nameWatchShipped};feeds.watchlist=&list;K app(input,whole,feeds);{auto v=app.settings().values();v.textSize=text;app.loadSettings(v);}if(manager)app.managerBoard();A page(input,navBarContent(whole));app.pairing(&page);
         const auto painted=[&]{Labels l;app.paint(l,whole,app.theme());assert(!l.cut);return l;};
         uint32_t now=60000;K::Power power;power.wifiPasses=power.blePasses=1;app.power(power,now);app.tick(now);

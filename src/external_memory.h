@@ -23,7 +23,7 @@ constexpr std::size_t leaveFree=640*1024;
 constexpr std::size_t makersNames=2682774,makersLeave=1024*1024;
 
 // What the firmware's own kinds take, in bytes on the board. src/ kinds are measured by the test itself.
-constexpr std::size_t mapRoom=493184,mapKept=49328,readersAhead=25920,mapReading=1652,fatFile=4136;
+constexpr std::size_t mapRoom=493184,mapKept=49584,readersAhead=25920,mapReading=1652,fatFile=4136;
 constexpr std::size_t earlierHeld=3760,earlierTable=16384;
 constexpr std::size_t nodeTable=45568,nodesHeld=28672,nodesFrozen=24576,bluetoothFromNodes=15872,classicsFromNodes=3076;
 constexpr std::size_t spectrumWork=155152,radarRing=10240;

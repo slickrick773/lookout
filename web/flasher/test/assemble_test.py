@@ -165,6 +165,15 @@ class Assemble(unittest.TestCase):
         self.assertEqual(plan["parts"][2]["md5"], hashlib.md5(ota).hexdigest())
         for name in A.SITE_FILES:
             self.assertTrue(os.path.exists(os.path.join(out, name)), name)
+        # The map maker beside it: every file it asks for is there, and each page leads to the other.
+        here = set(os.listdir(os.path.join(out, "maps")))
+        self.assertEqual(here, set(A.MAPS_FILES))
+        for name in here:
+            with open(os.path.join(out, "maps", name)) as f:
+                text = f.read()
+            self.assertLessEqual(set(re.findall(r"'(?:\./)?([a-z_]+\.mjs)'", text)), here, name)
+        with open(os.path.join(out, "index.html")) as f, open(os.path.join(out, "maps", "index.html")) as g:
+            self.assertTrue('href="maps/"' in f.read() and 'href="../"' in g.read())
         self.assertIn("MIT", open(os.path.join(out, "vendor", "LICENSE-ESP32-C5-BSP")).read())
 
     def test_a_release_folder_names_none_of_the_owners_boards(self):

@@ -521,6 +521,19 @@ static void benchStep(Kept* k) {
     if(over)std::snprintf(last,sizeof last,"%s",line);
 }
 #endif
+// What dragging the map came to, a second after the last of it: how many drawings, in what time, and the most of the
+// room's cells that were still to come at any of them. Counts alone.
+static void handStep() {
+    static uint32_t seen=0,beganAt=0,lastAt=0,many=0;static int lateMost=0,lateLast=0;
+    const uint32_t pans=theScreen().drive().pans(),now=millis();
+    if(pans!=seen && room) {
+        if(!many)beganAt=now;
+        many+=pans-seen;seen=pans;lastAt=now;lateLast=room->shown.cells().late;lateMost=std::max(lateMost,lateLast);
+    }
+    if(!many || now-lastAt<1000)return;
+    Serial.printf("MAPHAND,drawings=%lu,ms=%lu,late_most=%d,late_last=%d,late_now=%d\n",static_cast<unsigned long>(many),static_cast<unsigned long>(lastAt-beganAt),lateMost,lateLast,room?room->shown.cells().late:-1);
+    many=0;lateMost=lateLast=0;
+}
 // Every turn of the loop, before the saved drive's page is served: the room it is read in is then handed over first.
 static void step() {
     if(::uploadOnly)return;
@@ -546,6 +559,7 @@ static void step() {
     screen.driveMapNoRoom(mapRefused);                     // DRIVE says it, where MAP would be. The same again changes nothing.
     onGlass.store(room && ((screen.child()==lookout::LookoutApp::Drive && screen.drive().mapShown()) || screen.trackMapShown()));
     say(*k);
+    handStep();
     aheadStep(*k);
 }
 }

@@ -171,8 +171,9 @@ public:
         if(signal && fitScale(footer,detail,theme.textScale)<theme.textScale) {
             char rate[32];
             std::snprintf(rate,sizeof rate,"%.*s",int(signal-detail),detail);
-            p.text({footer.x,footer.y,footer.w,footer.h/2},rate,theme.text,theme.textScale);
-            p.text({footer.x,footer.y+footer.h/2,footer.w,footer.h/2},signal+2,theme.muted,theme.textScale);
+            const int each=footer.h/2,scale=std::clamp((each-2)/7,1,std::max(1,int(theme.textScale)));      // As large as two lines stand clear of each other.
+            p.text({footer.x,footer.y,footer.w,each},rate,theme.text,scale);
+            p.text({footer.x,footer.y+each,footer.w,each},signal+2,theme.muted,scale);
         } else p.text(footer,detail,theme.text,theme.textScale);
         paintScrollPosition(p,plot,theme);
     }

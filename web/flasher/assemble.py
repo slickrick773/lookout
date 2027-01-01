@@ -63,6 +63,7 @@ import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
 SITE_FILES = ("index.html", "app.mjs", "flasher.mjs", "rom.mjs", "md5.mjs", "card_put.mjs", "card_step.mjs", "pair_step.mjs")
+MAPS_FILES = ("index.html", "app.mjs", "ask.mjs", "card.mjs", "map_draw.mjs", "map_file.mjs", "worker.mjs")       # The map maker, web/maps: a page of its own beside this one.
 BENCH_BOARDS = "bench_boards.json"
 BOOTLOADER_AT, TABLE_AT = 0x2000, 0x8000
 FLASH_BYTES = {"handheld": 16 << 20, "xiao": 8 << 20, "tdongle": 8 << 20, "manager43": 16 << 20, "s31zero": 32 << 20}
@@ -341,6 +342,9 @@ def assemble(out, kind, build_dir, commit, home=None, now=None, nodes=None, benc
     os.makedirs(out, exist_ok=True)
     for name in SITE_FILES:
         shutil.copyfile(os.path.join(HERE, name), os.path.join(out, name))
+    os.makedirs(os.path.join(out, "maps"), exist_ok=True)
+    for name in MAPS_FILES:
+        shutil.copyfile(os.path.join(ROOT, "web", "maps", name), os.path.join(out, "maps", name))
     shutil.copytree(os.path.join(HERE, "vendor"), os.path.join(out, "vendor"), dirs_exist_ok=True)
     # The connect and catch steps are the ESP32-C5-BSP web doctor's (MIT): its notice goes with the page.
     shutil.copyfile(os.path.join(ROOT, "licenses", "ESP32-C5-BSP.txt"), os.path.join(out, "vendor", "LICENSE-ESP32-C5-BSP"))

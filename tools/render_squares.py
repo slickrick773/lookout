@@ -16,8 +16,8 @@ the zooms and the day the data is from, which is the extract's own if its header
 Drawn: water, parks and woods, buildings from zoom 16, railways, and roads by their class; water
 and green held as relations of several outlines too (the largest lakes and widest rivers are so),
 with their islands left out of them. A relation the extract holds only part of cannot be filled:
-its shore is drawn as a line, and how many there were is said. Not drawn: any name. Nothing is
-fetched; the extract is only read, three times over.
+its shore is drawn as a line, and how many there were is said. Roads have their names along them,
+in the board's own letters; nothing else is named. Nothing is fetched; the extract is only read, three times over.
 
 OpenStreetMap's data is under the Open Database Licence: squares made from it may be kept and
 shown with its credit, which this writes and the page shows.
@@ -26,9 +26,11 @@ Needs numpy and pycairo beside the standard library.
 """
 import math
 import os
+import re
 import struct
 import sys
 import time
+import unicodedata
 import zlib
 
 import numpy as np
@@ -36,7 +38,7 @@ import numpy as np
 SIDE = 256
 DEEPEST = 18
 CREDIT = "(C) OPENSTREETMAP CONTRIBUTORS"
-STYLE = "LOOKOUT DARK 1"                                       # What a pack says of how it is drawn; a new number when the look changes.
+STYLE = "LOOKOUT DARK 2"                                       # What a pack says of how it is drawn; a new number when the look changes.
 FURTHEST = 85.05112878                                         # Degrees north or south where the map ends.
 
 # ---- The style. Dark ground a shade off the page's own, so a square is told from no square.
@@ -47,14 +49,14 @@ BUILDING = (0x20, 0x27, 0x2F)
 RAIL = (0x4A, 0x40, 0x52)
 # Roads: class, colour, and width in pixels at zoom 14 (half as wide two zooms out, twice as wide two zooms in).
 ROADS = {
-    "motorway": (0, (0xA8, 0x7C, 0x3C), 3.2), "trunk": (0, (0xA8, 0x7C, 0x3C), 2.8),
-    "motorway_link": (1, (0x8A, 0x68, 0x38), 1.6), "trunk_link": (1, (0x8A, 0x68, 0x38), 1.6),
-    "primary": (2, (0x9A, 0x9C, 0x9A), 2.4), "primary_link": (2, (0x9A, 0x9C, 0x9A), 1.4),
-    "secondary": (3, (0x7C, 0x82, 0x88), 2.0), "secondary_link": (3, (0x7C, 0x82, 0x88), 1.2),
-    "tertiary": (4, (0x62, 0x6A, 0x72), 1.6), "tertiary_link": (4, (0x62, 0x6A, 0x72), 1.0),
-    "residential": (5, (0x48, 0x50, 0x5A), 1.2), "unclassified": (5, (0x48, 0x50, 0x5A), 1.2),
-    "living_street": (5, (0x48, 0x50, 0x5A), 1.0),
-    "service": (6, (0x36, 0x3D, 0x46), 0.7), "track": (6, (0x36, 0x3D, 0x46), 0.6),
+    "motorway": (0, (0xD8, 0x98, 0x3C), 4.0), "trunk": (0, (0xD8, 0x98, 0x3C), 3.6),
+    "motorway_link": (1, (0xC8, 0x8C, 0x3C), 2.0), "trunk_link": (1, (0xC8, 0x8C, 0x3C), 2.0),
+    "primary": (2, (0xC4, 0xC8, 0xC8), 3.2), "primary_link": (2, (0xC4, 0xC8, 0xC8), 1.8),
+    "secondary": (3, (0xA8, 0xAE, 0xB4), 2.8), "secondary_link": (3, (0xA8, 0xAE, 0xB4), 1.6),
+    "tertiary": (4, (0x94, 0x9B, 0xA3), 2.4), "tertiary_link": (4, (0x94, 0x9B, 0xA3), 1.4),
+    "residential": (5, (0x7C, 0x84, 0x8E), 1.9), "unclassified": (5, (0x7C, 0x84, 0x8E), 1.9),
+    "living_street": (5, (0x7C, 0x84, 0x8E), 1.6),
+    "service": (6, (0x4A, 0x52, 0x5C), 1.0), "track": (6, (0x4A, 0x52, 0x5C), 0.9),
 }
 # The shallowest zoom a road class is drawn at.
 ROAD_FROM = {0: 0, 1: 11, 2: 0, 3: 11, 4: 12, 5: 14, 6: 15}
@@ -205,14 +207,15 @@ def kind_of(tags):
     return None
 
 
-WANTED_KEYS = {b"highway", b"railway", b"waterway", b"natural", b"landuse", b"leisure", b"building", b"area", b"tunnel"}
+WANTED_KEYS = {b"highway", b"railway", b"waterway", b"natural", b"landuse", b"leisure", b"building", b"area", b"tunnel", b"name", b"ref"}
 
 
 class Extract:
     """What is drawn: `ways` as (kind, detail, latitudes, longitudes); `areas` as (kind, rings), each ring
-    (latitudes, longitudes), filled where an odd number of rings cover; and how many relations were only partly there."""
+    (latitudes, longitudes), filled where an odd number of rings cover; `roads` as (detail, name, number, latitudes,
+    longitudes), for their names; and how many relations were only partly there."""
     def __init__(self):
-        self.ways, self.areas, self.partial = [], [], 0
+        self.ways, self.areas, self.roads, self.partial = [], [], [], 0
 
 
 def relations_wanted(path):
@@ -289,7 +292,7 @@ def read_extract(path, box, margin=0.02, said=None):
         said("%d relations of water or green, of %d ways" % (len(relations), len(member)))
     ids, lats, lons = [], [], []
     ordered = None
-    ways = []
+    ways, roads = [], []
     seen = 0
     for raw in blocks(path):
         strings, groups, granularity, lat_offset, lon_offset = None, [], 100, 0, 0
@@ -372,8 +375,10 @@ def read_extract(path, box, margin=0.02, said=None):
                     if held.sum() < 2:
                         continue
                     ways.append((what[0], what[1], ordered[1][at[held]], ordered[2][at[held]]))
+                    if what[0] == K_ROAD and ("name" in tags or "ref" in tags):
+                        roads.append((what[1], tags.get("name", ""), tags.get("ref", "")) + ways[-1][2:])
     out = Extract()
-    out.ways = ways
+    out.ways, out.roads = ways, roads
     if ordered is None:
         return out
     # The relations with an outline near the box, and the nodes of theirs not yet held.
@@ -489,6 +494,135 @@ def clip_ring(x, y, x0, y0, x1, y1):
     return x, y
 
 
+# ---- Roads' names. web/maps/map_draw.mjs places and draws them by the same rules, and its tests hold the two together.
+# The board's own letters (kit/src/font5x7.cpp), ' ' to '~': seven lines each, five dots a line, one digit of base 32 a line.
+LETTERS = ("00000004444044aaa0000aavavaa4vkv5v4op248j3ciiclid4440000244444284444480level0044v4400000cc4000u00000000cc122488gehhlhhe4s4444vu11eggv"
+           "u11e11uiiiv222vgu111uegguhhev112244ehhehheehhf11e0cc0cc00cc0cc4024842000u0u000842480u116404vhnlngvehhhvhhuhhuhhuvgggggvuhhhhhuvgguggv"
+           "vggugggvggnhhvhhhvhhhv44444v71111hvhikokihggggggvhrrlhhhhppljjhvhhhhhvvhhvgggvhhhljvvhhvkihvggv11vv444444hhhhhhvhhhhaa4hhhlrrhhha4ahh"
+           "hhhv444v1248gve88888eg884221e22222e4ah0000000000v842000000e1fhfggmphhu00egghe11djhhf00ehvge698s88800fhf1eggmphhh40c444e20622icggikoki"
+           "c44444e00qllhh00mphhh00ehhhe00uhugg00fhf1100mpggg00ege1u88s889600hhhjd00hhha400hhlla00ha4ah00hhf1e00v248v244844244444448442448008l200")
+SHORT = {"STREET": "ST", "AVENUE": "AVE", "ROAD": "RD", "DRIVE": "DR", "LANE": "LN", "COURT": "CT", "BOULEVARD": "BLVD", "PLACE": "PL", "CIRCLE": "CIR",
+         "HIGHWAY": "HWY", "PARKWAY": "PKWY", "TERRACE": "TER", "TRAIL": "TRL", "EXPRESSWAY": "EXPY", "NORTH": "N", "SOUTH": "S", "EAST": "E", "WEST": "W",
+         "COUNTY": "CO"}
+NAME_FROM = {0: 11, 2: 13, 3: 14, 4: 15, 5: 15}                 # The shallowest zoom a road class is named at.
+DOT = 1.7                                                       # A letter's dot, in the square's own pixels: letters 12 high.
+NAME_INK, NAME_EDGE, EDGE = (0xFF, 0xFF, 0xFF), (0x0A, 0x0E, 0x12), 2.6
+NAME_MOST, NAMES_APART, AGAIN = 26, 30, 260                     # Letters; pixels between two names; and before the same one again.
+NAME_MARGIN = 0.02                                              # Degrees: of a road that leaves the box, as far as it is read.
+
+
+def short(name):
+    """A road's name as it is written: capitals, plain letters, its usual words cut short."""
+    plain = unicodedata.normalize("NFKD", name).upper()
+    words = "".join(c for c in plain if " " <= c <= "~").split()
+    return " ".join(SHORT.get(w, w) if len(words) > 1 else w for w in words)
+
+
+def joined(lines):
+    """One road's ways put end to end where they meet. `lines` and what comes back: lists of (latitude, longitude)."""
+    ends, used, out = {}, [False] * len(lines), []
+    for i, line in enumerate(lines):
+        for p in (line[0], line[-1]):
+            ends.setdefault(p, []).append(i)
+
+    def more(chain):                                            # On from its last place, as far as it goes.
+        while True:
+            i = next((i for i in ends[chain[-1]] if not used[i]), None)
+            if i is None:
+                return chain
+            used[i] = True
+            chain.extend((lines[i] if lines[i][0] == chain[-1] else lines[i][::-1])[1:])
+
+    for i, line in enumerate(lines):
+        if not used[i]:
+            used[i] = True
+            out.append(more(more(list(line))[::-1]))
+    return out
+
+
+def names_at(roads, box, zoom):
+    """The names on the map at a zoom, by the square each touches: (words, middle x and y, cosine, sine, length).
+    The greater roads first and then the longer, none on another, and none where its road bends under it."""
+    by_name = {}
+    for detail, name, number, lat, lon in roads:
+        order = ROADS[detail][0]
+        if zoom < NAME_FROM.get(order, 99):
+            continue
+        number = number.split(";")[0]
+        words = short(number if order == 0 and number else name or number)
+        if not words or len(words) > NAME_MOST:
+            continue
+        if not ((lat >= box[0]) & (lat <= box[2]) & (lon >= box[1]) & (lon <= box[3])).any():
+            continue
+        near = ((lat >= box[0] - NAME_MARGIN) & (lat <= box[2] + NAME_MARGIN) & (lon >= box[1] - NAME_MARGIN) & (lon <= box[3] + NAME_MARGIN))
+        line = list(zip(lat[near].tolist(), lon[near].tolist()))
+        if len(line) >= 2:
+            by_name.setdefault((order, words), []).append(line)
+    wants = []
+    for (order, words), lines in by_name.items():
+        long = (len(words) * 6 - 1) * DOT
+        for chain in joined(lines):
+            lat, lon = np.array(chain).T
+            x, y = world(lat, lon, zoom)
+            run = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
+            if run[-1] >= long + 10:
+                wants.append((order, -int(run[-1]), words, len(wants), long, x, y, run))
+    wants.sort(key=lambda w: w[:4])
+    taken, last, out = {}, {}, {}
+    for _, _, words, _, long, x, y, run in wants:
+        count = max(1, int(run[-1] // 300))
+        for k in range(count):
+            for shift in (0, 40, -40, 80, -80):                  # A bend or a name in the way: a little further on.
+                middle = run[-1] * (k + 0.5) / count + shift
+                if middle - long / 2 < 2 or middle + long / 2 > run[-1] - 2:
+                    continue
+                at = middle - long / 2 + long * np.arange(9) / 8
+                px, py = np.interp(at, run, x), np.interp(at, run, y)
+                dx, dy = px[-1] - px[0], py[-1] - py[0]
+                far = math.hypot(dx, dy)
+                if far < long * 0.97 or np.abs((px - px[0]) * dy - (py - py[0]) * dx).max() > 4 * far:
+                    continue
+                cx, cy = (px[0] + px[-1]) / 2, (py[0] + py[-1]) / 2
+                if any(math.hypot(cx - u, cy - v) < AGAIN for u, v in last.get(words, ())):
+                    continue                                     # The other side of the same road, or too soon again.
+                c, s = dx / far, dy / far
+                if c < -0.01 or (c < 0.01 and s < 0):            # Read from the left, or down.
+                    c, s = -c, -s
+                spots = [(cx + c * d, cy + s * d) for d in (8 * i - long / 2 for i in range(int(long // 8) + 1))] + [(cx + c * long / 2, cy + s * long / 2)]
+                if any((a - u) ** 2 + (b - v) ** 2 < NAMES_APART ** 2 for a, b in spots for i in (-1, 0, 1) for j in (-1, 0, 1)
+                       for u, v in taken.get((int(a // 32) + i, int(b // 32) + j), ())):
+                    continue
+                last.setdefault(words, []).append((cx, cy))
+                for a, b in spots:
+                    taken.setdefault((int(a // 32), int(b // 32)), []).append((a, b))
+                half = 3.5 * DOT + EDGE + 1
+                w, h = abs(c) * long / 2 + abs(s) * half + 2, abs(s) * long / 2 + abs(c) * half + 2
+                for column in range(int((cx - w) // SIDE), int((cx + w) // SIDE) + 1):
+                    for row in range(int((cy - h) // SIDE), int((cy + h) // SIDE) + 1):
+                        out.setdefault((column, row), []).append((words, float(cx), float(cy), float(c), float(s), long))
+                break
+    return out
+
+
+def write_name(ctx, name):
+    """Its letters' dots, in runs along the road: a dark edge round them all first, then the letters."""
+    words, cx, cy, c, s, long = name
+    ctx.set_fill_rule(0)                                         # cairo.FILL_RULE_WINDING: runs that overlap are still filled.
+    for grow, colour in ((EDGE, NAME_EDGE), (0, NAME_INK)):
+        for i, letter in enumerate(words):
+            for line in range(7):
+                bits = format(int(LETTERS[(ord(letter) - 32) * 7 + line], 32), "05b")
+                for run in re.finditer("1+", bits):
+                    x0, x1 = (i * 6 + run.start()) * DOT - long / 2 - grow, (i * 6 + run.end()) * DOT - long / 2 + grow
+                    y0, y1 = (line - 3.5) * DOT - grow, (line - 2.5) * DOT + grow
+                    ctx.move_to(cx + c * x0 - s * y0, cy + s * x0 + c * y0)
+                    for x, y in ((x1, y0), (x1, y1), (x0, y1)):
+                        ctx.line_to(cx + c * x - s * y, cy + s * x + c * y)
+                    ctx.close_path()
+        ctx.set_source_rgb(*[v / 255 for v in colour])
+        ctx.fill()
+
+
 def draw_squares(extract, box, zoom, each):
     """Draws every square of `box` at `zoom` and hands each to `each(column, row, rgb)`: 256 by 256 by 3 bytes."""
     import cairo
@@ -532,6 +666,7 @@ def draw_squares(extract, box, zoom, each):
                 part = [(x, y) for x, y in part if len(x) >= 3]
                 if part:
                     buckets.setdefault((column, row), []).append((kind, "", part))
+    names = names_at(extract.roads, box, zoom)
     surface = cairo.ImageSurface(cairo.FORMAT_RGB24, SIDE, SIDE)
     made = 0
     for row in range(first_row, last_row + 1):
@@ -593,6 +728,8 @@ def draw_squares(extract, box, zoom, each):
                             ctx.set_line_width(width)
                         path(x, y)
                         ctx.stroke()
+            for name in names.get((column, row), ()):
+                write_name(ctx, name)
             surface.flush()
             pixels = np.frombuffer(surface.get_data(), np.uint8).reshape(SIDE, surface.get_stride())[:, :SIDE * 4].reshape(SIDE, SIDE, 4)
             each(column, row, np.ascontiguousarray(pixels[:, :, 2::-1]))      # The surface holds blue first.

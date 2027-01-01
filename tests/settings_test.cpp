@@ -555,10 +555,11 @@ int main() {
         // The list says what was chosen.
         app.perform(A::Navigate);
         assert(!std::strcmp(app.topModel().rows[1].value,"100%") && !std::strcmp(app.topModel().rows[3].value,"ACTIVE") && !std::strcmp(app.topModel().rows[4].value,"AUTO"));
-        {   // The 4.3" board, which manages: no ROTATION and no SHARE POSITION, each row left still does its own thing, and RESTORE leaves NODES on.
+        {   // The 4.3" board, which manages: ROTATION as the 3.5" one has it, no SHARE POSITION, each row left still does its own thing, and RESTORE leaves NODES on.
             Input in;A board(in,size);board.manages(true);board.boardUpdate(true);board.pairing("PAIRED",true);
             const auto at=[&](const char* label){for(std::size_t i=0;i<board.listModel().count;++i)if(!std::strcmp(board.listModel().items[i].label,label))return int(i);return -1;};
-            board.perform(A::PageBase+A::Display);assert(at("ROTATION")<0 && at("TEXT SIZE")>=0 && at("DIM AFTER")>=0);
+            board.perform(A::PageBase+A::Display);assert(at("ROTATION")>=0 && at("TEXT SIZE")>=0 && at("DIM AFTER")>=0);
+            {const bool was=board.portrait();board.perform(A::actionFor(at("ROTATION")));assert(board.portrait()!=was);board.perform(A::actionFor(at("ROTATION")));assert(board.portrait()==was);}
             const auto before=board.values();board.perform(A::actionFor(at("TEXT SIZE")));assert(board.values().textSize==(before.textSize+1)%3 && board.values().portrait==before.portrait);
             board.perform(A::actionFor(at("DIM AFTER")));assert(board.values().idle==(before.idle+1)%4);
             board.perform(A::Navigate);board.perform(A::PageBase+A::Nodes);assert(at("SHARE POSITION")<0 && at("PAIRING")>=0);

@@ -1,4 +1,5 @@
 #pragma once
+#include "board_names.h"
 #include "card_holds.h"
 #include "node_pack.h"
 #include "node_update_plan.h"
@@ -106,7 +107,7 @@ protected:
                                                      state==cardholds::File::None?"NONE ON THE CARD":"ON THE CARD");
             }
             if(view_.stays)small(row("MEANWHILE","NO MANAGING"),"NOTHING IS RECORDED");
-            else small(row("MEANWHILE","NO SCANNING"),"THE HANDHELD RESTARTS");
+            else small(row("MEANWHILE","NO SCANNING"),"THIS " LOOKOUT_SMALL " HANDHELD RESTARTS");
             if(view_.recording)row("RECORDING","STOP IT FIRST");
             primary("START",R::Bright,skateboard::Glyph::None,!view_.recording);
             return;

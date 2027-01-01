@@ -146,7 +146,7 @@ int main() {
         const auto row=[&](std::size_t i){return std::string(app.listModel().rows[i].label);};
         const auto under=[&](std::size_t i){return std::string(app.listModel().rows[i].subtitle);};
         A::View view;view.restarts=true;std::snprintf(view.running,sizeof view.running,"0.5.0-02B441D");app.view(view);
-        assert(row(0)=="0.5.0-02B441D" && under(0)=="THIS HANDHELD: RUNNING" && row(1)=="NOT LOOKED AT" && row(3)=="RESTARTS TO LOOK");
+        assert(row(0)=="0.5.0-02B441D" && under(0)=="THIS 3.5\" HANDHELD: RUNNING" && row(1)=="NOT LOOKED AT" && row(3)=="RESTARTS TO LOOK");
         {const Labels l=painted();assert(l.has("CHECK CARD") && l.has("CHECK ONLINE") && !l.has("UPDATE") && !l.has("BACK TO LOOKOUT"));}
         // In Lookout: the two looks are asked for, and nothing else is.
         app.perform(SectionApp::Primary);assert(!app.wantsUpdate() && !app.wantsBack() && !app.wantsStop());
@@ -158,7 +158,7 @@ int main() {
         app.perform(SectionApp::Primary);assert(app.wantsStop()==1 && !app.wantsBack());
         // Nothing there: look again, or back.
         view.now=A::Now::Refused;view.why=ota::Why::NoImage;view.card=bad(ota::Why::NoImage);app.view(view);
-        assert(row(1)=="NONE" && under(1)=="CARD: NOTHING FOR A HANDHELD" && row(3)=="NONE" && under(3)=="NOW: SCANNING IS OFF");
+        assert(row(1)=="NONE" && under(1)=="CARD: NOTHING FOR A 3.5\" HANDHELD" && row(3)=="NONE" && under(3)=="NOW: SCANNING IS OFF");
         {const Labels l=painted();assert(l.has("BACK TO LOOKOUT") && l.has("CHECK ONLINE") && !l.has("UPDATE"));}
         app.perform(A::CheckOnline);assert(app.wantsOnline()==2);
         app.perform(SectionApp::Primary);assert(app.wantsBack()==1 && !app.wantsUpdate());
@@ -175,7 +175,7 @@ int main() {
             view=A::View{};view.restarts=true;view.apart=apart;view.now=A::Now::Refused;view.why=static_cast<ota::Why>(w);view.card=bad(view.why);view.online=bad(view.why);
             std::snprintf(view.running,sizeof view.running,"65535.65535.65535-FFFFFFF");app.view(view);painted();
         }
-        view=A::View{};view.restarts=true;view.now=A::Now::OnTrial;app.view(view);assert(row(3)=="ON TRIAL" && under(0)=="THIS HANDHELD: ON TRIAL");painted();
+        view=A::View{};view.restarts=true;view.now=A::Now::OnTrial;app.view(view);assert(row(3)=="ON TRIAL" && under(0)=="THIS 3.5\" HANDHELD: ON TRIAL");painted();
         view.now=A::Now::Kept;app.view(view);assert(row(3)=="KEPT");
     }
     // ---- Inside the application.

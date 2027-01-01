@@ -21,10 +21,13 @@ namespace lookout {
 class SpectrumTerrain {
 public:
     static constexpr int mostWide=LOOKOUT_SPECTRUM_WIDE,mostHigh=LOOKOUT_SPECTRUM_HIGH,ridges=44,topDb=60;
+    // A wide board held upright: the same picture is narrower and so may be higher, in the same memory.
+    static constexpr int narrow=480,highest=mostWide>narrow?mostWide*mostHigh/narrow:mostHigh;
+    static constexpr int highFor(int wide) {return mostWide>narrow && wide>0?std::min(highest,mostWide*mostHigh/wide):mostHigh;}
     static constexpr int tallPart=80;                   // Of the picture, for a signal at the top of the scale in front.
     // `lift` is how far up the picture the last ridge's foot is.
     void make(const spectrum::Sweep& sweep,int wide,int high,const skateboard::Theme& t,const skateboard::Ramp& ramp) {
-        wide_=std::min(wide,mostWide);high_=std::min(high,mostHigh);
+        wide_=std::min(wide,mostWide);high_=std::min(high,highFor(wide_));
         const int lift=high_*44/100,tall=high_*tallPart/100,cells=static_cast<int>(sweep.band().cells());
         // Distance fades into a haze of the ramp's own deep end, and the sky over it into the paper.
         const uint16_t haze=skateboard::blend(t.background,ramp[11],120);
@@ -40,8 +43,8 @@ public:
             const int half=wide_*size/512,from=std::max(0,wide_/2-half),to=std::min(wide_,wide_/2+half);
             // A height's colour, worked out once a ridge and not once a pixel.
             const int high=std::max(1,tall*size/256);
-            std::array<uint8_t,mostHigh+1> tint;
-            for(int up=0;up<=high && up<=mostHigh;++up)tint[static_cast<std::size_t>(up)]=static_cast<uint8_t>(up*74/high);
+            std::array<uint8_t,highest+1> tint;
+            for(int up=0;up<=high && up<=highest;++up)tint[static_cast<std::size_t>(up)]=static_cast<uint8_t>(up*74/high);
             // Heights first, then the light: it comes from the left, so a slope that faces it shines and the far
             // side of the same hill lies in shade.
             std::array<int16_t,mostWide> loud;

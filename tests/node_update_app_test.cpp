@@ -110,7 +110,7 @@ int main() {
         // nothing of a restart; a run that ended by itself shows what came of it, and OK where STOP was.
         view=A::View{};view.stays=true;app.view(view);
         assert(value("MEANWHILE")=="NO MANAGING" && value("NODES")=="BUILD 11 AND UP");
-        {const auto l=painted();assert(l.has("START") && l.has("NOTHING IS RECORDED") && !l.has("THE HANDHELD RESTARTS"));}
+        {const auto l=painted();assert(l.has("START") && l.has("NOTHING IS RECORDED") && !l.has("THIS 3.5\" HANDHELD RESTARTS"));}
         view.running=true;view.now=A::Now::Offering;app.view(view);
         {const auto l=painted();assert(l.has("STOP") && !l.has("OK"));}
         view.over=true;view.now=A::Now::AllDone;view.counts.heard=3;view.counts.kept=3;app.view(view);

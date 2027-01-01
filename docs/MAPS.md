@@ -1,6 +1,6 @@
 # Maps, plate readers and city cameras
 
-You make two files on a computer, once and free, and put them on the card of either handheld. They give you:
+You make two files on a computer, once and free, and put them on the card of either handheld. A web page does it, with nothing to install. They give you:
 
 - **A map** under the way you drive, with no phone and no internet.
 - **Marks** where volunteers have mapped plate readers and police and city cameras.
@@ -12,13 +12,32 @@ None of it comes with Lookout, because everybody drives somewhere else.
 
 - Lookout v0.9.0 or later on the board. v0.8.0 has only the map and the plate readers' marks.
 - A microSD card formatted FAT32, and a card reader. A card of 32 GB or less usually is. A bigger one usually is not, and formatting it erases it.
-- A Mac, or a computer with Ubuntu. **The map maker does not run on Windows:** a friend's Mac will do.
+- A computer with Chrome or Edge, not a phone.
 - A GPS on the 3.5" handheld: [which one](../README.md#start-here).
 - **For the 4.3" handheld, a 3.5" handheld close by:** the 4.3" one has no GPS. On the 3.5" handheld open SETTINGS, NODES + PHONE, FLEET, and turn on **NODES** and
   **SHARE POS**. On a new one both are off. Until you [pair the two](PAIR_YOUR_BOARDS.md), anyone near can read where you are.
   [More](BOARD_43.md#set-it-up).
 
+<a id="in-your-browser"></a>
+
+## In your browser
+
+1. Put the card in the computer, and open [the map maker](https://slickrick773.github.io/lookout/maps/).
+2. Type your town and state, press **Find**, and pick your town. You can also take about ten miles round it.
+3. Press **Make my map** and wait. A big city takes longer. The page shows you the map.
+4. Press **Save to card** and pick the card. If the browser will not take the whole card, pick the folder named `maps` on it. Allow it to save.
+5. If it asks about a map or cameras already there, read that, then press Save.
+6. When it says **Saved and checked**, eject the card, put it in the handheld and turn it on.
+
+What you type, and the area you pick, go to public OpenStreetMap servers. What is on your card stays on your computer. If the browser cannot write to
+the card, press **Download the files instead** and put them in a folder named `maps` on it.
+
+The page cannot add [a list of your own](#add-a-list-of-your-own), or make a map without the internet. For those there is the map maker below.
+
 ## Make them
+
+This is the other way: a map maker that runs on your own computer, from a whole state's map data. It needs a Mac, or a computer with Ubuntu, not Windows.
+
 
 1. **Get your state's map data.** Open [Geofabrik's list](https://download.geofabrik.de/). For a US state press North America, then United States
    of America. Beside your state, or your country, press **.osm.pbf**. Wait until it has finished.
@@ -97,7 +116,7 @@ volunteers make. Lookout did not hear it. The page says how old the marks are, o
 | Square with **!** or a number, yellow | On a saved drive: the same for MED alerts |
 | Plain square, yellow | On the 4.3" handheld's DRIVE: another 3.5" handheld. Grey: not heard lately |
 
-Under the marks is the map itself: grey lines are roads and streets, dark green is parks, dark blue is water. The bar at the bottom is the scale.
+Under the marks is the map: grey lines are roads, with their names, dark green is parks, dark blue is water. The bar at the bottom is the scale.
 Your own line is drawn over the marks, so one on your road can be half hidden.
 
 **What is not marked, and why a mark can be missing:**
@@ -105,7 +124,7 @@ Your own line is drawn over the marks, so one on your road can be half hidden.
 - **No mark does not mean no camera.** Many are not mapped, some have been moved, and some are gone.
 - Left out: traffic cameras, a shop's or a home's, and any but a plate reader whose mapper did not say who runs it.
 - **Zoomed out, marks go away** so that they do not cover the map: triangles and question marks first, then the diamonds. The page says so.
-  Press FOLLOW, or CLOSER on a saved drive.
+  Press +, or CLOSER on a saved drive.
 - A question mark too close to a camera's mark is not drawn until you come closer.
 - SETTINGS, ABOUT says how many of each the file holds and how old it is.
 
@@ -123,8 +142,7 @@ You add it to OpenStreetMap, and then it is there for everybody.
    `operator` on the left, and who it is on the right, such as `Example Police Department` or `City of Example`.
 8. Press **Save**, say in a few words what you added, and press **Upload**.
 
-If a camera is gone for good, click its point in the same editor and delete it. A day or two later, download your state's file again and do steps 3
-to 8 of [Make them](#make-them).
+If a camera is gone for good, click its point in the same editor and delete it. A day or two later, make your map again [in your browser](#in-your-browser).
 
 ## Add a list of your own
 
@@ -150,8 +168,8 @@ A place within 40 m of a mapped camera is left out: it is that camera.
 ## What each board does
 
 - **A finished drive** keeps its line and its checkered flag until you are about 500 feet from there.
-- **FOLLOW** keeps you in the middle, close in. Without it, DRIVE shows the whole drive. When that is too long to show, the 3.5" handheld follows you by
-  itself, and the 4.3" handheld asks you to press FOLLOW.
+- **DRIVE opens on you** and keeps you in the middle. **+** and **-** zoom, and a finger moves the map.
+- One button is **WHOLE**, for the whole drive, then **ME**, back to you. When a drive is too long to show whole, the map stays with you.
 - **The 4.3" handheld knows only what it hears from the 3.5" handheld,** so its line, flag and bar can come late or stop short:
   [why](BOARD_43.md#the-line-the-flag-and-the-bar).
 
@@ -200,13 +218,12 @@ NO MEMORY TO READ IT, on the 3.5" handheld: the drive is safe on the card. Press
 
 | The board says | What it means, and what to do |
 | --- | --- |
-| Nothing: DRIVE has only the channels | Press MAP, if it is there. If not, wait half a minute, then look on the card for a `.map` file in the folder `maps` |
+| Nothing: DRIVE has only the channels | Wait half a minute, then look on the card for a `.map` file in the folder `maps` |
 | NO MEMORY FOR A MAP | Your map is there, but no memory for it. The 3.5" handheld keeps trying: if the words stay, restart it |
-| NO MAP ON THE CARD | The 4.3" handheld found no map. Look on its card for the same |
 | NO MAP PACK COVERS THIS PLACE | You are outside the area you picked. Make a map of this place too |
 | NO MAP SQUARES HERE | The card was taken out, or its map is damaged. Put the card back, or copy the map again |
 | NO PLACE HEARD YET | No GPS fix yet. On the 4.3" handheld also: no 3.5" handheld heard. Are NODES and SHARE POS both on, [on the 3.5" handheld](#what-you-need)? |
-| THE WAY IS WIDER THAN THE MAP: FOLLOW | On the 4.3" handheld: the drive is too long to show whole. Press FOLLOW |
+| DRIVE TOO LONG TO SHOW WHOLE | The map stays with you instead. Nothing is wrong |
 
 **A map made before v0.7.0** is a folder of pictures, which the 3.5" handheld does not read. To make it one file, do steps 2 to 4 of
 [Make them](#make-them), type `python3 tools/map_pack.py pack` and a space, drag the old map's folder in from the card, and press Enter. The new
@@ -217,8 +234,8 @@ file, ending in `.map`, is beside the folder. Then take the folder off.
 | The board says | What it means, and what to do |
 | --- | --- |
 | Nothing: a map with no marks | None is mapped in the part you see, or there is no `cameras.cam` in the card's `maps` folder. If there is, SETTINGS, ABOUT has a line PLATE READERS |
-| NOT SHOWN THIS FAR OUT, NOT SHOWN SO FAR OUT | The page is too far out for them. Press FOLLOW, or CLOSER on [a saved drive](#a-saved-drives-map) |
-| SOME CAMERAS NOT SHOWN, SOME PLATE READERS NOT SHOWN | There are too many here, or the card has not given them yet. Wait a moment, then press FOLLOW, or CLOSER on a saved drive |
+| NOT SHOWN THIS FAR OUT, NOT SHOWN SO FAR OUT | The page is too far out for them. Press +, or CLOSER on [a saved drive](#a-saved-drives-map) |
+| SOME CAMERAS NOT SHOWN, SOME PLATE READERS NOT SHOWN | There are too many here, or the card has not given them yet. Wait a moment, then press +, or CLOSER on a saved drive |
 | PLATE READERS AS MAPPED, CAMERAS MAPPED, ? A CAMERA BOUGHT, NOT CONFIRMED | Nothing is wrong: it says what the marks are, and how old |
 
 ### What the map maker says

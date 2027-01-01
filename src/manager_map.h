@@ -89,6 +89,7 @@ public:
     virtual void draw(skateboard::Painter&,skateboard::Rect /*room*/,skateboard::Rect /*strip*/,uint8_t /*zoom*/,int64_t /*left*/,int64_t /*top*/) const {}
     // More of it has come than was there at the last want(): the page is to be placed and drawn again.
     virtual bool came(uint32_t /*nowMs*/) {return false;}
+    virtual bool more() const {return false;}           // More is there than the last asking had, for a page that a finger is dragging and no clock turns.
 };
 
 // Some squares kept in memory. Reader has `bool read(uint8_t zoom,uint32_t column,uint32_t row,uint16_t* into)`,
@@ -232,7 +233,18 @@ public:
     int closerZoom() const {return closerZoom_;}
     squares::Share closerAt() const {return closerAt_;}
     // What View::Around has in its middle, and the zoom it keeps to where no map holds that place. Say so before place().
-    void around(squares::Share middle,uint8_t zoom) {here_=middle;zoom_=zoom;}
+    // `exactly`: that zoom, or the nearest there is, and not the one that has every kind of camera marked.
+    void around(squares::Share middle,uint8_t zoom,bool exactly=false) {here_=middle;zoom_=zoom;exactly_=exactly;}
+    // Following: another zoom than followZoom. Kept until it is said again. Say so before place().
+    void followAt(uint8_t zoom) {followAt_=zoom;}
+    // The next zoom there is closer in (1) or further out (-1) round what is in the middle of the room, or -1. After place(), on a map.
+    int nextZoom(const Squares& from,int way) const {
+        const auto g=ground();uint32_t zooms=from.zoomsAt(placeAt(g.x+g.w/2,g.y+g.h/2));if(!zooms)zooms=from.zooms();
+        for(int z=zoom_+way;z>=0 && z<=squares::deepest;z+=way)if(zooms>>z&1)return z;
+        return -1;
+    }
+    // A place moved over by so many pixels of what is shown, as a finger drags the map: the map goes with it.
+    squares::Share dragged(squares::Share from,int dx,int dy) const {return {shareOf(squares::pixel(from.x,zoom_)-dx),shareOf(squares::pixel(from.y,zoom_)-dy)};}
     // The room above the foot, once placed; and which place is at a point of the page, none beyond the map's own edge.
     skateboard::Rect ground() const {return {room_.x,room_.y,room_.w,room_.h-foot()};}
     squares::Share placeAt(int x,int y) const {return {shareOf(left_+(x-room_.x)),shareOf(top_+(y-room_.y))};}
@@ -387,6 +399,7 @@ public:
     // The scale and the credit laid over the map, which then has the whole room. Say so before place().
     void over(bool on) {over_=on;}
 private:
+    bool exactly_=false;uint8_t followAt_=followZoom;
     int footHigh() const {return 14*scale_;}
     // On its own band in a narrow room, whose map it is goes under the scale: beside it there is no room for the words.
     int creditLine() const {return over_ || room_.w>=400?0:10;}
@@ -644,9 +657,9 @@ private:
         if(!around)here_=flat(route,count-1);
         const uint32_t zooms=from->zoomsAt(here_);        // What there is where the way now is.
         if(!zooms && !around){miss_=Miss::NotCovered;return false;}
-        int zoom=around?zooms?closest(zooms):zoom_:-1;
-        for(int z=followZoom;z>=0 && zoom<0;--z)if(zooms>>z&1)zoom=z;
-        for(int z=followZoom+1;z<=squares::deepest && zoom<0;++z)if(zooms>>z&1)zoom=z;
+        int zoom=around?!zooms?zoom_:exactly_?-1:closest(zooms):-1;const int wanted=around?zoom_:followAt_;
+        for(int z=wanted;z>=0 && zoom<0;--z)if(zooms>>z&1)zoom=z;
+        for(int z=wanted+1;z<=squares::deepest && zoom<0;++z)if(zooms>>z&1)zoom=z;
         if(zoom<0){miss_=Miss::NoSquares;return false;}
         zoom_=static_cast<uint8_t>(zoom);
         const auto here=here_;

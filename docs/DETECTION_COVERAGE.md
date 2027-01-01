@@ -147,7 +147,7 @@ shows them, places as a distance and a direction. All of it is the drone's own w
   place shown is the first to come after that wait. If every round brings one, that is up to some seven seconds with a C5 node, twenty with a Zero, thirty-five
   on the 4.3" handheld with only a 3.5" handheld, and thirty on a 3.5" handheld that has it by way of the 4.3" handheld. But by Bluetooth a C5 node or a 3.5" handheld takes one
   piece at a time, often not the place, and it can then be a minute or more. When nothing hears the drone any more, its last place stays.
-- LAST HEARD on that page is when the drone was heard, not how old its place is. On a 3.5" handheld whose page says HEARD BY MANAGER it is when the 4.3" handheld told
+- LAST HEARD on that page is when the drone was heard, not how old its place is. On a 3.5" handheld whose page says HEARD BY 4.3" HANDHELD it is when the 4.3" handheld told
   it of the drone, and the place may be newer.
 - None of it is written to the card or sent to the phone. A node hands it on in the clear unless your boards are [paired](PAIR_YOUR_BOARDS.md); the drone itself
   says it in the clear to everyone.

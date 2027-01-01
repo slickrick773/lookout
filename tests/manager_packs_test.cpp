@@ -264,6 +264,38 @@ int main() {
     const uint8_t good[8]={3,0,0,0,0x10,2,0,0},longer[8]={3,0,0,0,1,0,2,0},none[8]={3,0,0,0,0,0,0,0},early[8]={1,0,0,0,9,0,0,0},far[8]={0xFF,0xFF,0xFF,0xFF,9,0,0,0};
     assert(packs::place(good,1536+0x210,where) && where.at==1536 && where.length==0x210 && !packs::place(good,1536+0x20F,where));
     assert(!packs::place(longer,1u<<30,where) && !packs::place(none,1u<<30,where) && !packs::place(early,1u<<30,where) && !packs::place(far,1u<<30,where));
+    // Maps that share ground: the one with all of a square first, of those the newest, then as the card listed them; each asked once.
+    {
+        const auto box=[](const char* name,const char* south,const char* west,const char* north,const char* east,const char* date) {
+            return std::string("lookout-map-pack=1\nname=")+name+"\nsouth="+south+"\nwest="+west+"\nnorth="+north+"\neast="+east+"\nzooms=11-16\n"+(date[0]?std::string("source-date=")+date+"\n":std::string());
+        };
+        const std::string made[]={box("OLD","0.30","0.30","0.50","0.50","2026-11-02"),box("NEW","0.40","0.40","0.60","0.60","2026-12-20"),
+                                  box("UNDATED","0.30","0.30","0.60","0.60",""),box("TWIN","0.40","0.40","0.60","0.60","2026-12-20")};
+        static Packs shared;
+        for(const auto& text:made)assert(shared.add(text.substr(24,3).c_str(),text.data(),text.size())==packs::Read::Good);
+        const auto order=[&](double north,double east,uint8_t zoom) {
+            const auto w=squares::world(north,east,zoom);std::string said;
+            const uint32_t column=static_cast<uint32_t>(w.x/squares::side),row=static_cast<uint32_t>(w.y/squares::side);
+            bool bare=false;
+            for(int i=shared.next(zoom,column,row);i>=0;i=shared.next(zoom,column,row,i)) {
+                const bool whole=shared.pack(static_cast<std::size_t>(i)).whole(zoom,column,row);
+                assert(!(whole && bare) && said.size()<4);bare=!whole;said+=static_cast<char>('0'+i);
+            }
+            return said;
+        };
+        assert(order(0.45,0.45,16)=="1302");                     // All four have all of it: the newest, its twin after it, the undated last.
+        assert(order(0.35,0.35,16)=="02" && order(0.55,0.55,16)=="132");
+        assert(order(0.4999,0.45,16)=="1320");                   // At the old one's north edge: it has only part of that square.
+        assert(order(0.4001,0.45,16)=="0213");                   // At the new ones' south edge: older ones that have all of it come first.
+        assert(order(0.70,0.45,16).empty());
+        // Everywhere: each pack that has the square is given once, and none that has not.
+        for(uint32_t row=32650;row<32715;++row)for(uint32_t column=32820;column<32880;++column) {
+            unsigned given=0,have=0;
+            for(int i=shared.next(16,column,row);i>=0;i=shared.next(16,column,row,i)){assert(!(given>>i&1));given|=1u<<i;}
+            for(std::size_t i=0;i<shared.count();++i)if(shared.pack(i).has(16,column,row))have|=1u<<i;
+            assert(given==have);
+        }
+    }
     std::printf("manager packs: manifests read and refused; two packs told apart by place and square; the page's lines and its words for no map; %u bytes for %u packs\n",
                 static_cast<unsigned>(sizeof(Packs)),static_cast<unsigned>(packs::most));
     return 0;

@@ -91,6 +91,7 @@ public:
         cameAt_=nowMs;drawn_=now;
         return true;
     }
+    bool more() const override {Hold hold(guard_);return arrived_!=drawn_;}
     // The cells that are there, in the part of the room the painter shows. The rest is left as it is.
     void draw(skateboard::Painter& p,skateboard::Rect room,skateboard::Rect strip,uint8_t zoom,int64_t left,int64_t top) const override {
         const Window& w=window_;                           // Only this loop changes it.

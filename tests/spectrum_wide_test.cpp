@@ -51,6 +51,14 @@ int main() {
      assert(banner.y==l.header.h && banner.y+banner.h<=l.hills.y && l.buttons.y+l.buttons.h<=banner.y);
      assert(SpectrumPage::moving(size).y==l.header.h);}                              // What is said there changes with the plots.
 
+    {   // The same board held upright: its parts one under another with no room left over, the picture higher in the same memory.
+        const skateboard::Size tall=skateboard::navBarContent({480,800});const auto u=SpectrumPage::layout(tall);
+        const skateboard::Rect all[]={u.header,u.buttons,u.hills,u.axis,u.past,u.busy,u.reading};
+        for(const auto& r:all)assert(r.x>=0 && r.w>0 && r.h>0 && r.x+r.w<=tall.width && r.y>=0 && r.y+r.h<=tall.height);
+        for(std::size_t i=1;i<std::size(all);++i)assert(all[i].y>=all[i-1].y+all[i-1].h && all[i].y-all[i-1].y-all[i-1].h<=12);
+        using Land=lookout::SpectrumTerrain;
+        assert(u.hills.h<=Land::highFor(480) && Land::highFor(480)*480<=Land::mostWide*Land::mostHigh && Land::highFor(800)==Land::mostHigh && u.hills.h>u.past.h);
+    }
     auto room=std::make_unique<lookout::SpectrumRoom>();auto taking=std::make_unique<Sweep>(0);auto t=std::make_unique<Transform>();
     skateboard::Input input;lookout::SpectrumApp app(input,size);
     app.room(room.get());app.lowOnly(true);

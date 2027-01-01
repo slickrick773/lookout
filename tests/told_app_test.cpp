@@ -117,7 +117,7 @@ int main() {
         manager->app->tick(1100);assert(manager->saidOn.size()==1);
         air.run(*manager,*hand,1100,40000);assert(air.shown==1);
         hand->app->perform(lookout::LookoutApp::BarAlerts);
-        const auto& there=hand->app->alerts().listModel();assert(there.count==1 && std::strstr(there.rows[0].subtitle,"HIGH MGR BT "));
+        const auto& there=hand->app->alerts().listModel();assert(there.count==1 && std::strstr(there.rows[0].subtitle,"HIGH 4.3\" BT "));
         delete manager;delete hand;
     }
     {   // A camera the manager's nodes heard and the handheld did not: one banner, one row, the manager's.
@@ -140,10 +140,10 @@ int main() {
         // The row says whose hearing it was, and so does its page.
         hand->app->perform(lookout::LookoutApp::BarAlerts);
         const auto& rows=hand->app->alerts().listModel();
-        assert(rows.count==1 && !std::strcmp(rows.rows[0].label,"CAMERA") && std::strstr(rows.rows[0].subtitle,"HIGH MGR WIFI"));
+        assert(rows.count==1 && !std::strcmp(rows.rows[0].label,"CAMERA") && std::strstr(rows.rows[0].subtitle,"HIGH 4.3\" WIFI"));
         hand->app->perform(lookout::SectionApp::RowBase);
         hand->app->perform(hand->app->alerts().cardModel().footer[0].action);          // DETAILS.
-        assert(field(hand->app->alerts(),"HEARD BY")=="MANAGER" && field(hand->app->alerts(),"KIND")=="WIFI" && field(hand->app->alerts(),"MATCHED")=="NETWORK NAME");
+        assert(field(hand->app->alerts(),"HEARD BY")=="4.3\" HANDHELD" && field(hand->app->alerts(),"KIND")=="WIFI" && field(hand->app->alerts(),"MATCHED")=="NETWORK NAME");
         // ACK here is this board's own: the manager's page is as it was.
         hand->app->perform(lookout::LookoutApp::BarHome);hand->app->perform(lookout::LookoutApp::HomeAck);hand->tick(40100);
         assert(hand->app->alerts().unseen()==0 && hand->rows(cam.bssid,&row)==1 && row->seen && manager->app->alerts().unseen()==1);
@@ -163,7 +163,7 @@ int main() {
         const A::LiveAlert* row=nullptr;
         assert(hand->rows(cam.bssid)==0 && hand->app->alerts().count()==1);          // One row, and it is this board's own.
         hand->app->perform(lookout::LookoutApp::BarAlerts);
-        assert(hand->app->alerts().listModel().count==1 && !std::strstr(hand->app->alerts().listModel().rows[0].subtitle,"MGR"));
+        assert(hand->app->alerts().listModel().count==1 && !std::strstr(hand->app->alerts().listModel().rows[0].subtitle,"4.3"));
         (void)row;delete manager;delete hand;
     }
     {   // The manager told it first, and the handheld then hears it too: no second banner, and one row, its own.
@@ -175,7 +175,7 @@ int main() {
         assert(hand->networks.pass(&cam,1,6000));hand->tick(6000);
         assert(hand->app->alertsTold()==1 && hand->notices("CAMERA")==1);
         hand->app->perform(lookout::LookoutApp::BarAlerts);
-        assert(hand->app->alerts().count()==1 && hand->rows(cam.bssid)==0 && !std::strstr(hand->app->alerts().listModel().rows[0].subtitle,"MGR"));
+        assert(hand->app->alerts().count()==1 && hand->rows(cam.bssid)==0 && !std::strstr(hand->app->alerts().listModel().rows[0].subtitle,"4.3"));
         air.run(*manager,*hand,6100,40000,false);                                    // The rest of its sayings change nothing.
         assert(air.shown==1 && hand->app->alertsTold()==1 && hand->app->alerts().count()==1);
         // Well past the time an acknowledgement lasts, the manager tells of it afresh and this board has not
@@ -196,8 +196,8 @@ int main() {
         assert(manager->networks.pass(&cam,1,1000));manager->app->tick(1000);
         air.run(*manager,*hand,1000,40000);
         const A::LiveAlert* row=nullptr;
-        assert(air.shown==1 && hand->notices(told::unnamedWord,"HIGH ALERT")==1 && hand->rows(cam.bssid,&row)==1);
-        assert(!std::strcmp(row->why,"MANAGER ALERT") && !std::strcmp(row->name,"BENCH CAM 4") && row->matched==A::ByUnknown && row->relayed && !*row->what);
+        assert(air.shown==1 && hand->notices("4.3\" ALERT","HIGH ALERT")==1 && hand->rows(cam.bssid,&row)==1);
+        assert(!std::strcmp(row->why,"4.3\" ALERT") && !std::strcmp(row->name,"BENCH CAM 4") && row->matched==A::ByUnknown && row->relayed && !*row->what);
         delete manager;delete hand;
     }
     {   // TELL ME is each board's own. The manager set to say nothing aloud still says it on; a handheld set
@@ -254,7 +254,7 @@ int main() {
         // A level, a radio or a rule this build does not know: read, and let go or left unnamed.
         nl::Alert odd=a;odd.number=10;odd.level=9;assert(!hand->took(odd,0,700));
         odd=a;odd.number=11;odd.radio=7;assert(!hand->took(odd,0,700));
-        odd=a;odd.number=12;odd.entry=99;odd.address[5]=2;assert(hand->took(odd,0,700) && hand->notices(told::unnamedWord)==1);
+        odd=a;odd.number=12;odd.entry=99;odd.address[5]=2;assert(hand->took(odd,0,700) && hand->notices("4.3\" ALERT")==1);
         delete hand;
     }
     {   // The other way: a handheld that is a node tells the manager what only its own radio heard, and the manager lists it as a handheld's.
@@ -272,7 +272,7 @@ int main() {
         manager->tick(21000);const A::LiveAlert* row=nullptr;
         assert(manager->rows(lookout::airalert::pwnagotchiSender,&row)==1 && row->relayed && row->channel==11);
         manager->app->perform(lookout::LookoutApp::BarAlerts);
-        assert(std::strstr(manager->app->alerts().listModel().rows[0].subtitle,"HAND WIFI") && !std::strstr(manager->app->alerts().listModel().rows[0].subtitle,"MGR"));
+        assert(std::strstr(manager->app->alerts().listModel().rows[0].subtitle,"3.5\" WIFI") && !std::strstr(manager->app->alerts().listModel().rows[0].subtitle,"4.3"));
         char line[208];assert(told::matchRow(line,sizeof line,2000,one.alert,"PWNAGOTCHI",nullptr,true) && std::strstr(line,"2000,HAND WIFI,PWNAGOTCHI,WARN,DE:AD:BE:EF:DE:AD,,11,-51,,"));
         // A twin and a match of the list are the manager's to find: not handed on.
         Findings::Event e{};e.label=lookout::airalert::twinWord;e.evidence=1;assert(!told::handedOn(told::fromAir(e)));

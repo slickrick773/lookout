@@ -1,4 +1,5 @@
 #pragma once
+#include "board_names.h"
 #include "handheld_sections.h"
 #include "skateboard/core/chameleon.h"
 #include "skateboard/catalog_views.h"
@@ -107,7 +108,7 @@ public:
             r.action=NodeBase|(uint32_t(d.id[0])<<16)|(uint32_t(d.id[1])<<8)|d.id[2];
             std::snprintf(r.name,sizeof r.name,"%02X%02X%02X",d.id[0],d.id[1],d.id[2]);
             // Short: three tiles share a row. A node asked to listen for Bluetooth says so here, not only on its own page.
-            if(d.handheld)std::snprintf(r.state,sizeof r.state,"HAND%s  %lu S",d.handRecording?" REC":"",static_cast<unsigned long>(d.ageMs/1000));
+            if(d.handheld)std::snprintf(r.state,sizeof r.state,LOOKOUT_SMALL "%s  %lu S",d.handRecording?" REC":"",static_cast<unsigned long>(d.ageMs/1000));
             else if(d.pair==NodeDiagnostics::Pair::Open)std::snprintf(r.state,sizeof r.state,"OPEN  B%u  %lu S",unsigned(d.build),static_cast<unsigned long>(d.ageMs/1000));
             else if(d.askedBluetooth)std::snprintf(r.state,sizeof r.state,"BLE  B%u  %lu S",unsigned(d.build),static_cast<unsigned long>(d.ageMs/1000));
             else std::snprintf(r.state,sizeof r.state,"BUILD %u  %lu S",unsigned(d.build),static_cast<unsigned long>(d.ageMs/1000));
@@ -115,7 +116,7 @@ public:
             const char* mark=d.coming==Coming::Gone?"GONE":d.coming==Coming::Back?"BACK":d.coming==Coming::New?"NEW":nullptr;
             if(mark)std::snprintf(r.state,sizeof r.state,"%s  %lu S",mark,static_cast<unsigned long>(d.ageMs/1000));
             r.role=d.coming==Coming::Gone?skateboard::Role::Danger:mark?skateboard::Role::Warning:d.freshness()==NodeDiagnostics::Level::Good && d.pair!=NodeDiagnostics::Pair::Open?skateboard::Role::Success:skateboard::Role::Warning;
-            std::snprintf(r.cells[0],sizeof r.cells[0],"%s",mark?mark:d.handheld?"HAND":d.pair==NodeDiagnostics::Pair::Open?"OPEN":d.askedClassic?"BT":d.askedBluetooth?"BLE":"WIFI");   // OPEN: it has not this board's key, and that is the first thing to know of it.
+            std::snprintf(r.cells[0],sizeof r.cells[0],"%s",mark?mark:d.handheld?LOOKOUT_SMALL:d.pair==NodeDiagnostics::Pair::Open?"OPEN":d.askedClassic?"BT":d.askedBluetooth?"BLE":"WIFI");   // OPEN: it has not this board's key, and that is the first thing to know of it.
             if(d.handheld && d.handSaid)std::snprintf(r.cells[1],sizeof r.cells[1],"%u.%u.%u",unsigned(d.handVersion[0]),unsigned(d.handVersion[1]),unsigned(d.handVersion[2]));else if(d.handheld)std::snprintf(r.cells[1],sizeof r.cells[1],"-");else std::snprintf(r.cells[1],sizeof r.cells[1],"%u",unsigned(d.build));
             std::snprintf(r.cells[2],sizeof r.cells[2],"%d",int(d.signal));
             std::snprintf(r.cells[3],sizeof r.cells[3],"%lu",static_cast<unsigned long>(std::min<uint32_t>(d.ageMs/1000,comings_?999:99)));   // Seconds: an S here reads as a 5.
@@ -270,7 +271,7 @@ private:
             if(std::memcmp(d.id,selected_,sizeof selected_))continue;
             fleet_.live=true;
             if(d.handheld) {                      // A handheld: what it says of itself with its place, and nothing a node says.
-                std::snprintf(values_[0],24,"HANDHELD");
+                std::snprintf(values_[0],24,"%s",size_.width<600?LOOKOUT_SMALL:LOOKOUT_SMALL " HANDHELD");   // Upright its box takes ten figures at the size beside it.
                 std::snprintf(values_[1],24,"%lu s AGO",static_cast<unsigned long>(d.ageMs/1000));
                 std::snprintf(values_[2],24,"%d dBm",int(d.signal));
                 if(d.handFix)std::snprintf(values_[3],24,"YES, %u SATS",unsigned(d.handSatellites));else std::snprintf(values_[3],24,"NO");

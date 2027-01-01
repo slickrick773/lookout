@@ -5,6 +5,7 @@
 // on PWM. Pins from the maker's table. The card, sound, motion and the other
 // buses are not this file's.
 #include "skateboard/core.h"
+#include "graphics/upright.h"
 #include "input/contact_tracker.h"
 #include "input/gt911.h"
 #include "clock/pcf85063.h"
@@ -19,11 +20,13 @@
 namespace skateboard::boards {
 class WsS3143c {
 public:
-    // Landscape only: the panel has no memory of its own to turn, and the
-    // driver's frame is laid out the way the glass is scanned.
-    static constexpr Size landscape{800,480};
+    // The glass is scanned lying on its side. Upright its left edge is the top: the caller turns the display
+    // (EspLcdFrameDisplay::upright) and then says so here, for the touch.
+    static constexpr Size landscape{800,480},portrait{480,800};
     static constexpr Size initialScreen=landscape;
-    Size screen() const {return landscape;}
+    Size screen() const {return upright_?portrait:landscape;}
+    void upright(bool on) {upright_=on;}
+    bool isUpright() const {return upright_;}
 
     static constexpr int pixelClock=40,dataEnable=43,hsync=44,vsync=45,backlightPin=47;
     static constexpr int sda=0,scl=1,touchInterrupt=2,touchReset=46;
@@ -89,6 +92,7 @@ public:
             // The chip is set for the panel's own size and way up; anything outside it is a fault.
             point={static_cast<int16_t>(sample.x),static_cast<int16_t>(sample.y)};
             if(status==ContactStatus::Contact && !contains({0,0,landscape.width,landscape.height},point.x,point.y))status=ContactStatus::Error;
+            if(upright_)point=graphics::uprightPoint(point,landscape.height);
         }
         // Advance generation and stale-contact handling even between bus reads.
         return contact_.update(status,point,now,generation,event);
@@ -173,7 +177,7 @@ private:
     ClockBus clock_,gauge_;
     input::Gt911 reader_;
     input::ContactTracker contact_;
-    bool lightMade_=false,lit_=false,sampled_=false;
+    bool lightMade_=false,lit_=false,sampled_=false,upright_=false;
     uint8_t level_=100;
     uint32_t lastSampleAt_=0;
 };

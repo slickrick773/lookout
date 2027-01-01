@@ -1,4 +1,5 @@
 #pragma once
+#include "board_names.h"
 #include "pairing.h"
 #include "section_app.h"
 namespace lookout {
@@ -82,10 +83,10 @@ protected:
                 view_.open?"OPEN ONES HAVE NO KEY":"PAIRED WITH THIS KEY",false,view_.open?R::Warning:R::Count);
             add(Row::PairedOnly,"PAIRED ONLY",K::Toggle,"","NO NODE WITHOUT THE KEY",view_.pairedOnly);
         }
-        if(view_.manager)add(Row::Alerts,"SEND ALERTS",K::Toggle,"","TO YOUR HANDHELDS NEAR IT",view_.alerts);
+        if(view_.manager)add(Row::Alerts,"SEND ALERTS",K::Toggle,"","TO " LOOKOUT_SMALL " HANDHELDS NEAR IT",view_.alerts);
         add(Row::NewKey,"NEW KEY",K::Command,"MAKE",view_.state==S::Open?"MADE ON THIS BOARD":"THEN PAIR ALL AGAIN");
         if(view_.state!=S::Open)add(Row::Forget,"FORGET KEY",K::Command,"FORGET","BACK TO UNLOCKED");
-        if(view_.clearNear)add(Row::Near,"NEARBY",K::Info,"NOT PAIRED","A HANDHELD WITH NO KEY",false,R::Warning);
+        if(view_.clearNear)add(Row::Near,"NEARBY",K::Info,"NOT PAIRED","A " LOOKOUT_SMALL " HANDHELD WITH NO KEY",false,R::Warning);
         else if(view_.otherNear)add(Row::Near,"NEARBY",K::Info,"ANOTHER KEY",locked?"BOARDS NOT YOURS":"PAIRED BOARDS, NOT THIS",false,R::Warning);
     }
     bool on(skateboard::Action action) override {

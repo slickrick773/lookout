@@ -1,4 +1,5 @@
 #pragma once
+#include "board_names.h"
 #include "manager_ota.h"
 #include "section_app.h"
 #include <cstdio>
@@ -149,7 +150,7 @@ private:
     // A handheld's screen is a third as wide: a build has a row to itself, and what it is of is said under it.
     void handheld() {
         const Now now=view_.now;
-        under(0,view_.running[0]?view_.running:"UNKNOWN","THIS HANDHELD",now==Now::OnTrial?"ON TRIAL":"RUNNING");
+        under(0,view_.running[0]?view_.running:"UNKNOWN","THIS " LOOKOUT_SMALL " HANDHELD",now==Now::OnTrial?"ON TRIAL":"RUNNING");
         under(1,foundText(view_.card,cardText_,sizeof cardText_),"CARD",foundLine(view_.card,"TWO FILES, TOP FOLDER"));
         under(2,foundText(view_.online,onlineText_,sizeof onlineText_),"ONLINE",foundLine(view_.online,"THE LATEST RELEASE"));
         small(row(view_.apart || now==Now::OnTrial || now==Now::Kept?nowText():"RESTARTS TO LOOK"),view_.apart?"NOW: SCANNING IS OFF":"NOW");
@@ -170,7 +171,7 @@ private:
         if(f.checking || !f.looked)return unasked;
         if(f.why==Why::UpToDate)return "THE BUILD THAT IS RUNNING";
         if(f.why==Why::None)return f.than==Than::Later?"A LATER BUILD":f.than==Than::Earlier?"AN EARLIER BUILD":"SAME NUMBER, NOT NEWER";
-        return f.why==Why::NoImage?"NOTHING FOR A HANDHELD":f.why==Why::NoSlot?"BY CABLE ONCE FIRST":f.why==Why::NoNetwork?"WI-FI + KEYS, ON THE CARD":
+        return f.why==Why::NoImage?"NOTHING FOR A " LOOKOUT_SMALL " HANDHELD":f.why==Why::NoSlot?"BY CABLE ONCE FIRST":f.why==Why::NoNetwork?"WI-FI + KEYS, ON THE CARD":
                f.why==Why::NotSigned || f.why==Why::NoKey?"NOT THIS BUILD'S KEY":"NOTHING IS WRITTEN";
     }
     // A second line in the small text, as on NODE UPDATE's rows.

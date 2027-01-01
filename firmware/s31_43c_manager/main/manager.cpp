@@ -1272,6 +1272,13 @@ static void mapsSaid(lookout::manager::Squares* maps,lookout::manager::Packs* pa
     way.changed();
     app->trackMap(trackDrawing,maps,cameras);                  // A saved drive's TRACK, from the same squares and the same list.
 }
+// The card in now has a map: DRIVE is the map then, and the channels while there is none, as on the 3.5" handheld.
+static bool mapThere(const lookout::manager::Squares* maps) {
+#ifndef S31_MADE_UP_MAP
+    if(!cardmount::in())return false;
+#endif
+    return maps && maps->zooms();
+}
 static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs,lookout::manager::MappedCameras* cameras,const lookout::manager::cameras::Header& readers) {
     solo::start();
     std::size_t at=0;
@@ -1350,7 +1357,7 @@ static bool start(lookout::manager::Squares* maps,lookout::manager::Packs* packs
     alertrun::mineLoad(app->alerts().mine());                  // And THIS IS MINE as it was kept.
     way.from(&page.heard().route(),maps);
     way.cameras(cameras);
-    app->driveWay(&way);
+    app->driveMap(&way);app->driveMapThere(mapThere(maps));    // The 3.5" handheld's page.
     // ABOUT: which build this is, and the one address this board is seen by (it sends nothing on Bluetooth).
     app->version(LOOKOUT_BUILD);
     {uint8_t wifi[6]{};if(esp_read_mac(wifi,ESP_MAC_WIFI_STA)==ESP_OK)app->deviceAddress(wifi,nullptr);}
@@ -2742,6 +2749,7 @@ extern "C" void app_main() {
                 if(card!=cardSeen){cardSeen=card;if(kept)kept->forget();if(keptCameras)keptCameras->forget();aheadrun::forget();pages::way.changed();}
                 // And its map is read again, here and inside the gate: this loop is the one that asks the packs for squares and draws what they say.
                 if(card::packsRead.due(card,millis()) && card::look()){mapsRead();pages::mapsSaid(kept,card::packs,keptCameras,card::cameras);}
+                pages::app->driveMapThere(pages::mapThere(kept));   // After the read: the same again changes nothing.
             }
             aheadrun::step(*pages::app,page.heard(),millis());
 #ifdef S31_PAIRED
@@ -2804,6 +2812,14 @@ extern "C" void app_main() {
 #if defined(S31_BLE) && defined(S31_PAGES)
         ownble::step(millis());
         phone::step(millis());
+#endif
+#ifdef S31_PAGES
+        // The pages choose which way up (SETTINGS, DISPLAY, ROTATION); the glass and its touch follow. One refusal is enough.
+        if(static bool refused=false;!refused && pages::app->portrait()!=board.isUpright()) {
+            const bool up=pages::app->portrait();
+            if(display.upright(up)){board.upright(up);runtime().resize(board.screen());}else refused=true;
+            std::printf("S31TURNED,upright=%d,refused=%d\n",board.isUpright(),refused);
+        }
 #endif
         const int64_t before=esp_timer_get_time();
         if(runtime().step(millis(),display).reveal){board.show();revealed=true;}     // The backlight stays off until the first frame is on the glass.

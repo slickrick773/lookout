@@ -327,7 +327,6 @@ private:
         Values& v=values_;
         switch(page_) {
         case Display:
-            if(manages_ && index>=2)++index;                    // No ROTATION there: the rest are one up.
             if(index==0)do v.theme=static_cast<uint8_t>((v.theme+1)%themeChoices.size());while(!themeOpen(v.theme,v.opened()));
             else if(index==1)v.brightness=stepped(v.brightness,plus?10:-10,10,100);
             else if(index==2)v.portrait=!v.portrait;
@@ -435,7 +434,7 @@ private:
         case Display:
             add("THEME",K::Choice,themeLabel(v.theme),"COLORS OF EVERY PAGE");
             add("BRIGHTNESS",K::Step,text_[0].data(),"SCREEN BACKLIGHT");
-            if(!manages_)add("ROTATION",K::Choice,v.portrait?"PORTRAIT":"LANDSCAPE","WHICH WAY UP");
+            add("ROTATION",K::Choice,v.portrait?"PORTRAIT":"LANDSCAPE","WHICH WAY UP");
             add("TEXT SIZE",K::Choice,sizes[v.textSize],"SIZE OF BODY TEXT");
             add("DIM AFTER",K::Choice,idle[v.idle],"DIM WHEN NOT TOUCHED");
             add("TIME ZONE",K::Command,clocks::zone(v.zone).label,"FOR TIMES ON SCREEN");

@@ -67,7 +67,7 @@ inline const char* handRadioWord(uint8_t radio) {
 // What a handheld says on to the manager it is a node of: the two found only in frames the radio itself hears. A twin
 // the manager finds itself in the networks it is handed, and a list's match in the devices.
 inline bool handedOn(const link::Alert& a) {return (a.marks&link::AlertOffList) && (a.entry==Pwnagotchi || a.entry==DeauthFlood);}
-// What a listener calls an alert it cannot name: its place in the sender's list means nothing here.
+// What a listener calls an alert it cannot name, in the card's log (its screen names the board by its size, lookout_app.h): its place in the sender's list means nothing here.
 inline constexpr const char* unnamedWord="MANAGER ALERT";
 // An ALERTS row's key for one of these: this, and the alert's number. No table's row and no air event has it.
 inline constexpr uint32_t keySpace=0xB2000000u;
