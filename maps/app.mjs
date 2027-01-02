@@ -62,6 +62,43 @@ function pickTown(t) {
   tell('townsaid', 'Then press Make my map.');
 }
 
+// ---- Places of your own: read as they are typed, and put in a map already made without drawing it again.
+let own = [], ownWrong = false;
+function readOwn() {
+  try {
+    own = F.ownPlaces($('places').value); ownWrong = false;
+    if (!own.length && $('places').value.trim()) throw Error('There is no place in that yet. Paste the two numbers, with a comma between them.');
+    tell('ownsaid', own.length ? `${own.length} ${own.length === 1 ? 'place' : 'places'}.` : '', 'good');
+  } catch (error) { own = []; ownWrong = true; tell('ownsaid', error.message, 'bad'); }
+  $('sure').hidden = true;
+  if (made) finished();
+}
+$('places').addEventListener('input', readOwn);
+$('openlist').addEventListener('click', () => $('listfile').click());
+$('listfile').addEventListener('change', async () => {
+  const file = $('listfile').files[0];
+  $('listfile').value = '';
+  if (!file) return;
+  if (file.size > 1e6) return tell('ownsaid', 'That file is too big to be a list of places.', 'bad');
+  $('places').value = await file.text(); readOwn();
+});
+$('keeplist').addEventListener('click', () => {
+  if (!$('places').value.trim()) return tell('ownsaid', 'There is no place to save yet.', 'bad');
+  download('my-list.txt', new Blob([$('places').value], { type: 'text/plain' }));
+});
+function download(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+// The camera file for the map that is made, and what there is to save.
+function finished() {
+  const cameras = F.camerasFile(made.areaName, made.cams.date, made.cams.elements.filter(e => e.type === 'node'), own);
+  made.cameras = cameras;
+  made.files = [made.files[0], ...(cameras.readers + cameras.police + cameras.city + cameras.own ? [['cameras.cam', new Blob([cameras.file])]] : [])];
+  const mine = own.length ? ` And ${cameras.own} of your own${cameras.left ? `; ${cameras.left} left out, at a camera already mapped or at another of yours` : ''}.` : '';
+  tell('makesaid', `Done: ${made.name}, ${size(made.files[0][1].size)}. For ${made.where}: ${cameras.readers} plate readers, ${cameras.police} police and ${cameras.city} city cameras.${mine}`, 'good');
+  $('save').disabled = saving || ownWrong || !window.showDirectoryPicker; $('keep').disabled = saving || ownWrong;
+  if (ownWrong) tell('savesaid', 'Mend your list of places first, or empty it.', 'bad');
+  else tell('savesaid', window.showDirectoryPicker ? 'Ready.' : 'This browser cannot write to a card. Download the files, and put them in a folder named maps on the card.');
+}
+
 // ---- 2. Making it.
 $('stop').addEventListener('click', () => { forget(); tell('makesaid', 'Stopped. Nothing was saved.'); });
 $('make').addEventListener('click', async () => {
@@ -87,7 +124,6 @@ $('make').addEventListener('click', async () => {
     }
     const fetched = performance.now(), date = [...g.dates].sort()[0];
     const areaName = F.plainName(here.state && here.stateName || name, F.AREA_MOST);
-    const cameras = F.camerasFile(areaName, g.cams.date, g.cams.elements.filter(e => e.type === 'node'));
     const map = await new Promise((done, fail) => {
       worker = new Worker('worker.mjs', { type: 'module' });
       worker.onerror = () => fail(Error('Drawing stopped. Close other tabs and try again.'));
@@ -100,11 +136,9 @@ $('make').addEventListener('click', async () => {
     worker.terminate(); worker = null;
     await show(map.map, area);
     if (!still()) return;
-    made = { files: [[F.fileNameFor(name), map.map], ...(cameras.readers + cameras.police + cameras.city ? [['cameras.cam', new Blob([cameras.file])]] : [])], box: area, areaName, cameras,
+    made = { files: [[F.fileNameFor(name), map.map]], box: area, areaName, name, where: here.stateName || 'this area', cams: g.cams,
       facts: { squares: map.squares, ways: map.ways, areas: map.areas, fetchMs: fetched - began, drawMs: performance.now() - fetched } };
-    tell('makesaid', `Done: ${name}, ${size(map.map.size)}. For ${here.stateName || 'this area'}: ${cameras.readers} plate readers, ${cameras.police} police and ${cameras.city} city cameras.`, 'good');
-    $('three').classList.remove('wait'); $('save').disabled = !window.showDirectoryPicker; $('keep').disabled = false;
-    tell('savesaid', window.showDirectoryPicker ? 'Ready.' : 'This browser cannot write to a card. Download the files, and put them in a folder named maps on the card.');
+    $('three').classList.remove('wait'); finished();
     bar('bar', null); $('stop').hidden = true; $('make').disabled = false;
   } catch (error) {
     if (!still() || error === null) return;
@@ -133,7 +167,7 @@ async function show(blob, area) {
 
 // ---- 3. The card.
 $('keep').addEventListener('click', () => {
-  for (const [name, blob] of made.files) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  for (const [name, blob] of made.files) download(name, blob);
   tell('savesaid', 'Downloaded. Put the files in a folder named maps on the card.', 'good');
 });
 $('save').addEventListener('click', async () => {
@@ -144,14 +178,19 @@ $('save').addEventListener('click', async () => {
   const [file, map] = made.files[0], cams = made.files[1], on = among(card.held, file, made.box), many = list => list.map(h => h.name).join(', ');
   const room = MAPS_MOST + on.inside.length + (on.again ? 1 : 0);
   if (card.held.length >= room) return tell('savesaid', `The card has ${card.held.length} maps, and a handheld reads ${MAPS_MOST}. Take one out of its maps folder first.`, 'bad');
-  const other = cams && card.cameras && (card.cameras.area !== made.areaName || card.cameras.own), lines = [], picks = [];
+  const other = cams && card.cameras && (card.cameras.area !== made.areaName || (card.cameras.own && !made.cameras.own)), lines = [], picks = [];
+  let added = null, addedWrong = '';                          // Your places with the cameras the card has, when those are not this map's.
+  if (other && own.length) {
+    try { added = F.withPlaces(await card.cameras.whole(), own); } catch (error) { addedWrong = error.message; }
+    lines.push(added ? `The card keeps its cameras for ${card.cameras.area}. ${added.own} of your places ${added.own === 1 ? 'is' : 'are'} added to them.` : addedWrong);
+  }
   if (!card.known) lines.push(`Lookout has not used ${card.name ? `"${card.name}"` : 'this card'} before. Is it the handheld's card?`);
   if (on.again) lines.push(`The card already has ${on.name}. Saving replaces it with this one.`);
   if (on.round.length) lines.push(`The card already has a map of all this and more: ${on.round.map(h => `${h.name}, from ${h.date}`).join('; ')}. The handheld may go on showing that one.`);
   if (on.inside.length) picks.push({ key: 'off', on: true, line: `Take off ${many(on.inside)}. The new map covers all of it, and the handheld may show the old one if it stays.` });
-  if (other) picks.push({ key: 'cams', on: false, line: `Replace the cameras. The card has those for ${card.cameras.area}${card.cameras.own ? `, with ${card.cameras.own} places of your own list` : ''}; yours here are for ${made.areaName}. A card holds one file of them.` });
+  if (other) picks.push({ key: 'cams', on: false, line: `Replace the cameras. The card has those for ${card.cameras.area}${card.cameras.own ? `, with ${card.cameras.own} places of your own list` : ''}; yours here are for ${made.areaName}.${own.length ? ' Your places go in either way.' : ''} A card holds one file of them.` });
   const go = () => { $('sure').hidden = true; const said = Object.fromEntries(picks.map(p => [p.key, p.box.checked]));
-    put(root, [[on.name, map], ...(cams && (!other || said.cams) ? [cams] : [])], said.off ? on.inside : [], on.meets); };
+    put(root, [[on.name, map], ...(cams && (!other || said.cams) ? [cams] : added?.own ? [['cameras.cam', new Blob([added.file])]] : [])], said.off ? on.inside : [], on.meets); };
   if (!lines.length && !picks.length) return put(root, [[on.name, map], ...(cams ? [cams] : [])], [], on.meets);
   const words = lines.map(line => Object.assign(document.createElement('p'), { textContent: line }));
   const boxes = picks.map(pick => { const label = document.createElement('label'); pick.box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: pick.on }); label.append(pick.box, pick.line); return label; });
@@ -160,11 +199,11 @@ $('save').addEventListener('click', async () => {
   $('sure').hidden = false; tell('savesaid', 'Look at this first, then press Save.');
 });
 async function put(root, files, off, meets) {
-  saving = true; $('save').disabled = $('make').disabled = $('findit').disabled = true;
+  saving = true; $('save').disabled = $('make').disabled = $('findit').disabled = $('places').disabled = $('openlist').disabled = true;
   try {
     for (const [name, blob] of files) await putFile(root, name, blob, (doing, part) => { bar('savebar', part); tell('savesaid', `${doing} ${name}, ${Math.floor(100 * part)} %. Leave the card in.`); });
     for (const old of off) await takeOff(root, old.file);         // Only once the new one has read back whole.
     tell('savesaid', `Saved and checked. Eject the card, put it in the handheld and turn it on. DRIVE shows the map once you are in that area.${meets.length ? ` Part of it is on ${meets.map(h => h.name).join(', ')} too: there the handheld shows one of them.` : ''} For a second handheld, put its card in and press Save to card again.`, 'good');
-  } catch (error) { tell('savesaid', cardTrouble(error), 'bad'); } finally { saving = false; bar('savebar', null); $('save').disabled = $('make').disabled = $('findit').disabled = false; }
+  } catch (error) { tell('savesaid', cardTrouble(error), 'bad'); } finally { saving = false; bar('savebar', null); $('save').disabled = $('make').disabled = $('findit').disabled = $('places').disabled = $('openlist').disabled = false; }
 }
 window.lookoutMade = () => made;                                 // For the desk's own check of the files.
