@@ -1,8 +1,8 @@
 {
   "chip": "esp32s31",
   "kind": "manager43",
-  "commit": "d60d4e81cfb1ea3e6038b60692b5937a3d75eff7",
-  "assembledAt": 1798860411,
+  "commit": "ddcc9bb43e14646d021365c23bed4c8b3ef8d2ce",
+  "assembledAt": 1798866139,
   "flashBytes": 16777216,
   "parts": [
     {
@@ -29,20 +29,20 @@
     {
       "file": "firmware.bin",
       "offset": 65536,
-      "bytes": 2818912,
-      "sha256": "b02b08c3fea1d3001acdaec400210987e39f6d091a024ff51984756dbc18567e",
-      "md5": "493f0d947f3a66f7fb69662dc2619d86"
+      "bytes": 2827184,
+      "sha256": "388e3a95efb7b12347ab99ae79626068deaf2a30a9bd320ce5fcc121037cc2be",
+      "md5": "e325b654f112ef01c3c9a728e529d7ff"
     }
   ],
   "nvs": {
     "offset": 36864,
     "size": 24576
   },
-  "build": "0.11.2-D60D4E8",
+  "build": "0.11.3-DDCC9BB",
   "board": 1,
   "card": {
-    "pack": "lookout-0.11.2-card",
-    "version": "0.11.2",
+    "pack": "lookout-0.11.3-card",
+    "version": "0.11.3",
     "made": "2027-01-02",
     "folder": "card",
     "files": [
@@ -62,7 +62,7 @@
       {
         "file": "lookout_node_1.bin",
         "bytes": 1503488,
-        "sha256": "e9b7b4a06b6506bab93e4394d891dafaf48e090138bce2ce39551a8c70b02cf5",
+        "sha256": "af7d2185cc668bb28ba66429e99e9e95eb5806648ed3eb98e0eaf111b402dbb1",
         "what": "node image",
         "board": 1,
         "build": 32
@@ -70,7 +70,7 @@
       {
         "file": "lookout_node_1.upd",
         "bytes": 263,
-        "sha256": "b1e83959586efd74a2bc749906b9e836205fd4a25a7a3af02c5424708f04a7d6",
+        "sha256": "d0f24c212c63a6cdbb6d576575a09cc256763c5b37e30f187278328a4016dbf8",
         "what": "node image description, signed",
         "board": 1,
         "build": 32
@@ -78,7 +78,7 @@
       {
         "file": "lookout_node_2.bin",
         "bytes": 1529936,
-        "sha256": "5289f41ab7851eff82abb2df886822ca1c8a24747028600b7dd3f1ede6a1795c",
+        "sha256": "5944e6767d52d90e3d3b9785f60f289adf672286ff270e7240e1e15c1d3596dc",
         "what": "node image",
         "board": 2,
         "build": 32
@@ -86,7 +86,7 @@
       {
         "file": "lookout_node_2.upd",
         "bytes": 263,
-        "sha256": "11de00e486c27a67c97aac8b20ccc8c74dbf4c01e1b7bce4d59005cce01f29d2",
+        "sha256": "81b9b5ac8bee3a4e540cd60af6cc06d6287183bc6b3360c531841012454604bf",
         "what": "node image description, signed",
         "board": 2,
         "build": 32
@@ -94,7 +94,7 @@
       {
         "file": "lookout_node_3.bin",
         "bytes": 2174368,
-        "sha256": "c842fa7e39b4937c49afa3fa2e4f3be4e1f61ab38a84b2113e2e25be1b51700c",
+        "sha256": "5859de9a2f3fed4682fe785ddd4cc7f0d73df2b9974b4b1abf2b31aa62e42397",
         "what": "node image",
         "board": 3,
         "build": 3114
@@ -102,7 +102,7 @@
       {
         "file": "lookout_node_3.upd",
         "bytes": 265,
-        "sha256": "e6c2b6ebbe00f2039c33b4d90270b9241a18812ed908215f76e13dff5592f362",
+        "sha256": "75be8dd5041d33552947660b0970a722aa5c1927346853e2ff0f33ee03bbad7a",
         "what": "node image description, signed",
         "board": 3,
         "build": 3114
@@ -110,7 +110,7 @@
       {
         "file": "lookout_card.json",
         "bytes": 2498,
-        "sha256": "70a76d7a441aa964c5999a407a3373a03406d484504d2bf50bee5edebf179666",
+        "sha256": "e047b26d89f96611e50a0747ff0765a0483cf293cdbca901775b59765976140f",
         "what": "the list of the card's files"
       }
     ]
