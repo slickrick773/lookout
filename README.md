@@ -7,7 +7,7 @@ It says what matched and why. A match is a reason to look, not proof.
 
 **It runs on two handhelds, the 3.5" and the 4.3". You need only one: each works on its own.**
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.3.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.3.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.11.3-portrait.mp4) (26 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.11.0/home.png" width="23%" alt="The 3.5&quot; handheld's Home: a plate reader heard nearby, and what else is around">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/releases/v0.10.0/alone-home.png" width="57%" alt="The 4.3&quot; handheld's Home, on its own: the same alerts on a bigger screen">
@@ -114,10 +114,17 @@ antenna. The drive is made up; the map is downtown Chicago, © <a href="https://
   you stopped, a flag is the end of a finished drive. With no map, DRIVE shows the channels. [Make your map](docs/MAPS.md).
 - **Mapped cameras.** About ten seconds before one that is on your map, an outlined bar says so. Two falling notes for a plate
   reader, one short note for a police or city camera. No mark, or no word, does not mean no camera. [What each mark means](docs/MAPS.md#cameras-on-the-map).
+- **Drones on the map.** A drone that sends Remote ID says where it is and where its pilot is: DRIVE draws both, joined by a yellow dashed line.
+  One out of sight is a yellow arrow at the edge, with how far.
 - **Wardrive with your phone.** Streams what it hears to WarDriveGo or Biscuit. [Turn it on](#wardrive-with-your-phone).
 - **Uploads.** Sends your drives to WiGLE, WarDrift and WDG Wars, sites that collect them. [Over your own Wi-Fi, only when you say](docs/UPLOADS.md).
 - **SCAN PLAN.** BALANCE, EVEN, LINGER, or CUSTOM, where you choose how often each group of channels is visited.
 - **CAPTURE** writes a file for Wireshark; off until you ask. The 4.3" handheld captures channel 1 only.
+
+<p align="center">
+<img src="docs/releases/v0.11.3/drone-map-35.png" width="60%" alt="The 3.5&quot; handheld's map: a drone and its pilot, one that gives where it took off, and one out of sight">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/releases/v0.11.3/drone-map-43.png" width="33%" alt="The 4.3&quot; handheld's map: two drones and their pilots">
+</p>
+<p align="center"><sub>Drones and their pilots on DRIVE's map: three pages of the 3.5" handheld, and the 4.3" handheld. Desk drawings; the drones are made up.</sub></p>
 
 <a id="wardrive-with-your-phone"></a>
 
