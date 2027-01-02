@@ -7,7 +7,7 @@ It says what matched and why. A match is a reason to look, not proof.
 
 **It runs on two handhelds, the 3.5" and the 4.3". You need only one: each works on its own.**
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.1.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.2.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.11.0/home.png" width="23%" alt="The 3.5&quot; handheld's Home: a plate reader heard nearby, and what else is around">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/releases/v0.10.0/alone-home.png" width="57%" alt="The 4.3&quot; handheld's Home, on its own: the same alerts on a bigger screen">
@@ -188,7 +188,8 @@ watch list gets proven on the air and not on paper.
 ## Build it
 
 The source is all here, the kit it is built on included (`kit/`). You need [PlatformIO](https://platformio.org) and,
-for the desk tests, Make, a C++17 compiler, Python 3, Node, OpenSSL and zlib's headers (`zlib1g-dev` on Ubuntu).
+for the desk tests, Make, a C++17 compiler, Python 3, Node, OpenSSL and zlib's headers (`zlib1g-dev` on Ubuntu). Part of the map tools' tests
+also needs numpy and pycairo (`python3-numpy` and `python3-cairo` on Ubuntu): without them `make test` says it was not run.
 The desk tests run with GCC on Linux and Apple Clang on macOS. Clang treats warnings as errors.
 GCC reports warnings and keeps building. Use `make test STRICT=1` to treat warnings as errors with either compiler.
 

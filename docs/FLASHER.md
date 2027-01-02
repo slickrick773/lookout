@@ -35,7 +35,7 @@ Optional: the makers' names (`vendors.bin`) and the nodes' update files. Without
 1. Download `lookout-VERSION-card.zip` from [the release](https://github.com/slickrick773/lookout/releases/latest) and unzip it on the computer.
 2. Copy the files inside its folder, not the folder, to the card's top folder.
 
-For the 3.5" handheld the flasher can do it through the cable: step 3 on the page. [Make the names file yourself](VENDOR_NAMES.md).
+The flasher can do it through the cable, on either handheld: step 3 on the page. [Make the names file yourself](VENDOR_NAMES.md).
 
 ## Update from the card
 

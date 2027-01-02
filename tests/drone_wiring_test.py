@@ -97,7 +97,7 @@ if handheld:
 board = source("firmware/s31_43c_manager/main/manager.cpp")
 if board:
     run = source("firmware/s31_43c_manager/main/manager_drone_run.h")
-    managed = between(board, "static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink) {", "\n}\n")
+    managed = between(board, "static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink,bool old=false) {", "\n}\n")
     taken = between(managed, "    if(h.kind==nodelink::Drone) {", "\n    }\n")
     ordered(taken, "const auto its=deal->seen(deal->place(h.node),at);", "if(byLink && its.live)dronerun::node(frame,length,its.radio,its.apartMs);")            # Likewise, and handed to this board.
     assert "dronerun::line();" in board

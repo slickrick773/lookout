@@ -24,7 +24,11 @@ hobby project, not a safety device.
 ## What it sends
 
 **A 3.5" handheld** only listens from the factory. It transmits when you turn PASSIVE SCAN off, turn on NODES, SHARE POSITION or the
-phone bridge, connect a Chameleon Ultra, or tap SEND to upload.
+phone bridge, connect a Chameleon Ultra, tap SEND to upload, press CHECK ONLINE or start a node update.
+
+- **The phone bridge** (BRIDGES) does not check whose phone connects. While it is on, the first phone near to connect gets the list of networks and devices
+  as they are heard, and no other can connect until it leaves. It is not told where you are. Switch BRIDGES off when you do not use it.
+- **CHECK ONLINE**, on either handheld, joins your Wi-Fi and asks github.com for a newer version. **NODE UPDATE** makes a Wi-Fi network of its own, with a password, for as long as it runs.
 
 - **SHARE POSITION** says where the 3.5" handheld is, and hands a 4.3" handheld the networks and devices it hears, for as long as it is on. Of a drone it hears that is also
   what the drone broadcasts about itself: where it is and where its pilot is. Between
@@ -43,7 +47,7 @@ Powering off the 3.5" handheld was desk-checked only. If its saved settings cann
 the factory and writes nothing over them until they read again; most settings you touch meanwhile are kept as you set them. It has no jamming, no password guessing and no fake networks.
 
 **An ESP32-S31-Zero node** calls out over Bluetooth while SKIMMER SEARCH is on, whatever PASSIVE SCAN says: it asks every Bluetooth Classic
-device in range to answer, for about five seconds in every twelve, and then makes a short contact with each one that answered
+device in range to answer, for about five seconds in every twelve, or without a rest while FIND is open on such a device, and then makes a short contact with each one that answered
 without its name, to ask for it. It does not pair with them or log in. SKIMMER SEARCH is on from the start and only the board that has your nodes,
 a handheld of either size, asks for it: SETTINGS, ALERTS there switches it off. The node then does as any other, and PASSIVE SCAN is heeded.
 

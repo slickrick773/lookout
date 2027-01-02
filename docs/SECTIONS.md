@@ -6,7 +6,7 @@ is `src/lookout_app.h`.
 
 | Section | File | Pages in Lookout |
 | --- | --- | --- |
-| ALERTS | `alerts_app.h` | ALERTS list (name, why, signal) and one alert with HUNT and ACK; HUNT meter |
+| ALERTS | `alerts_app.h` | ALERTS list (name, why, signal) and one alert with FIND and ACK; FIND meter |
 | STATUS | `status_app.h` | STATUS cards; CHECKS |
 
 ## The shared base: `section_app.h`
@@ -33,8 +33,7 @@ the desk by `tests/detector_test.cpp` and `tests/strip_test.cpp`):
   `handheld_data.h` (alerts, a WATCH tab, a LOGS tab) when built on their own
   without live data. `tests/sections_test.cpp` drives them that way.
 - `recon_app.h` falls back to made-up networks, devices and probes when it is
-  given no table, still has CLIENTS and CAPTURE pages the shell does not
-  offer, and still takes a radio and a recorder (`hal_wifi.h`, `hal_ble.h`,
+  given no table, and still takes a radio and a recorder (`hal_wifi.h`, `hal_ble.h`,
   `mock_jobs.h`) that the shell hands it as do-nothing stand-ins.
 
 ## Evidence and limits

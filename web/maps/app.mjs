@@ -178,19 +178,25 @@ $('save').addEventListener('click', async () => {
   const [file, map] = made.files[0], cams = made.files[1], on = among(card.held, file, made.box), many = list => list.map(h => h.name).join(', ');
   const room = MAPS_MOST + on.inside.length + (on.again ? 1 : 0);
   if (card.held.length >= room) return tell('savesaid', `The card has ${card.held.length} maps, and a handheld reads ${MAPS_MOST}. Take one out of its maps folder first.`, 'bad');
-  const other = cams && card.cameras && (card.cameras.area !== made.areaName || (card.cameras.own && !made.cameras.own)), lines = [], picks = [];
+  const other = cams && card.cameras && card.cameras.area !== made.areaName, lines = [], picks = [];
   let added = null, addedWrong = '';                          // Your places with the cameras the card has, when those are not this map's.
   if (other && own.length) {
     try { added = F.withPlaces(await card.cameras.whole(), own); } catch (error) { addedWrong = error.message; }
     lines.push(added ? `The card keeps its cameras for ${card.cameras.area}. ${added.own} of your places ${added.own === 1 ? 'is' : 'are'} added to them.` : addedWrong);
+  }
+  // The places the card has and the new file would not: kept, unless it is said otherwise.
+  let kept = null;
+  if (cams && card.cameras?.own) {
+    try { const both = F.withPlaces(new Uint8Array(await cams[1].arrayBuffer()), F.placesIn(await card.cameras.whole())); if (both.own) kept = both; } catch { if (!other) lines.push("The card's own camera file is not whole, so the places in it cannot be kept. Saving replaces it."); }
   }
   if (!card.known) lines.push(`Lookout has not used ${card.name ? `"${card.name}"` : 'this card'} before. Is it the handheld's card?`);
   if (on.again) lines.push(`The card already has ${on.name}. Saving replaces it with this one.`);
   if (on.round.length) lines.push(`The card already has a map of all this and more: ${on.round.map(h => `${h.name}, from ${h.date}`).join('; ')}. The handheld may go on showing that one.`);
   if (on.inside.length) picks.push({ key: 'off', on: true, line: `Take off ${many(on.inside)}. The new map covers all of it, and the handheld may show the old one if it stays.` });
   if (other) picks.push({ key: 'cams', on: false, line: `Replace the cameras. The card has those for ${card.cameras.area}${card.cameras.own ? `, with ${card.cameras.own} places of your own list` : ''}; yours here are for ${made.areaName}.${own.length ? ' Your places go in either way.' : ''} A card holds one file of them.` });
+  if (kept) picks.push({ key: 'keep', on: true, line: `${other ? 'If you replace them, keep' : 'Keep'} the ${kept.own === 1 ? 'place' : `${kept.own} places`} already on the card that ${kept.own === 1 ? 'is' : 'are'} not in your list here.` });
   const go = () => { $('sure').hidden = true; const said = Object.fromEntries(picks.map(p => [p.key, p.box.checked]));
-    put(root, [[on.name, map], ...(cams && (!other || said.cams) ? [cams] : added?.own ? [['cameras.cam', new Blob([added.file])]] : [])], said.off ? on.inside : [], on.meets); };
+    put(root, [[on.name, map], ...(cams && (!other || said.cams) ? [said.keep ? ['cameras.cam', new Blob([kept.file])] : cams] : added?.own ? [['cameras.cam', new Blob([added.file])]] : [])], said.off ? on.inside : [], on.meets); };
   if (!lines.length && !picks.length) return put(root, [[on.name, map], ...(cams ? [cams] : [])], [], on.meets);
   const words = lines.map(line => Object.assign(document.createElement('p'), { textContent: line }));
   const boxes = picks.map(pick => { const label = document.createElement('label'); pick.box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: pick.on }); label.append(pick.box, pick.line); return label; });

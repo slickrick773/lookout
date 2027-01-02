@@ -96,9 +96,9 @@ class Manager43(unittest.TestCase):
         refuse("not an image", bootloader=b"\x00" * 100)
         refuse("runs into the table", bootloader=b"\xE9" + b"\0" * 0x6000)
         refuse("does not fit its slot", firmware=manager_program(extra=b"\0" * 0x5F0000))
-        # Node images and a card pack are a handheld's.
+        # Node images are the 3.5" handheld's; a card pack goes with either, and must be one.
         self.assertRaisesRegex(A.Refused, "only a handheld carries node images", A.assemble, tempfile.mkdtemp(), "manager43", self.build(), COMMIT, home="/x", nodes=b"\0" * 8)
-        self.assertRaisesRegex(A.Refused, "only a handheld has a card", A.assemble, tempfile.mkdtemp(), "manager43", self.build(), COMMIT, home="/x", card="/nowhere")
+        self.assertRaisesRegex(A.Refused, "the card pack: ", A.assemble, tempfile.mkdtemp(), "manager43", self.build(), COMMIT, home="/x", card="/nowhere")
 
     def test_the_page_offers_it(self):
         with open(os.path.join(A.HERE, "flasher.mjs")) as page:
@@ -468,6 +468,19 @@ class CardFiles(unittest.TestCase):
         ran = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(json.loads(ran.stdout), self.NAMES)
+
+    def test_both_handhelds_packs_carry_the_same_card_files(self):
+        folder, nodes = self.pack()
+        out, first = self.assemble(folder, nodes)
+        maker = next(c for c in globals().values() if isinstance(c, type) and "test_the_page_offers_it" in vars(c))
+        _, second = self.assemble(folder, None, out=out, kind="manager43", build=maker("test_the_page_offers_it").build())
+        self.assertEqual(second["card"], first["card"])
+        for f in second["card"]["files"]:
+            self.assertEqual(open(os.path.join(out, "packs", "manager43", "card", f["file"]), "rb").read(), (folder / f["file"]).read_bytes(), f["file"])
+        alone, _ = self.assemble(folder, None, kind="manager43", build=maker("test_the_page_offers_it").build())
+        A.write_index(alone)
+        said = json.load(open(os.path.join(alone, "packs", "index.json")))
+        self.assertEqual((said["packs"], said["card"]["files"]), (["manager43"], 7))
 
     def test_without_a_card_pack_the_folder_is_as_it_was(self):
         folder, nodes = self.pack()

@@ -34,6 +34,7 @@
 #ifdef S31_MANAGE
 #include "manager_deal.h"
 #include "classic_seek.h"
+#include "node_greeting.h"
 #include "board_standing.h"
 #endif
 #ifdef S31_PAGES
@@ -815,7 +816,7 @@ static lookout::manager::Deal* deal=nullptr;                 // In external memo
 static std::atomic<uint32_t> manageHellos{0},assigns{0},assignsRefused{0},tooMany{0},liveNow{0},blueNow{0},sweepNow{0};   // sweepNow: those of them that look for networks.
 static portMUX_TYPE dealGuard=portMUX_INITIALIZER_UNLOCKED;   // The dealing is the radio task's; the loop reads each node's facts from it.
 // The Classic device FIND shows, for a node that inquires (src/classic_seek.h): set by the loop, said at that node's Hello. Under dealGuard.
-static uint8_t sought[6];static bool seeking=false;static std::atomic<uint32_t> seeksSaid{0};
+static uint8_t sought[6];static bool seeking=false;static std::atomic<uint32_t> seeksSaid{0},greeted{0};   // greeted: Hellos that may have been old ones, answered and given no place.
 static void seekStep(const lookout::LookoutApp& app) {
     static bool was=false;uint8_t whom[6]{};const bool seeks=app.seeksClassic(whom);
     if(!seeks && !was)return;
@@ -881,7 +882,12 @@ static void offToItsOwn(const uint8_t* frame,size_t length) {
 namespace pages {static void airHanded(const uint8_t* frame,size_t length);}
 namespace dronerun {static void node(const uint8_t* frame,size_t length,uint8_t radio,uint32_t apartMs);static void other(const uint8_t* frame,size_t length);}
 #endif
-static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink) {
+// A Hello with the key from a node that has not said this board's call: it may be a recording (src/node_greeting.h).
+static bool mayBeOld(const uint8_t* frame,size_t length) {
+    nodelink::Header h;
+    return nodelink::read(frame,length,network,h) && h.kind==nodelink::Hello && Radio::door().heldUnproven(h.node);
+}
+static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink,bool old=false) {
     nodelink::Header h;
     if(!nodelink::read(frame,length,network,h))return;
     if((h.kind==nodelink::Hello || h.kind==nodelink::Looking) && (!byLink || !standingRead.load(std::memory_order_relaxed)))return;
@@ -968,6 +974,11 @@ static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink
         if(!place)tooMany.fetch_add(1,std::memory_order_relaxed);
         if(off || !place)return;
     }
+    if(old) {                                                  // Answered, and given no place until it has this board's call.
+        uint8_t out[nodelink::maxFrame];
+        if(const size_t size=nodelink::writeAssign(out,sizeof out,network,h.node,lookout::greeting::plan(status)))if(Radio::send(out,size))greeted.fetch_add(1,std::memory_order_relaxed);
+        return;
+    }
 #ifdef S31_LENDING
     uint8_t lentNode[3];const bool lentOut=lendrun::out(lentNode);   // A lent node is left out of the dealing: the others cover its share.
     portENTER_CRITICAL(&dealGuard);const bool dealt=deal->hello(h.node,status,now,dealAsks.load(std::memory_order_relaxed),plan,signal,lookout::nodeplan::unpacked(dealPlan.load(std::memory_order_relaxed)),lentOut?lentNode:nullptr);portEXIT_CRITICAL(&dealGuard);
@@ -984,7 +995,7 @@ static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink
     uint8_t out[nodelink::maxFrame];
     if(plan.inquire) {                                // The Classic device FIND shows, said before the Assign (src/classic_seek.h).
         uint8_t whom[6];portENTER_CRITICAL(&dealGuard);const bool wanted=seeking;std::memcpy(whom,sought,6);portEXIT_CRITICAL(&dealGuard);
-        if(const size_t size=lookout::classicseek::word(out,sizeof out,network,h.node,plan,wanted,whom))if(Radio::send(out,size))seeksSaid.fetch_add(1,std::memory_order_relaxed);
+        if(const size_t size=lookout::classicseek::word(out,sizeof out,network,h.node,plan,wanted,whom,Radio::door().hasKey() && !Radio::door().knowsNode(h.node)))if(Radio::send(out,size))seeksSaid.fetch_add(1,std::memory_order_relaxed);
     }
     if(const size_t size=nodelink::writeAssign(out,sizeof out,network,h.node,plan))
         (Radio::send(out,size)?assigns:assignsRefused).fetch_add(1,std::memory_order_relaxed);
@@ -1819,7 +1830,9 @@ static void received(const uint8_t* frame,size_t length,int8_t signal,const uint
     watched(frame,length);
 #endif
 #ifdef S31_MANAGE
-    managed(frame,length,signal,true);
+    const bool old=mayBeOld(frame,length);
+    managed(frame,length,signal,true,old);
+    if(old)return;                                         // Nor does it show as a node on any page.
 #endif
 #ifdef S31_RECORD
     rec::offer(frame,length);                              // Only what came by the link: handed to this board, or said to everyone.

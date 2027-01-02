@@ -6,9 +6,10 @@ int main() {
     const uint8_t node[3]={1,2,3},his[6]={2,0,0,0,0,9},other[6]={2,0,0,0,0,8},none[6]{};uint8_t frame[link::maxFrame];
     link::Plan plan;plan.bluetooth=plan.inquire=true;
     // Said only to a node that inquires, and only while something is being found.
-    assert(!word(frame,sizeof frame,0,node,plan,false,his) && !word(frame,sizeof frame,0,node,plan,true,none));
-    plan.inquire=false;assert(!word(frame,sizeof frame,0,node,plan,true,his));plan.inquire=true;
-    const std::size_t n=word(frame,sizeof frame,0,node,plan,true,his);link::LendAsk a;assert(n && link::readLend(frame,n,a));
+    assert(!word(frame,sizeof frame,0,node,plan,false,his,false) && !word(frame,sizeof frame,0,node,plan,true,none,false));
+    plan.inquire=false;assert(!word(frame,sizeof frame,0,node,plan,true,his,false));plan.inquire=true;
+    const std::size_t n=word(frame,sizeof frame,0,node,plan,true,his,false);link::LendAsk a;assert(n && link::readLend(frame,n,a));
+    assert(!word(frame,sizeof frame,0,node,plan,true,his,true));      // Never to a node that has not used the key.
     Seek s;uint32_t at=0xFFFFF000u;                       // Over the turn of the clock.
     assert(!s.on(at) && !s.enough(5199) && s.enough(5200));
     s.asked(a,at);assert(s.on(at+19999));s.begins();

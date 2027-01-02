@@ -182,8 +182,8 @@ export function camerasFile(area, date, nodes, places = []) {
   return { file: fileOf(area, date, rows), readers: many(PLATE_READER), police: many(POLICE), city: many(CITY), own: own.length, left: places.length - own.length };
 }
 const keyOf = (x, y) => Math.floor(y / 2 ** 20) * 4096 + Math.floor(x / 2 ** 20);
-// Places of your own put with what a card's camera file holds already, whatever states it is for: {file, own, left}.
-export function withPlaces(bytes, places) {
+// What a camera file holds, row for row: {said, rows}.
+function rowsOf(bytes) {
   const wrong = () => Error("The card's camera file is not whole. Tick Replace the cameras, or make it again.");
   const text = camerasHead(bytes) ? String.fromCharCode(...bytes.subarray(0, BLOCK)).trimEnd() : '', said = Object.fromEntries(text.split('\n').map(l => l.split(/=(.*)/s)));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), rows = [], count = k => Number(said[k] ?? 0);
@@ -198,7 +198,15 @@ export function withPlaces(bytes, places) {
     }
   }
   if (at !== bytes.length || rows.some(r => ![PLATE_READER, POLICE, UNCONFIRMED].includes(r.kind))) throw wrong();
-  const there = rows.map(r => ({ lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * r.y / 4294967296))) * 180 / Math.PI, lon: r.x / 4294967296 * 360 - 180 })), own = apart(places, there);
+  return { said, rows };
+}
+const placeOf = r => ({ lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * r.y / 4294967296))) * 180 / Math.PI, lon: r.x / 4294967296 * 360 - 180 });
+// The places nobody has confirmed in a card's camera file: its owner's own, and any the file had from elsewhere.
+export const placesIn = bytes => rowsOf(bytes).rows.filter(r => r.kind === UNCONFIRMED).map(placeOf);
+// Places of your own put with what a card's camera file holds already, whatever states it is for: {file, own, left}.
+export function withPlaces(bytes, places) {
+  const { said, rows } = rowsOf(bytes);
+  const there = rows.map(placeOf), own = apart(places, there);
   for (const p of own) { const [x, y] = shares(p.lat, p.lon).map(v => Math.max(0, Math.min(0xFFFFFFFF, Math.floor(v * 4294967296)))); rows.push({ x, y, key: keyOf(x, y), kind: UNCONFIRMED, looks: [] }); }
   return { file: fileOf(said.area, said['source-date'], rows), own: own.length, left: places.length - own.length };
 }

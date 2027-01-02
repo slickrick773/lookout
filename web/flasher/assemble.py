@@ -29,8 +29,8 @@ table has that part is not packed without the file, except with --bench: the boa
 what the part held. A handheld whose table has no such part is packed as before, in four pieces.
 
 --card FOLDER is a card pack's folder (tools/card_pack.py): what goes in a handheld's card's top
-folder. Its files are laid out under OUT_DIR/packs/handheld/card/ and named in the handheld's
-plan, each with its size and SHA-256, so the page can put them on the card through the cable
+folder. Its files are laid out under OUT_DIR/packs/handheld/card/, and under packs/manager43/card/
+for the 4.3" one, and named in that handheld's plan, each with its size and SHA-256, so the page can put them on the card through the cable
 (docs/CARD_OVER_USB.md). Refused unless the pack is whole by its own list (lookout_card.json),
 was made at the commit checked out now, holds only names and sizes a handheld takes that way,
 and its node images are this commit's, signed by the key in src/node_update_key.h, and of one
@@ -62,6 +62,7 @@ import argparse, hashlib, json, os, re, shutil, struct, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.path.join(HERE, "..", ".."))
+CARD_KINDS = ("handheld", "manager43")                              # The two handhelds: each has a card, and takes its files through its cable.
 SITE_FILES = ("index.html", "app.mjs", "flasher.mjs", "rom.mjs", "md5.mjs", "card_put.mjs", "card_step.mjs", "pair_step.mjs")
 MAPS_FILES = ("index.html", "app.mjs", "ask.mjs", "card.mjs", "map_draw.mjs", "map_file.mjs", "worker.mjs")       # The map maker, web/maps: a page of its own beside this one.
 BENCH_BOARDS = "bench_boards.json"
@@ -333,7 +334,7 @@ def assemble(out, kind, build_dir, commit, home=None, now=None, nodes=None, benc
         extra["nodeBuild"], extra["nodeBoard"] = node_mark(firmware, kind)
     if nodes is not None:
         extra["nodeImages"] = node_images(nodes, commit, key_header)
-    if card is not None and kind != "handheld":
+    if card is not None and kind not in CARD_KINDS:
         raise Refused("only a handheld has a card")
     carried = []
     if card is not None:
@@ -383,13 +384,14 @@ def assemble(out, kind, build_dir, commit, home=None, now=None, nodes=None, benc
 
 def write_index(out, bench=False):
     """packs/index.json: every pack now in OUT_DIR, for the page's list, whether this is a bench's folder, and
-    which card pack the handheld's pack carries, if it carries one."""
+    which card pack the handhelds' packs carry, if one does."""
     folder = os.path.join(out, "packs")
     kinds = [k for k in FLASH_BYTES if os.path.exists(os.path.join(folder, k, "plan.json"))]
     card = None
-    if "handheld" in kinds:
-        with open(os.path.join(folder, "handheld", "plan.json")) as said:
-            card = json.load(said).get("card")
+    for kind in CARD_KINDS:
+        if kind in kinds and card is None:
+            with open(os.path.join(folder, kind, "plan.json")) as said:
+                card = json.load(said).get("card")
     with open(os.path.join(folder, "index.json"), "w") as said:
         json.dump({"packs": kinds, **({"bench": True} if bench else {}),
                    **({"card": {"pack": card["pack"], "files": len(card["files"]), "bytes": sum(f["bytes"] for f in card["files"])}} if card else {})}, said)
@@ -423,13 +425,13 @@ def main(argv):
         sys.exit("name at least one build folder")
     if args.nodes and not args.handheld:
         sys.exit("--nodes goes with --handheld")
-    if args.card and not args.handheld:
-        sys.exit("--card goes with --handheld")
+    if args.card and not (args.handheld or args.manager43):
+        sys.exit("--card goes with --handheld or --manager43")
     try:
         commit = commit_now(ROOT)
         for kind, folder in chosen:
             nodes = open(args.nodes, "rb").read() if args.nodes and kind == "handheld" else None
-            plan = assemble(args.out, kind, folder, commit, nodes=nodes, bench=args.bench, card=args.card if kind == "handheld" else None)
+            plan = assemble(args.out, kind, folder, commit, nodes=nodes, bench=args.bench, card=args.card if kind in CARD_KINDS else None)
             node = " node build %d" % plan["nodeBuild"] if "nodeBuild" in plan else ""
             node += "".join(", node image board %d build %d" % (n["board"], n["build"]) for n in plan.get("nodeImages", []))
             print("%s: %s%s, %d bytes in %d pieces" % (kind, plan["commit"][:7], node, sum(p["bytes"] for p in plan["parts"]), len(plan["parts"])))

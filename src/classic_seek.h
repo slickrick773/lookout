@@ -15,9 +15,10 @@ namespace link=skateboard::core::nodelink;
 constexpr uint8_t leaseSeconds=20;              // Longer than two of a node's longest passes; with FIND closed it runs out by itself.
 constexpr uint32_t wholeMs=5200,leastMs=1200;   // An inquiry that is not answered, and the least of one that is: low energy is listened for beside it.
 
-// The board's: what to say to a node that inquires, before its Assign. Zero if it is not one, or nothing is wanted.
-inline std::size_t word(uint8_t* out,std::size_t room,uint8_t network,const uint8_t node[3],const link::Plan& plan,bool wanted,const uint8_t target[6]) {
-    if(!wanted || !plan.bluetooth || !plan.inquire)return 0;
+// The board's: what to say to a node that inquires, before its Assign. Zero if it is not one, or nothing is wanted. `stranger`: this
+// board has a key and the node has not used it. It is told nothing: the word names what is being found, and would go to it in the clear.
+inline std::size_t word(uint8_t* out,std::size_t room,uint8_t network,const uint8_t node[3],const link::Plan& plan,bool wanted,const uint8_t target[6],bool stranger) {
+    if(stranger || !wanted || !plan.bluetooth || !plan.inquire)return 0;
     link::LendAsk a;a.asking=1;a.purpose=link::LendClassic;a.leaseSeconds=leaseSeconds;std::memcpy(a.target,target,6);
     return link::writeLend(out,room,network,node,a);
 }

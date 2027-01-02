@@ -161,13 +161,13 @@ Some towns publish where they paid for cameras. Such places get a question mark 
    0.507,0.498,by the library
    ```
 
-3. Press **Save to card**, as before. You can add places before or after you make the map. Cameras already on the card stay, and your places are added to them.
+3. Press **Save to card**, as before. You can add places before or after you make the map. What is on the card stays. Untick **Keep** to take old places off.
 4. Press **Save this list** to keep it as `my-list.txt`. Next time, press **Open a list**. The page forgets your places when you close it, and sends them nowhere.
 
 **With the map maker on your own computer:** save the same list as `my-list.txt`, as plain text, and do steps 3 to 8 of [Make them](#make-them). When it asks for a list of
 your own, type yes, and drag the file into the window.
 
-**Keep the file.** If you make your map again without it, the new `cameras.cam` is without your places.
+**Keep the file.** A new `cameras.cam` made on your computer without it has none of your places.
 
 A place within 40 m of a mapped camera is left out: it is that camera.
 

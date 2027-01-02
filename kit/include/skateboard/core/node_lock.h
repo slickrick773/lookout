@@ -30,7 +30,8 @@ namespace skateboard::core::nodelink {
 constexpr uint8_t lockedVersion = 3;
 constexpr std::size_t lockHead = 16, lockTag = chachapoly::tagSize, lockMore = lockHead + lockTag, lockedMost = maxFrame + lockMore;
 
-// A frame by which a node or a handheld asks who is there: always taken, since it changes nothing by itself.
+// A frame by which a node or a handheld asks who is there: always taken, as it is how two boards begin. It may be an old one,
+// said again by somebody else: answer it, and hold nothing to be there on its word alone while heldUnproven() says so.
 constexpr bool asksOnly(uint8_t kind) { return kind == Hello || kind == Looking; }
 // A frame to a node or a handheld by name: the header's three bytes are then whom it is for, not who sent it.
 constexpr bool namesReceiver(uint8_t kind) { return kind == Assign || kind == Update || kind == Standing || kind == Claim || kind == Lend || kind == Drive; }
@@ -184,6 +185,12 @@ public:
     bool knows(const uint8_t address[6]) const { return find(address) != nullptr; }
     // The same by the three bytes a frame's header has: whether that node has spoken with the key.
     bool knowsNode(const uint8_t node[3]) const { for (std::size_t i = 0; i < room_; ++i) if (peers_[i].used && !std::memcmp(peers_[i].address + 3, node, 3)) return true; return false; }
+    // Whether the board a frame's header names has used the key and has yet to say this one's call: what it has said since may be a recording.
+    bool heldUnproven(const uint8_t node[3]) const {
+        bool some = false;
+        for (std::size_t i = 0; i < room_; ++i) if (peers_[i].used && !std::memcmp(peers_[i].address + 3, node, 3)) { if (peers_[i].proven) return false; some = true; }
+        return some;
+    }
 
 private:
     static bool everyoneIs(const uint8_t a[6]) { for (int i = 0; i < 6; ++i) if (a[i] != 0xFF) return false; return true; }

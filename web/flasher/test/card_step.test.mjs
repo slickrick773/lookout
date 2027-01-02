@@ -45,7 +45,8 @@ test('a plan\'s card files are checked before they are trusted', () => {
   assert.equal(S.cardOf(null), null);
   assert.deepEqual(S.cardOf(plan()).files.map(f => f.file), NAMES);
   const bad = (edit, why) => { const p = plan(); edit(p); assert.throws(() => S.cardOf(p), why); };
-  bad(p => { p.kind = 'xiao'; }, /only a 3.5" handheld pack/);
+  bad(p => { p.kind = 'xiao'; }, /only a handheld pack/);
+  assert.ok(S.cardOf({ ...plan(), chip: 'esp32s31', kind: 'manager43' }));
   bad(p => { p.card.folder = '../card'; }, /wrong shape/);
   bad(p => { p.card.pack = 'a pack/../x'; }, /wrong shape/);
   bad(p => { p.card.files = []; }, /wrong shape/);
@@ -97,6 +98,59 @@ test('the whole pack goes onto the card of a 3.5" handheld full of its own lines
     assert.deepEqual([p.link.opens, p.link.closes], [1, 1]);                     // The port is let go when the step ends.
     assert.equal(p.step.put, null);
   } finally { h.done(); }
+});
+
+// A 4.3" handheld: a serial line whose two ends must be at one speed. What goes at another speed arrives as noise, and the
+// handheld goes back to the usual speed by itself. `deaf`: it never hears the fast one.
+function serialLine(h, { deaf = false, revertMs = 400 } = {}) {
+  let board = 115200, page = 0, held = '', timer = null;
+  const speeds = [], inner = h.port.writable.getWriter(), noise = new TextEncoder().encode('~~~~\n');
+  const back = () => { clearTimeout(timer); if (board !== 115200) timer = setTimeout(() => { board = 115200; }, revertMs); };
+  const port = { get readable() { return h.port.readable; }, writable: new WritableStream({ async write(chunk) {
+    if (page !== board || (deaf && page !== 115200)) return inner.write(noise);
+    held = new TextDecoder('latin1').decode(chunk);
+    await inner.write(chunk);
+    const asked = /^put s (\d+) /.exec(held);
+    if (asked) setTimeout(() => { board = Number(asked[1]); back(); }, 20); else back();
+  } }) };
+  return { speeds, now: () => board, link: { fast: S.FAST, opens: 0, closes: 0,
+    async open(baud = 115200) { this.opens++; page = baud; speeds.push(baud); await new Promise(done => setTimeout(done, 40)); return port; }, async close() { this.closes++; page = 0; } } };
+}
+const on43 = (line, more = {}) => { const p = page(null, { link: line.link, kind: 'manager43', backMs: 500, ...more }); return p; };
+
+test('the 4.3" handheld: the files go on a faster line, which is put back, and it is called by its name', async () => {
+  const h = handheld(['--line', '--chatter', '--drop', '40']), line = serialLine(h);
+  try {
+    const p = on43(line), outcome = await p.step.run();
+    assert.equal(outcome.text, 'Done: 7 files of lookout-9.9.9-card are on the card, each read back and checked by the 4.3" handheld.');
+    for (const name of NAMES) assert.ok(same(h.file(name), CONTENT[name]), name);
+    assert.deepEqual(line.speeds, [115200, 921600]);
+    assert.ok(p.said.length > 3 && p.said.every(text => !text.includes('3.5"')), p.said.find(text => text.includes('3.5"')));
+    assert.match(h.lines().at(-1), /^put s 115200 /);
+    await new Promise(done => setTimeout(done, 60));
+    assert.deepEqual([line.now(), line.link.opens, line.link.closes], [115200, 2, 2]);
+  } finally { h.done(); }
+});
+
+test('a faster line that does not carry is given up, and the files go at the usual speed', async () => {
+  const h = handheld(['--line']), line = serialLine(h, { deaf: true });
+  try {
+    const outcome = await on43(line).step.run();
+    assert.ok(outcome.ok, outcome.text);
+    assert.deepEqual(line.speeds, [115200, 921600, 115200]);
+    for (const name of NAMES) assert.ok(same(h.file(name), CONTENT[name]), name);
+  } finally { h.done(); }
+  // Stopped in the middle of a file on the fast line: dropped, and the line put back.
+  const other = handheld(['--line']), second = serialLine(other);
+  try {
+    const p = on43(second);
+    p.step.bar = sent => { if (sent > 20000) p.step.stop(); };
+    const outcome = await p.step.run();
+    assert.deepEqual([outcome.why, outcome.file], ['stopped', 'vendors.bin']);
+    assert.match(outcome.text, /has been dropped/);
+    assert.deepEqual(other.list(), ['vendors_notice.txt']);
+    assert.match(other.lines().at(-1), /^put s 115200 /);
+  } finally { other.done(); }
 });
 
 test('a file the card does not keep whole stops the step, and the old file stays', async () => {

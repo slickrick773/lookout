@@ -6,13 +6,14 @@
 //
 //     card-put-device FOLDER [--chatter] [--drop N]... [--tear N]... [--garble N]...
 //                     [--gate WORD] [--gate-clear-after-ms N] [--gate-at-line N WORD]
-//                     [--flip] [--die-at-line N]
+//                     [--flip] [--die-at-line N] [--line]
 //
 // --chatter: other lines around every answer, as a handheld prints them. --drop: the Nth
 // answer is never sent. --tear: the Nth answer is cut short and runs into the next line.
 // --garble: a character of the Nth line of ours is changed on the way in. --gate: what the
 // handheld is doing (clear, nocard, recording, update, busy), for a time or from a line on.
 // --flip: the card changes a byte it is given. --die-at-line: gone, as with the cable pulled.
+// --line: the cable is a serial line that offers 921,600 baud, as the 4.3" handheld's is; the speed itself is the test's to keep.
 #include "card_put.h"
 #include <chrono>
 #include <cstdio>
@@ -27,7 +28,7 @@
 using namespace lookout::cardput;
 
 static std::set<unsigned> drops,tears,garbles;
-static bool chatter=false,flip=false;
+static bool chatter=false,flip=false,serialLine=false;
 static unsigned answers=0;
 static void out(const std::string& text) {
     for(std::size_t done=0;done<text.size();) {
@@ -61,6 +62,7 @@ struct Folder : Io {
     bool exists(const char* path) override {struct stat is;return ::stat(whole(path).c_str(),&is)==0;}
     bool remove(const char* path) override {return ::unlink(whole(path).c_str())==0;}
     bool rename(const char* from,const char* to) override {return !exists(to) && ::rename(whole(from).c_str(),whole(to).c_str())==0;}
+    bool speedOffered(uint32_t baud) override {return serialLine && (baud==115200 || baud==921600);}
     void say(const Answer& answer) override {
         char line[48];format(line,sizeof line,answer);
         const unsigned number=++answers;
@@ -86,6 +88,7 @@ int main(int count,char** value) {
         auto next=[&]{return i+1<count?std::string(value[++i]):std::string();};
         if(option=="--chatter")chatter=true;
         else if(option=="--flip")flip=true;
+        else if(option=="--line")serialLine=true;
         else if(option=="--drop")drops.insert(static_cast<unsigned>(std::atoi(next().c_str())));
         else if(option=="--tear")tears.insert(static_cast<unsigned>(std::atoi(next().c_str())));
         else if(option=="--garble")garbles.insert(static_cast<unsigned>(std::atoi(next().c_str())));

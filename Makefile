@@ -15,11 +15,16 @@ ifeq ($(wildcard tests/crew_test.cpp),)
 TESTS := $(filter-out crew,$(TESTS))
 endif
 PREVIEWS = recon settings shell release card_holds
+# Nor is this drawing.
+ifeq ($(wildcard previews/card_holds_preview.cpp),)
+PREVIEWS := $(filter-out card_holds,$(PREVIEWS))
+endif
 
 .PHONY: test free-number-test board-clock-test pin-check logging-check journal-read previews $(addsuffix -test,$(TESTS)) $(addsuffix -preview,$(PREVIEWS))
 
 # Built files go in build/, which git ignores.
 test: public-export-test passive-start-test wifi-memory-test crew-scan-test flasher-test map-page-test upload-plan-test gpx-track-test gpx-earlier-test mount-backoff-test free-number-test board-clock-test coverage-recovery-test recording-file-test radar-bench-test vendor-index-test battery-delivery-test node-return-test pin-check logging-check watchlist-check fixture-ble-test ble-hearing-test delivery-bench-test air-wiring-test $(addsuffix -test,$(TESTS))
+	@python3 -c "import numpy, cairo" 2>/dev/null || echo "NOT RUN: part of the map tools' tests. They need numpy and pycairo for python3."
 	@echo "lookout: all desk tests passed"
 
 .PHONY: air-wiring-test
@@ -293,6 +298,12 @@ classic-seek-test:
 	mkdir -p build
 	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/classic_seek_test.cpp -o build/classic-seek-test
 	./build/classic-seek-test
+.PHONY: node-greeting-test
+test: node-greeting-test
+node-greeting-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/node_greeting_test.cpp -o build/node-greeting-test
+	./build/node-greeting-test
 .PHONY: classic-waiting-test
 test: classic-waiting-test
 classic-waiting-test:

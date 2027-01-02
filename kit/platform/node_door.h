@@ -50,6 +50,8 @@ public:
     void worksFor(const uint8_t* board) {turn.begin();moment.enter();lock.worksFor(board);moment.leave();turn.end();}
     size_t boards() {turn.begin();moment.enter();const size_t n=hasKey()?lock.boards():0;moment.leave();turn.end();return n;}
     bool knowsNode(const uint8_t node[3]) {turn.begin();moment.enter();const bool is=hasKey() && lock.knowsNode(node);moment.leave();turn.end();return is;}
+    // A node that has spoken with the key and not yet to this board as it is now: its Hello may be a recording.
+    bool heldUnproven(const uint8_t node[3]) {turn.begin();moment.enter();const bool is=hasKey() && lock.heldUnproven(node);moment.leave();turn.end();return is;}
     bool knows(const uint8_t address[6]) {turn.begin();moment.enter();const bool is=hasKey() && lock.knows(address);moment.leave();turn.end();return is;}
 
     // A frame to `to`. `air(bytes,length)` hands it to the radio, which keeps its own copy, and says whether it took it.

@@ -79,6 +79,18 @@ test('places of your own go in with the cameras a card has already, and nothing 
   for (const bad of [card.subarray(0, card.length - 1), card.subarray(0, 600), new Uint8Array(700)]) assert.throws(() => F.withPlaces(bad, [two]), /not whole/);
 });
 
+test('the places a card has are kept when a new list for the same state goes on it', () => {
+  const old = [{ lat: .701, lon: .702 }, { lat: -.25, lon: -.5 }, { lat: .71, lon: .72 }], fresh = { lat: .6, lon: .61 };
+  const card = F.camerasFile('ONE STATE', '2026-12-31', tagged, old).file, made = F.camerasFile('ONE STATE', '2027-01-01', tagged, [fresh, old[0]]).file;
+  const held = F.placesIn(card), both = F.withPlaces(made, held);
+  assert.equal(held.length, 3); assert.equal(both.own, 2);                     // The one in both lists is not put in twice.
+  assert.equal(F.placesIn(both.file).length, 4);
+  for (const p of [...old, fresh]) assert.ok(F.placesIn(both.file).some(q => Math.abs(p.lat - q.lat) < 1e-5 && Math.abs(p.lon - q.lon) < 1e-5));
+  assert.deepEqual(both.file, F.camerasFile('ONE STATE', '2027-01-01', tagged, [...old, fresh]).file);
+  assert.equal(F.withPlaces(both.file, held).own, 0);                          // Saved once more: nothing is missing, and nothing is asked.
+  assert.deepEqual(F.placesIn(F.camerasFile('X', '2026-12-31', tagged).file), []);
+});
+
 test('a list of places that is wrong is told by its line, and never what is on it', () => {
   assert.deepEqual(F.ownPlaces(' \n'), []);
   for (const [text, said] of [['0.5,0.5\nsecret street', /Line 2 /], ['5 Main Street', /Line 1 /], ['0.5;0.5', /Line 1 /], ['95,0.5', /Line 1 .*Latitude comes first/], ['0.5,181', /not on the map/], ['0.5,', /Line 1 /], ['1e1,0.5', /Line 1 /]])

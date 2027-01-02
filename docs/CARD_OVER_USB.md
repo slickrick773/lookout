@@ -1,6 +1,6 @@
 # The card's small files through the cable
 
-The card's top folder needs a few files that were copied with a card reader: `vendors.bin` (makers' names) and the node update files `lookout_node_N.bin` and `lookout_node_N.upd`. A computer can now put them there through the 3.5" handheld's USB cable.
+The card's top folder needs a few files that were copied with a card reader: `vendors.bin` (makers' names) and the node update files `lookout_node_N.bin` and `lookout_node_N.upd`. A computer can put them there through either handheld's USB cable.
 
 ```
 python3 tools/card_send.py PORT vendors.bin lookout_node_1.bin lookout_node_1.upd
@@ -62,10 +62,10 @@ The page has a third step, "The card's files": one button that puts a release's 
 
 ```
 python3 web/flasher/assemble.py OUT --handheld DIR --nodes build/card-pack/lookout-VERSION-nodes.bin \
-    --card build/card-pack/lookout-VERSION-card --xiao DIR --tdongle DIR
+    --card build/card-pack/lookout-VERSION-card --xiao DIR --tdongle DIR --manager43 DIR
 ```
 
-`--card` takes the pack's folder as `tools/card_pack.py` left it, and goes with `--handheld`. Its files are copied to `OUT/packs/handheld/card/` and named in `OUT/packs/handheld/plan.json` under `card`: the pack's name, and each file's name, size and SHA-256, in the order the page sends them (the notice and the names, the node files, `lookout_card.json` last). `OUT/packs/index.json` says the folder has a card pack (`card`: its name, how many files, how many bytes). Refused:
+`--card` takes the pack's folder as `tools/card_pack.py` left it, and goes with `--handheld`, `--manager43` or both. Its files are copied to `OUT/packs/handheld/card/` (`packs/manager43/card/` for the 4.3" handheld) and named in the `plan.json` beside it under `card`: the pack's name, and each file's name, size and SHA-256, in the order the page sends them (the notice and the names, the node files, `lookout_card.json` last). `OUT/packs/index.json` says the folder has a card pack (`card`: its name, how many files, how many bytes). Refused:
 
 - a pack that is not whole by its own list (`lookout_card.json`: a file missing, or not the size and SHA-256 the list says);
 - a pack made at another commit than the one checked out, or from a tree with changes;
@@ -80,8 +80,12 @@ python3 web/flasher/assemble.py OUT --handheld DIR --nodes build/card-pack/looko
 
 ### What the page does
 
-1. **The port.** The 3.5" handheld the page last read, wrote or put files on, while the browser still shows that port; otherwise the browser's list. If Connect left the chip's loader on that port it is let go, and the page says to connect again before writing.
-2. **The folder.** `packs/handheld/plan.json` is asked for afresh and its `card` checked (`cardOf`): names and sizes a 3.5" handheld takes, each once.
+What follows names the 3.5" handheld. The 4.3" one goes the same way and is called by its own name, but for two things. Its port is a bridge chip's, called "USB Single Serial" in the
+browser's list, and that is how the page knows which handheld it is and whose pack to read. And its cable is a serial line: before the first file the page asks for 921,600 baud
+(`s`, above), closes the port and opens it again at that speed, and at the end asks for 115,200 again. If nothing answers at the faster speed it goes on at the usual one.
+
+1. **The port.** The handheld the page last read, wrote or put files on, while the browser still shows that port; otherwise the browser's list. If Connect left the chip's loader on that port it is let go, and the page says to connect again before writing.
+2. **The folder.** `packs/handheld/plan.json` (`packs/manager43/plan.json`) is asked for afresh and its `card` checked (`cardOf`): names and sizes a 3.5" handheld takes, each once.
 3. **The 3.5" handheld.** The port is opened at 115200 with both control lines raised (a program keeps its lines to itself otherwise) and asked `?` until it answers, for 90 seconds. The port is kept open while it waits, since opening it may restart the board; it is opened again only when it goes away, as it does when RST is pressed. Only the port that was chosen is opened: once the browser has not shown it for five seconds, the page says to press the button again and choose it.
 4. **The files.** Each is fetched and compared with the plan's size and SHA-256 before any is sent. Then they go one at a time, the small notice first, so that no card, a recording or a node update is told before anything large moves.
 5. **While it runs.** A bar over all the bytes, which file and how far, time left once five seconds have gone by, a list of the files with where each stands, and Stop.

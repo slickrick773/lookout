@@ -238,6 +238,7 @@ static void printTiming(const char* name,const c5::CallbackTiming& t) {
 #include "node_roles.h"
 #include "classic_waiting.h"
 #include "classic_seek.h"
+#include "node_greeting.h"
 #include "hand_over.h"
 #include "position_say.h"
 #include "board_standing.h"
@@ -3247,7 +3248,7 @@ static std::atomic<bool> inquires{false};
 static std::atomic<uint32_t> classicAskedAt{0};
 static bool classicNow(uint32_t now) {const uint32_t at=classicAskedAt.load(std::memory_order_relaxed);return at && static_cast<int32_t>(now-at)<30000;}
 // The Classic device FIND shows: said to a node that inquires, before its Assign (src/classic_seek.h). Set by the display's task; under `guard`.
-static uint8_t sought[6];static bool seeking=false;static std::atomic<uint32_t> seeksSaid{0};
+static uint8_t sought[6];static bool seeking=false;static std::atomic<uint32_t> seeksSaid{0},greeted{0};   // greeted: Hellos that may have been old ones, answered and given no place.
 static void seek(bool on,const uint8_t target[6]) {portENTER_CRITICAL(&guard);seeking=on;if(on)memcpy(sought,target,6);portEXIT_CRITICAL(&guard);}
 static void dealRoles(uint32_t now) {
     lookout::NodeRoles::One each[mostNodes];
@@ -3414,6 +3415,11 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
             portENTER_CRITICAL(&guard);const bool tell=says.hello(header.node,status.upSeconds);const uint8_t mine=says.now();portEXIT_CRITICAL(&guard);
             if(tell)sayStanding(header.node,mine);
         }
+        if(c5::NodeRadio::door().heldUnproven(header.node)) {          // It may be a recording: answered, and given no place until it has this board's call (src/node_greeting.h).
+            uint8_t out[link::maxFrame];
+            if(const size_t size=link::writeAssign(out,sizeof out,network,header.node,lookout::greeting::plan(status)))if(c5::NodeRadio::send(out,size))greeted.fetch_add(1,std::memory_order_relaxed);
+            return;
+        }
         // The same node with a shorter time up, or one more start to its name, has restarted. One
         // that restarts inside the time a silent node is still counted live shows nowhere else.
         const bool same=known[slot].used && !memcmp(known[slot].id,header.node,3);
@@ -3447,7 +3453,7 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         uint8_t out[link::maxFrame];
         if(plan.inquire) {
             uint8_t whom[6];portENTER_CRITICAL(&guard);const bool wanted=seeking;memcpy(whom,sought,6);portEXIT_CRITICAL(&guard);
-            if(const size_t size=lookout::classicseek::word(out,sizeof out,network,header.node,plan,wanted,whom))if(c5::NodeRadio::send(out,size))seeksSaid.fetch_add(1,std::memory_order_relaxed);
+            if(const size_t size=lookout::classicseek::word(out,sizeof out,network,header.node,plan,wanted,whom,c5::NodeRadio::door().hasKey() && !c5::NodeRadio::door().knowsNode(header.node)))if(c5::NodeRadio::send(out,size))seeksSaid.fetch_add(1,std::memory_order_relaxed);
         }
         if(const size_t size=link::writeAssign(out,sizeof out,network,header.node,plan))
             if(c5::NodeRadio::send(out,size)) {

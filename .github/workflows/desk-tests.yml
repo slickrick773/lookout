@@ -30,9 +30,9 @@ jobs:
           python3 --version
           node --version
           openssl version
-      - name: zlib's headers, for one test
+      - name: zlib's headers, and what the map tools' tests need
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev python3-numpy python3-cairo && python3 -c "import numpy, cairo"
       - name: Run the desk tests
         run: make -j2 test CXX=c++
         env:

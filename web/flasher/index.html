@@ -44,7 +44,7 @@ input[type=text]{font-size:22px}
 <body>
 <main>
 <h1>Lookout flasher</h1>
-<p>Writes Lookout to either handheld, the 3.5" or the 4.3", or a radio node from Chrome or Edge, through the chip's own loader, puts the card's files on a 3.5" handheld's SD card, and pairs your boards. Nothing read from a board leaves your browser.</p>
+<p>Writes Lookout to either handheld, the 3.5" or the 4.3", or a radio node from Chrome or Edge, through the chip's own loader, puts the card's files on a handheld's SD card, and pairs your boards. Nothing read from a board leaves your browser.</p>
 <p>Want a map of your town on the handheld? Make one on the <a href="maps/">map maker</a> page.</p>
 
 <section class="notice">
@@ -94,8 +94,8 @@ input[type=text]{font-size:22px}
 </section>
 
 <section>
-<h2>3. The card's files (3.5" handheld, optional)</h2>
-<p>A 3.5" handheld's SD card holds a few files from the release: the vendor names (<code>vendors.bin</code>; without it VENDOR shows UNKNOWN, and scans and alerts still work) and the radio nodes' update files. This step puts them on the card through the cable. The 3.5" handheld must be running Lookout with its card in: after a write, press RST once and wait for its screen. Nothing on the card but these files is touched.</p>
+<h2>3. The card's files (either handheld, optional)</h2>
+<p>A handheld's SD card holds a few files from the release: the vendor names (<code>vendors.bin</code>; without it VENDOR shows UNKNOWN, and scans and alerts still work) and the radio nodes' update files. This step puts them on the card through the cable. The handheld must be running Lookout with its card in, and not recording. After a write, wait for its screen; the 3.5" one wants a press of RST first. Nothing on the card but these files is touched.</p>
 <p>A card reader works too: unzip the release's card pack on the computer and copy the files inside its folder, not the folder, to the card's top folder. To make the names file yourself, see <a href="https://github.com/slickrick773/lookout/blob/main/docs/VENDOR_NAMES.md">vendor names from the card</a>.</p>
 <p id="cardnote">This folder carries no card files: use a card reader.</p>
 <button id="cardput" disabled>Put the card's files on</button>

@@ -14,6 +14,12 @@ import { ALLOWED, CardPut, Refused, Silent, Stopped, WORDS } from './card_put.mj
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// The handhelds, by the kind of their pack, as the page names them. What is said below names the 3.5" one; named() puts the other in its place.
+export const CARD_BOARDS = Object.freeze({ handheld: '3.5" handheld', manager43: '4.3" handheld' });
+export const named = (text, kind) => text.replaceAll(CARD_BOARDS.handheld, CARD_BOARDS[kind]);
+// The 4.3" handheld's cable is a serial line with a speed of its own: the one asked for while files go, as tools/card_send.py does.
+export const FAST = 921600;
+
 // The card part of a handheld's plan, checked before anything in it is trusted, or null when the
 // plan carries none (a folder put together without a card pack). Every file is one a handheld
 // takes through its cable, no larger than it takes, and named once.
@@ -21,12 +27,12 @@ export function cardOf(plan) {
   const card = plan?.card;
   if (card === undefined || card === null) return null;
   const bad = why => { throw Error('The card files in this folder are not usable: ' + why); };
-  if (plan.kind !== 'handheld') bad('only a 3.5" handheld pack carries card files');
+  if (!Object.hasOwn(CARD_BOARDS, plan.kind)) bad('only a handheld pack carries card files');
   if (typeof card !== 'object' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/.test(card.pack || '') || card.folder !== 'card') bad('wrong shape');
   if (!Array.isArray(card.files) || !card.files.length || card.files.length > Object.keys(ALLOWED).length) bad('wrong shape');
   const seen = new Set();
   for (const f of card.files) {
-    if (!f || typeof f.file !== 'string' || !Object.hasOwn(ALLOWED, f.file)) bad('a file a 3.5" handheld does not take');
+    if (!f || typeof f.file !== 'string' || !Object.hasOwn(ALLOWED, f.file)) bad('a file a handheld does not take');
     if (seen.has(f.file)) bad(f.file + ' is named twice');
     if (!Number.isInteger(f.bytes) || f.bytes <= 0 || f.bytes > ALLOWED[f.file]) bad('bad size for ' + f.file);
     if (!/^[a-f0-9]{64}$/.test(f.sha256 || '')) bad('bad checksum for ' + f.file);
@@ -85,14 +91,16 @@ export class Unreached extends Error {
 
 export class CardStep {
   // link:  { open(): the port, open, with .readable and .writable; close() }. open() may throw; an
-  //        error with .final set ends the wait (the browser no longer shows the port).
+  //        error with .final set ends the wait (the browser no longer shows the port). Where the cable
+  //        is a serial line, open(baud) opens it at that speed and .fast is the speed to ask for.
+  // kind:  which handheld, for what is said.
   // card:  what cardOf() gave. get(name): that file's bytes from the folder.
   // say(text), bar(sent, total), mark(file, state): the page's places. States: 'waiting',
   //        'sending', 'on the card', 'not taken'.
   // reachSeconds: how long a handheld is waited for. options: passed to CardPut.
-  constructor({ link, card, get, say = () => {}, bar = () => {}, mark = () => {}, reachSeconds = 90, slice = 2000, options = {} }) {
-    Object.assign(this, { link, card, get, say, bar, mark, reachSeconds, slice, options });
-    this.put = null; this.stopping = false; this.held = false;
+  constructor({ link, card, get, say = () => {}, bar = () => {}, mark = () => {}, reachSeconds = 90, slice = 2000, backMs = 4000, kind = 'handheld', options = {} }) {
+    Object.assign(this, { link, card, get, say: text => say(named(text, kind)), bar, mark, kind, backMs, reachSeconds, slice, options });
+    this.put = null; this.stopping = false; this.held = false; this.quick = false;
   }
   // From a button. Whatever is waiting ends within a moment; run() then has the handheld drop the unfinished file.
   stop() {
@@ -133,10 +141,37 @@ export class CardStep {
   async #letGo() {
     const put = this.put;
     this.put = null;
+    if (put && this.quick) {                            // Back to the speed everything else reads the line at.
+      this.quick = false;
+      put.stopped = false;
+      try { await put.ask('s 115200', 1000); } catch { /* it goes back by itself */ }
+    }
     if (put) await put.close();
     if (!this.held) return;                             // Let go of once: the port is the page's again.
     this.held = false;
     try { await this.link.close(); } catch { /* already closed */ }
+  }
+  // A faster line, where the cable is one. The browser sets a speed only as it opens a port, so it is closed and opened again.
+  // Whatever goes wrong, the handheld goes back to the usual speed by itself after three seconds, and is asked for there.
+  async #faster() {
+    const baud = this.link.fast, usual = { ...this.options };
+    if (!baud) return;
+    const answer = await this.put.ask(`s ${baud}`);
+    if (!answer?.ok || answer.why !== 'speed') return;
+    await this.#letGo();
+    let port = null;
+    try { port = await this.link.open(baud); } catch { /* asked for at the usual speed below */ }
+    if (port) {
+      this.held = true;
+      this.put = new CardPut(port, { ...usual, later: why => this.say(why === 'nocard' ? SAYS.nocardYet : SAYS.busyYet) });
+      for (let tries = 0; tries < 3; tries++) {
+        this.#check();
+        if (await this.put.ask('?', 1000)) { this.quick = true; return; }
+      }
+      await this.#letGo();
+    }
+    for (const until = Date.now() + this.backMs; Date.now() < until;) { this.#check(); await pause(100); }
+    await this.#reach();
   }
   // Every file of the pack from the folder, each the size and SHA-256 its plan says, before one is sent.
   async #fetch(wanted) {
@@ -160,15 +195,17 @@ export class CardStep {
     const total = wanted.reduce((n, f) => n + f.bytes, 0), began = Date.now();
     const onCard = () => all.filter(f => done.has(f.file)).length;
     const standing = () => onCard() ? `${count(onCard(), 'file')} of ${all.length} ${onCard() === 1 ? 'is' : 'are'} on the card.` : 'Nothing on the card was changed.';
-    const end = (ok, why, text, more = {}) => ({ ok, why, text, onCard: onCard(), of: all.length, passed, seconds: (Date.now() - began) / 1000, ...more });
+    const end = (ok, why, text, more = {}) => ({ ok, why, text: named(text, this.kind), onCard: onCard(), of: all.length, passed, seconds: (Date.now() - began) / 1000, ...more });
     let sent = 0, current = null, at = 0, stats = { unanswered: 0, refused: 0, resumed: 0 };
     for (const f of all) this.mark(f.file, done.has(f.file) ? 'on the card' : 'waiting');
     this.bar(0, total);
     try {
       this.say(SAYS.asking);
-      const put = await this.#reach();
+      await this.#reach();
       this.say(SAYS.fetching);
       const files = await this.#fetch(wanted);
+      await this.#faster();
+      const put = this.put;
       let sendingSince = Date.now(), moved = 0, saidAt = 0, saidPart = -1;
       for (const [index, f] of files.entries()) {
         this.#check();
