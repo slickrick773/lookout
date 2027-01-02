@@ -13,7 +13,10 @@ export async function lookAt(root) {
   if (maps) for await (const [name, entry] of maps.entries()) {
     if (name.startsWith('.')) continue;
     if (entry.kind === 'file' && /\.map$/i.test(name)) held.push({ file: name, ...mapHead(new Uint8Array(await (await entry.getFile()).slice(0, 1024).arrayBuffer())) });
-    if (entry.kind === 'file' && name.toLowerCase() === 'cameras.cam') cameras = camerasHead(new Uint8Array(await (await entry.getFile()).slice(0, 512).arrayBuffer()));
+    if (entry.kind === 'file' && name.toLowerCase() === 'cameras.cam') {
+      cameras = camerasHead(new Uint8Array(await (await entry.getFile()).slice(0, 512).arrayBuffer()));
+      if (cameras) Object.defineProperty(cameras, 'whole', { value: async () => new Uint8Array(await (await entry.getFile()).arrayBuffer()) });
+    }
   }
   // Windows calls a whole drive a bare slash.
   return { name: /^[\\/]?$/.test(root.name) ? '' : root.name, known: itself || names.some(n => LOOKOUTS.includes(n)), held, cameras };

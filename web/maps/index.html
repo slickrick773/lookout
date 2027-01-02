@@ -21,6 +21,9 @@ button{background:var(--accent);color:#000;cursor:pointer;margin:8px 8px 0 0}
 button:disabled{background:var(--line);color:var(--off);cursor:not-allowed}
 button.quiet{background:var(--card);color:var(--text)}
 input[type=text]{width:min(100%,24em);background:var(--bg);color:var(--text)}
+textarea{font:15px/1.5 ui-monospace,monospace;width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+details{margin:16px 0 0}
+summary{cursor:pointer;color:var(--accent)}
 label{display:block;margin:10px 0;color:var(--text)}
 input[type=radio],input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:8px;accent-color:var(--accent)}
 progress{width:100%;height:12px;accent-color:var(--accent)}
@@ -57,6 +60,21 @@ small{color:var(--soft)}
 <p id="makesaid" class="said" role="status" aria-live="polite">Pick your town first.</p>
 <progress id="bar" max="1" value="0" hidden></progress>
 <canvas id="look" hidden></canvas>
+<details id="own">
+<summary>Add places of your own (you can skip this)</summary>
+<p>For a camera nobody has mapped. Each place gets a question mark on your handheld's map, and makes no sound.</p>
+<ol>
+<li>Find the place on <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener">OpenStreetMap</a>. Zoom in close, right-click it and choose <b>Show address</b>.</li>
+<li>Copy the two numbers, and paste them here. One place to a line. You can add a comma and a note.</li>
+</ol>
+<label for="places">Your places</label>
+<textarea id="places" rows="5" spellcheck="false" autocomplete="off" placeholder="0.501, 0.502, corner of First and Main"></textarea>
+<button id="openlist" class="quiet" type="button">Open a list</button>
+<button id="keeplist" class="quiet" type="button">Save this list</button>
+<input type="file" id="listfile" accept=".txt,.csv,text/plain,text/csv" hidden>
+<p id="ownsaid" class="said" role="status" aria-live="polite"></p>
+<p><small>Your places are not sent anywhere. This page forgets them when you close it, so save the list for next time.</small></p>
+</details>
 </section>
 
 <section id="three" class="wait">

@@ -496,6 +496,7 @@ public:
     // The Bluetooth device being hunted, for a firmware that can follow one closely, and the
     // fresher signal it gets by doing so.
     bool huntTarget(uint8_t address[6]) const {return child_==Alerts && alerts_.huntTarget(address);}
+    bool seeksClassic(uint8_t address[6]) const {return child_==Alerts && alerts_.seeksClassic(address);}
     bool findWifiTarget(uint8_t address[6],uint8_t& channel) const {return child_==Alerts && alerts_.findWifiTarget(address,channel);}
     // A product whose own radio has 2.4 GHz alone: FIND gives it no target on 5 GHz to follow, and says so.
     void findNo5Ghz(bool none) {alerts_.findNo5Ghz(none);}

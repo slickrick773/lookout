@@ -287,6 +287,12 @@ node-pack-test:
 	./build/node-pack-test
 	@python3 tests/node_pack_test.py
 
+.PHONY: classic-seek-test
+test: classic-seek-test
+classic-seek-test:
+	mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) tests/classic_seek_test.cpp -o build/classic-seek-test
+	./build/classic-seek-test
 .PHONY: classic-waiting-test
 test: classic-waiting-test
 classic-waiting-test:

@@ -33,6 +33,7 @@
 #endif
 #ifdef S31_MANAGE
 #include "manager_deal.h"
+#include "classic_seek.h"
 #include "board_standing.h"
 #endif
 #ifdef S31_PAGES
@@ -813,6 +814,15 @@ static lookout::NodeComings* comings=nullptr;            // Which nodes go and c
 static lookout::manager::Deal* deal=nullptr;                 // In external memory (app_main): each node's channel picture makes it some 44 KB.
 static std::atomic<uint32_t> manageHellos{0},assigns{0},assignsRefused{0},tooMany{0},liveNow{0},blueNow{0},sweepNow{0};   // sweepNow: those of them that look for networks.
 static portMUX_TYPE dealGuard=portMUX_INITIALIZER_UNLOCKED;   // The dealing is the radio task's; the loop reads each node's facts from it.
+// The Classic device FIND shows, for a node that inquires (src/classic_seek.h): set by the loop, said at that node's Hello. Under dealGuard.
+static uint8_t sought[6];static bool seeking=false;static std::atomic<uint32_t> seeksSaid{0};
+static void seekStep(const lookout::LookoutApp& app) {
+    static bool was=false;uint8_t whom[6]{};const bool seeks=app.seeksClassic(whom);
+    if(!seeks && !was)return;
+    portENTER_CRITICAL(&dealGuard);seeking=seeks;if(seeks)std::memcpy(sought,whom,6);portEXIT_CRITICAL(&dealGuard);was=seeks;
+    static uint32_t told=0;
+    if(seeks && millis()-told>=5000){told=millis();std::printf("S31SEEK,classic=1,asked=%lu\n",(unsigned long)seeksSaid.load());}
+}
 // SCAN PLAN and PASSIVE SCAN as the NODES page shows them (src/node_scan_plan.h): set by the loop, read in the
 // radio's task. With the pages the nodes only listen until the setting has been read; without them, as it was:
 // BALANCE's round, asking.
@@ -972,6 +982,10 @@ static void managed(const uint8_t* frame,size_t length,int8_t signal,bool byLink
     lendrun::afterAssign(h.node,now);
 #endif
     uint8_t out[nodelink::maxFrame];
+    if(plan.inquire) {                                // The Classic device FIND shows, said before the Assign (src/classic_seek.h).
+        uint8_t whom[6];portENTER_CRITICAL(&dealGuard);const bool wanted=seeking;std::memcpy(whom,sought,6);portEXIT_CRITICAL(&dealGuard);
+        if(const size_t size=lookout::classicseek::word(out,sizeof out,network,h.node,plan,wanted,whom))if(Radio::send(out,size))seeksSaid.fetch_add(1,std::memory_order_relaxed);
+    }
     if(const size_t size=nodelink::writeAssign(out,sizeof out,network,h.node,plan))
         (Radio::send(out,size)?assigns:assignsRefused).fetch_add(1,std::memory_order_relaxed);
     portENTER_CRITICAL(&dealGuard);
@@ -2774,6 +2788,7 @@ extern "C" void app_main() {
             cardput::updating.store(nodeupdate::quiet.load(std::memory_order_relaxed) || nodeupdate::hostUp.load(std::memory_order_relaxed) || linkAside.load(std::memory_order_relaxed) ||
                                     nodeupdate::checkAsked.load()!=nodeupdate::checkDone.load(),std::memory_order_relaxed);   // No file of the card's is replaced while nodes are given one.
             solo::step(millis(),sweeping+(pages::helped.on(millis())?1u:0u),soloMay());
+            seekStep(*pages::app);
             ownradio::step(millis(),*pages::app,nodeupdate::quiet.load(std::memory_order_relaxed) || nodeupdate::hostUp.load(std::memory_order_relaxed) || linkAside.load(std::memory_order_relaxed));   // Nor does the radio leave.
 #ifdef S31_LENDING
             lendrun::step(millis(),*pages::app,nodeupdate::quiet.load(std::memory_order_relaxed) || nodeupdate::hostUp.load(std::memory_order_relaxed) || linkAside.load(std::memory_order_relaxed) ||
@@ -2781,6 +2796,7 @@ extern "C" void app_main() {
 #endif
 #else
             solo::step(millis(),sweeping+(pages::helped.on(millis())?1u:0u),soloMay());
+            seekStep(*pages::app);
             ownradio::step(millis(),*pages::app,false);
 #ifdef S31_LENDING
             lendrun::step(millis(),*pages::app,linkAside.load(std::memory_order_relaxed));

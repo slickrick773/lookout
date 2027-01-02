@@ -53,6 +53,39 @@ d = m.file_of("MADE-UP", "2026-12-31", [x[:3] + (m.POLICE if x[3] == m.CITY else
   assert.equal(new TextDecoder().decode(plain.file.subarray(0, 512)).includes('police='), false);
 });
 
+test('places of your own are read, and filed, as tools/make_cameras.py does it', { skip }, () => {
+  const text = 'latitude,longitude,note\r\n0.5001, 0.5, beside the first camera\n0.701,0.702,"First, and Main"\n\n(0.70101, 0.70201)\n-0.25,-0.5\n', places = F.ownPlaces(text);
+  assert.deepEqual(places, [{ lat: .5001, lon: .5 }, { lat: .701, lon: .702 }, { lat: .70101, lon: .70201 }, { lat: -.25, lon: -.5 }]);
+  const made = F.camerasFile('MADE-UP', '2026-12-31', tagged, places);
+  const theirs = Buffer.from(python(`import make_cameras as m, base64
+n, p = json.loads(sys.argv[1]); c = [(x["lat"], x["lon"], m.bearings(x["tags"]), m.kind_of(x["tags"])) for x in n]
+c = [x[:3] + (m.POLICE if x[3] == m.CITY else x[3],) for x in c if x[3]]
+d = m.file_of("MADE-UP", "2026-12-31", c + m.unconfirmed([(x["lat"], x["lon"]) for x in p], c)); m.check(d); print(base64.b64encode(d).decode())`, JSON.stringify([tagged, places])), 'base64');
+  assert.deepEqual(Buffer.from(made.file), theirs);
+  assert.deepEqual([made.own, made.left, F.camerasHead(made.file).own], [2, 2, 2]);
+  // With no mapped camera at all the file holds only these, and is still whole.
+  const alone = F.camerasFile('MADE-UP', '2026-12-31', [], places.slice(1));
+  assert.equal(python('import make_cameras as m, base64; h = m.check(base64.b64decode(sys.argv[1])); print(h["cameras"], h["police"], h["unconfirmed"])', Buffer.from(alone.file).toString('base64')).trim(), '0 0 2');
+});
+
+test('places of your own go in with the cameras a card has already, and nothing of those is changed', () => {
+  const one = { lat: .701, lon: .702 }, two = { lat: -.25, lon: -.5 };
+  const card = F.camerasFile('TWO, STATES', '2026-12-31', tagged, [one]).file, whole = F.camerasFile('TWO, STATES', '2026-12-31', tagged, [one, two]).file;
+  const put = F.withPlaces(card, [{ lat: .70101, lon: .70201 }, two]);
+  assert.deepEqual(put.file, whole); assert.deepEqual([put.own, put.left], [1, 1]);
+  const readers = tagged.slice(0, 6);
+  assert.deepEqual(F.withPlaces(F.camerasFile('X', '2026-12-31', readers).file, [two]).file, F.camerasFile('X', '2026-12-31', readers, [two]).file);
+  assert.deepEqual(F.withPlaces(card, []).file, card);
+  for (const bad of [card.subarray(0, card.length - 1), card.subarray(0, 600), new Uint8Array(700)]) assert.throws(() => F.withPlaces(bad, [two]), /not whole/);
+});
+
+test('a list of places that is wrong is told by its line, and never what is on it', () => {
+  assert.deepEqual(F.ownPlaces(' \n'), []);
+  for (const [text, said] of [['0.5,0.5\nsecret street', /Line 2 /], ['5 Main Street', /Line 1 /], ['0.5;0.5', /Line 1 /], ['95,0.5', /Line 1 .*Latitude comes first/], ['0.5,181', /not on the map/], ['0.5,', /Line 1 /], ['1e1,0.5', /Line 1 /]])
+    assert.throws(() => F.ownPlaces(text), error => said.test(error.message) && !/secret|Main/.test(error.message));
+  assert.throws(() => F.ownPlaces('0.5,0.5\n'.repeat(F.SPOTS_MOST + 1)), /more than 5,000/);
+});
+
 test('what is drawn, and shores joined into rings', () => {
   assert.deepEqual(kindOf({ highway: 'primary' }), [K.ROAD, 'primary']);
   assert.equal(kindOf({ highway: 'constructor' }), null);

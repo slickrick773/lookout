@@ -41,6 +41,14 @@ int main() {
         int cells=0;for(auto v:s.trace(at))cells+=v!=0;assert(cells>=5 && s.trace(at)[59]==-58);
         s.clear();s.add(-70,at);assert(!s.heard(at+3100));                     // And the quick one again.
     }
+    {   // The same device asked after again and again: nearer and farther are told within seconds, and a slow one after that as a slow one.
+        Finder s;s.clear(Finder::slow);uint32_t at=100000;
+        for(int i=0;i<6;++i)s.add(-60,at+=3000);
+        assert(s.trend(at+1000)==T::Steady);
+        s.add(-72,at+=3000);s.add(-74,at+=3000);
+        assert(s.trend(at+1000)==T::Colder && s.now(at+1000)<=-72 && s.heard(at+44000));
+        s.add(-74,at+=12000);assert(s.now(at+13000)==-74);
+    }
     assert(Finder::level(-95)==0 && Finder::level(-45)==100 && Finder::level(-70)==50 && Finder::level(0)==0);
     std::printf("finder: now, trend, best, trace and lost from one device's readings\n");
 }

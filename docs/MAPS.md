@@ -32,7 +32,9 @@ None of it comes with Lookout, because everybody drives somewhere else.
 What you type, and the area you pick, go to public OpenStreetMap servers. What is on your card stays on your computer. If the browser cannot write to
 the card, press **Download the files instead** and put them in a folder named `maps` on it.
 
-The page cannot add [a list of your own](#add-a-list-of-your-own), or make a map without the internet. For those there is the map maker below.
+**A camera nobody has mapped?** Under the map, press **Add places of your own**: [how](#add-a-list-of-your-own).
+
+The page needs the internet. To make a map without it there is the map maker below.
 
 ## Make them
 
@@ -148,20 +150,24 @@ If a camera is gone for good, click its point in the same editor and delete it. 
 
 Some towns publish where they paid for cameras. Such places get a question mark on your map, because a purchase on paper is not a camera on a pole.
 
-1. **Write the list** in Text Editor on Ubuntu, or in TextEdit on a Mac, where you first choose **Format, Make Plain Text**. One place to a line:
-   latitude, a comma, longitude. After a second comma you can write yourself a note. Two made-up places:
+**In [the map maker on the web](#in-your-browser):**
+
+1. Zoom in close on [openstreetmap.org](https://www.openstreetmap.org/), right-click the place and choose **Show address**. Copy the two numbers on the left. In America
+   the second begins with a minus: keep it.
+2. Press **Add places of your own**, and paste them in the box. One place to a line. After a second comma you can write yourself a note. Two made-up places:
 
    ```text
    0.501,0.502,corner of First and Main
    0.507,0.498,by the library
    ```
 
-   For the two numbers, zoom in close on [openstreetmap.org](https://www.openstreetmap.org/), right-click the place and choose **Show address**.
-   They are on the left, in that order. In America the second begins with a minus: keep it.
-2. **Save it** as `my-list.txt`.
-3. **Do steps 3 to 8 of [Make them](#make-them).** When it asks for a list of your own, type yes, and drag the file into the window.
+3. Press **Save to card**, as before. You can add places before or after you make the map. Cameras already on the card stay, and your places are added to them.
+4. Press **Save this list** to keep it as `my-list.txt`. Next time, press **Open a list**. The page forgets your places when you close it, and sends them nowhere.
 
-**Keep the file:** the map maker asks for it each time. If you type no, the new `cameras.cam` is without your places.
+**With the map maker on your own computer:** save the same list as `my-list.txt`, as plain text, and do steps 3 to 8 of [Make them](#make-them). When it asks for a list of
+your own, type yes, and drag the file into the window.
+
+**Keep the file.** If you make your map again without it, the new `cameras.cam` is without your places.
 
 A place within 40 m of a mapped camera is left out: it is that camera.
 

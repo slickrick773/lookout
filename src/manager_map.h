@@ -515,7 +515,7 @@ private:
     }
     void paintUnconfirmed(skateboard::Painter& p,const Mark& m,int pass,const skateboard::Theme& t) const {
         static constexpr uint8_t rows[7]={0x0E,0x11,0x01,0x02,0x04,0x00,0x04};               // "?", five to a row.
-        const int dot=zoom_>=tickZoom?std::max(1,(2*scale_+1)/3):1,left=m.x-5*dot/2,top=m.y-7*dot/2;
+        const int dot=zoom_>=tickZoom?std::max(2,scale_):1,left=m.x-5*dot/2,top=m.y-7*dot/2;
         if(!pass){p.fill({left-2,top-2,5*dot+4,7*dot+4},t.background);return;}
         for(int r=0;r<7;++r)for(int c=0;c<5;++c)if(rows[r]>>(4-c)&1)p.fill({left+c*dot,top+r*dot,dot,dot},t.bright);
     }

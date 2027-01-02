@@ -143,14 +143,66 @@ export function cameraKind(tags) {
   if (!['', 'government', 'public'].includes(sort) || NOT_ITSELF.test(operator)) return 0;
   return PLACE_OF.test(operator) || (sort === 'government' && PLACE.test(operator) && !WIDER.test(operator)) ? CITY : 0;
 }
-// {lat, lon, tags} each, as the map server has them: {file, readers, police, city}.
-export function camerasFile(area, date, nodes) {
+// ---- Places of your own: tools/make_cameras.py's --spots, by its rules. A line for each: latitude, a comma, longitude, and after a
+// second comma a note, which is not kept. What is wrong is told by the line's number, never by what is on it.
+export const UNCONFIRMED = 3, SPOTS_MOST = 5000, NEAR_M = 40;
+const DEGREES = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+export function ownPlaces(text) {
+  const spots = [], lines = text.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
+  lines.forEach((line, i) => {
+    if (!line.trim()) return;
+    const [north, east] = line.replace(/[()"]/g, '').split(',').map(p => p.trim());
+    if (!DEGREES.test(north ?? '') || !DEGREES.test(east ?? '')) {
+      if (!i && !/\d/.test(line)) return;                        // Words alone at the top are what the columns are called.
+      throw Error(`Line ${i + 1} of your places is not a latitude, a comma and a longitude.`);
+    }
+    if (Math.abs(north) > FURTHEST || Math.abs(east) > 180) throw Error(`Line ${i + 1} of your places is not on the map. Latitude comes first.`);
+    spots.push({ lat: Number(north), lon: Number(east) });
+  });
+  if (spots.length > SPOTS_MOST) throw Error(`That is more than ${SPOTS_MOST.toLocaleString('en')} places.`);
+  return spots;
+}
+const metres = (a, b) => Math.hypot((a.lat - b.lat) * 111320, (turned(a.lon - b.lon + 180, 360) - 180) * 111320 * Math.cos(a.lat * Math.PI / 180));
+// Those at no camera and at no place already taken. The cameras are sorted into rows of a thousandth of a degree, so that not all are asked.
+function apart(spots, cameras) {
+  const rows = new Map(), row = p => Math.floor(p.lat * 1000), add = p => { const r = row(p); if (!rows.has(r)) rows.set(r, []); rows.get(r).push(p); };
+  cameras.forEach(add);
+  return spots.filter(s => { const near = [-1, 0, 1].some(d => (rows.get(row(s) + d) ?? []).some(p => metres(s, p) <= NEAR_M)); if (!near) add(s); return !near; });
+}
+// {lat, lon, tags} each, as the map server has them, and places of your own: {file, readers, police, city, own, left}.
+export function camerasFile(area, date, nodes, places = []) {
   if (!area || area.length > AREA_MOST || !/^\d{4}-\d\d-\d\d$/.test(date)) throw Error('The camera file needs its area and its day.');
   const taken = nodes.map(n => ({ n, kind: cameraKind(n.tags ?? {}) })).filter(c => c.kind);
-  const rows = taken.map(({ n, kind }) => {
+  const own = apart(places, taken.map(c => c.n));
+  const rows = [...taken, ...own.map(n => ({ n, kind: UNCONFIRMED }))].map(({ n, kind }) => {
     const [x, y] = shares(n.lat, n.lon).map(v => Math.max(0, Math.min(0xFFFFFFFF, Math.floor(v * 4294967296))));
-    return { x, y, key: Math.floor(y / 2 ** 20) * 4096 + Math.floor(x / 2 ** 20), kind: kind === CITY ? POLICE : kind, looks: bearings(n.tags) };
+    return { x, y, key: keyOf(x, y), kind: kind === CITY ? POLICE : kind, looks: kind === UNCONFIRMED ? [] : bearings(n.tags) };
   });
+  const many = k => taken.filter(c => c.kind === k).length;
+  return { file: fileOf(area, date, rows), readers: many(PLATE_READER), police: many(POLICE), city: many(CITY), own: own.length, left: places.length - own.length };
+}
+const keyOf = (x, y) => Math.floor(y / 2 ** 20) * 4096 + Math.floor(x / 2 ** 20);
+// Places of your own put with what a card's camera file holds already, whatever states it is for: {file, own, left}.
+export function withPlaces(bytes, places) {
+  const wrong = () => Error("The card's camera file is not whole. Tick Replace the cameras, or make it again.");
+  const text = camerasHead(bytes) ? String.fromCharCode(...bytes.subarray(0, BLOCK)).trimEnd() : '', said = Object.fromEntries(text.split('\n').map(l => l.split(/=(.*)/s)));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), rows = [], count = k => Number(said[k] ?? 0);
+  let at = BLOCK;
+  for (const [cells, many] of [[count('cells'), count('cameras')], [count('other-cells'), count('police') + count('unconfirmed')]]) {
+    if (!many) continue;
+    at = Math.ceil(at / BLOCK) * BLOCK + Math.ceil(cells * 12 / BLOCK) * BLOCK;
+    if (!(at + many * 16 <= bytes.length)) throw wrong();
+    for (let i = 0; i < many; i++, at += 16) {
+      const x = view.getUint32(at, true), y = view.getUint32(at + 4, true);
+      rows.push({ x, y, key: keyOf(x, y), kind: bytes[at + 8], looks: [...bytes.subarray(at + 10, at + 10 + bytes[at + 9])] });
+    }
+  }
+  if (at !== bytes.length || rows.some(r => ![PLATE_READER, POLICE, UNCONFIRMED].includes(r.kind))) throw wrong();
+  const there = rows.map(r => ({ lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * r.y / 4294967296))) * 180 / Math.PI, lon: r.x / 4294967296 * 360 - 180 })), own = apart(places, there);
+  for (const p of own) { const [x, y] = shares(p.lat, p.lon).map(v => Math.max(0, Math.min(0xFFFFFFFF, Math.floor(v * 4294967296)))); rows.push({ x, y, key: keyOf(x, y), kind: UNCONFIRMED, looks: [] }); }
+  return { file: fileOf(said.area, said['source-date'], rows), own: own.length, left: places.length - own.length };
+}
+function fileOf(area, date, rows) {
   const order = (a, b) => a.key - b.key || a.y - b.y || a.x - b.x || a.kind - b.kind || lookOrder(a.looks, b.looks);
   const part = some => {
     some.sort(order);
@@ -167,15 +219,14 @@ export function camerasFile(area, date, nodes) {
     });
     return { cells: cells.size, bytes: out };
   };
-  const readers = rows.filter(r => r.kind === PLATE_READER), others = rows.filter(r => r.kind === POLICE), one = part(readers), two = part(others);
+  const readers = rows.filter(r => r.kind === PLATE_READER), others = rows.filter(r => r.kind !== PLATE_READER), one = part(readers), two = part(others);
   let head = `lookout-cameras=1\nsource-date=${date}\narea=${area}\ncredit=${CREDIT}\ncells=${one.cells}\ncameras=${readers.length}\n`;
-  if (others.length) head += `other-cells=${two.cells}\npolice=${others.length}\nunconfirmed=0\n`;
+  if (others.length) head += `other-cells=${two.cells}\npolice=${others.filter(r => r.kind === POLICE).length}\nunconfirmed=${others.filter(r => r.kind === UNCONFIRMED).length}\n`;
   const firstLong = others.length ? Math.ceil(one.bytes.length / BLOCK) * BLOCK : one.bytes.length;
   const file = new Uint8Array(BLOCK + firstLong + (others.length ? two.bytes.length : 0));
   file.set(ascii(head, BLOCK)); file.set(one.bytes, BLOCK);
   if (others.length) file.set(two.bytes, BLOCK + firstLong);
-  const many = k => taken.filter(c => c.kind === k).length;
-  return { file, readers: many(PLATE_READER), police: many(POLICE), city: many(CITY) };
+  return file;
 }
 function lookOrder(a, b) {
   for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i];

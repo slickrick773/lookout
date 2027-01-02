@@ -1119,6 +1119,7 @@ enum LendPurpose : uint8_t {
     LendFind = 1,                          // Follow one address on one channel: every frame it sends is a reading.
     LendSpectrum = 2,                      // Sweep the band `channel` lies in and hand each sweep over as a row (Rows). Nowhere to sit: the node tunes as it sweeps.
     LendCapture = 3,                       // Kept for frames handed over. No node takes it yet.
+    LendClassic = 4,                       // Inquire again and again for Bluetooth Classic, and end each inquiry once `target` has answered. No channel; what answers comes as Classic frames, as ever.
 };
 constexpr uint16_t lendSitLeastMs = 100, lendSitMostMs = 5000;   // Away from the meeting channel between two visits.
 constexpr uint8_t lendLeaseMost = 120;     // Seconds a saying may hold. With the board silent, the longest a node stays lent.
@@ -1128,7 +1129,7 @@ struct LendAsk {
     uint8_t channel = 0;                   // Where to sit, as a plan names channels. 0: the purpose names none.
     uint16_t sitMs = 500;                  // How long there before each visit to the meeting channel.
     uint8_t leaseSeconds = 10;             // How long this saying holds, from when the node hears it.
-    uint8_t target[6]{};                   // LendFind: the address whose frames are readings.
+    uint8_t target[6]{};                   // LendFind: the address whose frames are readings. LendClassic: the one waited for.
 };
 constexpr std::size_t lendSize = headerSize + 13;
 // Whether an asking could be acted on as it stands. A stop needs nothing. Anything else needs a stay and a
@@ -1136,9 +1137,11 @@ constexpr std::size_t lendSize = headerSize + 13;
 constexpr bool lendHolds(const LendAsk& a) {
     if (a.purpose == LendStop) return true;
     if (a.sitMs < lendSitLeastMs || a.sitMs > lendSitMostMs || !a.leaseSeconds || a.leaseSeconds > lendLeaseMost) return false;
+    const bool named = (a.target[0] | a.target[1] | a.target[2] | a.target[3] | a.target[4] | a.target[5]) != 0;
+    if (a.purpose == LendClassic) return named;
     if (a.purpose != LendFind) return true;
     const bool channel = (a.channel >= 1 && a.channel <= 14) || (a.channel >= 32 && a.channel <= 177);
-    return channel && (a.target[0] | a.target[1] | a.target[2] | a.target[3] | a.target[4] | a.target[5]) != 0;
+    return channel && named;
 }
 // Zero if there is no room or the asking could not be acted on.
 inline std::size_t writeLend(uint8_t* out, std::size_t room, uint8_t network, const uint8_t to[3], const LendAsk& a) {

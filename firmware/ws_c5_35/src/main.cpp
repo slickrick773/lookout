@@ -237,6 +237,7 @@ static void printTiming(const char* name,const c5::CallbackTiming& t) {
 #include "node_scan_plan.h"
 #include "node_roles.h"
 #include "classic_waiting.h"
+#include "classic_seek.h"
 #include "hand_over.h"
 #include "position_say.h"
 #include "board_standing.h"
@@ -3245,6 +3246,9 @@ static std::atomic<bool> inquires{false};
 // Whether a node is inquiring for Bluetooth Classic now: one was asked to at its last Hello, half a minute ago at most.
 static std::atomic<uint32_t> classicAskedAt{0};
 static bool classicNow(uint32_t now) {const uint32_t at=classicAskedAt.load(std::memory_order_relaxed);return at && static_cast<int32_t>(now-at)<30000;}
+// The Classic device FIND shows: said to a node that inquires, before its Assign (src/classic_seek.h). Set by the display's task; under `guard`.
+static uint8_t sought[6];static bool seeking=false;static std::atomic<uint32_t> seeksSaid{0};
+static void seek(bool on,const uint8_t target[6]) {portENTER_CRITICAL(&guard);seeking=on;if(on)memcpy(sought,target,6);portEXIT_CRITICAL(&guard);}
 static void dealRoles(uint32_t now) {
     lookout::NodeRoles::One each[mostNodes];
     for(size_t i=0;i<mostNodes;++i)
@@ -3441,6 +3445,10 @@ static void onFrame(const uint8_t* frame,size_t length,int8_t signal,const uint8
         else known[slot].progress.observe(status.build,status.sweeps,std::max<unsigned>(status.channels,plan.count),plan.dwellMs,now,again,assignment);
         portEXIT_CRITICAL(&guard);
         uint8_t out[link::maxFrame];
+        if(plan.inquire) {
+            uint8_t whom[6];portENTER_CRITICAL(&guard);const bool wanted=seeking;memcpy(whom,sought,6);portEXIT_CRITICAL(&guard);
+            if(const size_t size=lookout::classicseek::word(out,sizeof out,network,header.node,plan,wanted,whom))if(c5::NodeRadio::send(out,size))seeksSaid.fetch_add(1,std::memory_order_relaxed);
+        }
         if(const size_t size=link::writeAssign(out,sizeof out,network,header.node,plan))
             if(c5::NodeRadio::send(out,size)) {
                 assigns.fetch_add(1,std::memory_order_relaxed);
@@ -4400,6 +4408,13 @@ void loop() {
                 static_cast<unsigned long>(heard),available,static_cast<unsigned long>(ago),accepted,
                 static_cast<unsigned long>(theScreen().huntTableAgeMs()));}
         } else c5::BleScan::unfollow();
+        {   // A Bluetooth Classic one: no radio here hears it, and a node that inquires is told which (src/classic_seek.h).
+            uint8_t whom[6]{};static bool was=false;static uint32_t seekTold=0;
+            const bool seeks=theScreen().seeksClassic(whom);
+            if(seeks || was)nodes::seek(seeks,whom);
+            was=seeks;
+            if(seeks && millis()-seekTold>=5000){seekTold=millis();Serial.printf("FIND,classic=1,asked=%lu,answers_in=%lu\n",static_cast<unsigned long>(nodes::seeksSaid.load()),static_cast<unsigned long>(bluenode::classicIn.load()));}
+        }
         // FIND on Wi-Fi: the radio sits on the target's channel and every frame from it is a reading.
         uint8_t channel=0;static uint32_t wifiTold=0;
         if(theScreen().findWifiTarget(target,channel)) {

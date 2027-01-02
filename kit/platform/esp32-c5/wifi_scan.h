@@ -478,7 +478,7 @@ private:
             const Pace pass=pace();
             const bool planned=!only && pass.plan.on;
             // With a plan, the report's parts are the passes after which it comes round again.
-            const uint8_t parts=only?1:planned?static_cast<uint8_t>(scanorder::planRound(pass.plan)>255?255:scanorder::planRound(pass.plan)):pass.parts;const uint32_t turn=s.turn++;
+            const uint8_t parts=only?1:planned?static_cast<uint8_t>(scanorder::planRound(pass.plan)>255?255:scanorder::planRound(pass.plan)):pass.parts;const uint32_t turn=scanorder::turnOf(s.turn,only!=0);
             report.parts=parts;report.part=static_cast<uint8_t>(turn%parts);
             for(size_t step=0;step<(only?scanorder::sweepCount:order.count);++step) {
                 const uint8_t channel=only?scanorder::sweep[step]:order.channel[step];   // Staying on one channel: once a pass.

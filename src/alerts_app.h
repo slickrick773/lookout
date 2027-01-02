@@ -302,6 +302,14 @@ public:
         if(!huntingDevice() || !freeClassic_)return false;
         std::copy(freeAddress_,freeAddress_+6,out);return true;
     }
+    // The Classic device FIND shows, listed or alerted on: for a node that can ask after it again and again (classic_seek.h).
+    bool seeksClassic(uint8_t out[6]) const {
+        if(findClassicTarget(out))return true;
+        if(!findsClassic())return false;
+        const auto& a=liveAlerts_[huntedIndex()];
+        if(!std::any_of(a.address,a.address+6,[](uint8_t b){return b!=0;}))return false;
+        std::copy(a.address,a.address+6,out);return true;
+    }
     void classicHeard(int8_t dbm,uint32_t heardAtMs) {
         if(!huntingDevice() || !freeClassic_ || !classicNew(heardAtMs) || !skateboard::core::bleSignalAvailable(dbm))return;
         tableReadAt_=followedAt_=freeTableAt_=heardAtMs;classicCameAt_=huntNow_;freeDbm_=dbm;finder_.add(dbm,heardAtMs);rebuild();
@@ -1049,8 +1057,8 @@ private:
     static constexpr uint32_t bleLostMs=3000;           // A Bluetooth device this long unheard is lost.
     uint32_t findingAt_=0;                              // When the page was opened on what it shows.
     void startFinding(const LiveAlert& a) {startFinding(a.signal,a.heardAtMs,a.ble,a.ble && a.classic);}
-    // A list says its age in whole seconds, so one reading read twice may seem a second apart; two are never under eight.
-    bool classicNew(uint32_t heardAtMs) const {return int32_t(heardAtMs-tableReadAt_)>3000;}
+    // A list says its age in whole seconds, so one reading read twice may seem a second apart; two are seldom under two.
+    bool classicNew(uint32_t heardAtMs) const {return int32_t(heardAtMs-tableReadAt_)>1500;}
     static constexpr uint32_t classicBeepMs=3000;uint32_t classicCameAt_=0;bool freeClassic_=false;
     void startFinding(int8_t dbm,uint32_t heardAtMs,bool ble,bool classic) {
         classicCameAt_=heardAtMs;finder_.clear(classic?Finder::slow:Finder::quick);tableReadAt_=heardAtMs;findingAt_=huntNow_;direction_.clear();steadyHeard_=turnedHeard_=upSet_=false;upAt_=facing_;

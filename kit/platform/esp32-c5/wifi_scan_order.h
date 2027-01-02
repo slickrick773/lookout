@@ -162,6 +162,9 @@ constexpr bool visitsInPlan(const Plan& plan,uint8_t channel,uint32_t pass) {
     for(size_t i=0;i<at;++i)if(planEvery(plan,i)==n)++rank;
     return rank%n==pass%n;
 }
+// Which turn a pass takes of a plan or of the parts. A pass kept to one channel takes none: counted, a board that makes
+// five of them between two sweeps would come to the same turn at every sweep, and never visit the channels of the others.
+constexpr uint32_t turnOf(uint32_t& turns,bool oneChannel) {return oneChannel?turns:turns++;}
 // How many calls pass `pass` of a plan makes, and the passes after which a plan comes round again.
 constexpr size_t callsInPlan(const Plan& plan,uint32_t pass) {
     size_t calls=0;

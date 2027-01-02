@@ -7,7 +7,7 @@ It says what matched and why. A match is a reason to look, not proof.
 
 **It runs on two handhelds, the 3.5" and the 4.3". You need only one: each works on its own.**
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.0.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.1.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.11.0/home.png" width="23%" alt="The 3.5&quot; handheld's Home: a plate reader heard nearby, and what else is around">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/releases/v0.10.0/alone-home.png" width="57%" alt="The 4.3&quot; handheld's Home, on its own: the same alerts on a bigger screen">
@@ -99,7 +99,7 @@ antenna. The drive is made up; the map is downtown Chicago, © <a href="https://
 **Looking around**
 
 - **FIND.** Follow one device by its signal while you walk. On the 3.5" handheld, fit a directional antenna, turn once on the spot, and a mark shows
-  its best guess at the direction. A Bluetooth Classic device is followed through an [ESP32-S31-Zero node](docs/ZERO_NODE.md) you carry, a reading about every twelve seconds.
+  its best guess at the direction. A Bluetooth Classic device is followed through an [ESP32-S31-Zero node](docs/ZERO_NODE.md) you carry, which asks for it again and again while FIND is open.
 - **RADAR.** Up to 512 devices on one scope, the louder the nearer the middle. It shows how near, not which way; the 3.5" handheld can
   estimate the way after a slow turn with a directional antenna.
 - **SPECTRUM.** A Wi-Fi band drawn from the radio's own samples. On the 4.3" handheld 5 GHz needs nodes.
@@ -214,7 +214,6 @@ idf.py --preview -C firmware/s31_zero_node -B $PWD/build/s31_zero_node build  # 
 ## Coming next
 
 - Lookout on Waveshare's 2.8" ESP32-C5 board.
-- Your own places on the web map maker.
 - A GPS for the 4.3" handheld, so it records and maps on its own.
 
 Plans change. Want something else, or to help with one of these? [Open an issue](../../issues).

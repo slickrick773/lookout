@@ -23,7 +23,7 @@ In the BLE list each row says how it was heard: **BLE**, **BT** for Classic, or 
 ## It calls out
 
 A Classic device says nothing until it is asked. So with SKIMMER SEARCH on, this node asks every one in range to answer, for about five seconds in
-every twelve, whatever PASSIVE SCAN says. Then it makes a short contact with each one that answered without its name, to ask for it, three times
+every twelve, and again and again while FIND is open on such a device, whatever PASSIVE SCAN says. Then it makes a short contact with each one that answered without its name, to ask for it, three times
 at the most. It does not pair with them or log in. Others can notice it.
 
 SKIMMER SEARCH is in SETTINGS, ALERTS, on the board that has your nodes, and is on from the start. Off, the node calls out for
@@ -46,7 +46,9 @@ From v0.11.0, on either handheld:
 - **Recordings** have the Classic devices, as type BT in the WiGLE file.
 - **WarDriveGo and Biscuit** get them with the rest.
 - **FIND** follows one: NEARBY, BLE, tap a row that says **BT**, FIND. Carry the node with you: the reading says how near the device is to it, not to the
-  handheld. It comes about every twelve seconds, and only while the device answers, which for most is while it is being paired.
+  handheld. While FIND is open the node searches without a
+  rest and reads the device as soon as it answers. It reads only while the device answers, which for most is while it is being paired. The node and the
+  handheld both need the newest version for that; with an older one on either, a reading comes about every twelve seconds.
 
 ## Build it
 

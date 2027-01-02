@@ -15,7 +15,8 @@
 // would ask by itself after an inquiry that ran its length, for as long as it took, so the inquiry is begun for ten
 // seconds and always called off at five, and a cancelled one asks nobody (bta_dm_act.c, bta_dm_search_cancel,
 // ESP-IDF 6.1): who is asked, how often and for how long is this program's. This board answers no inquiry and takes no connection. With no
-// board to work for it never inquires.
+// board to work for it never inquires. While its board has FIND open on a Classic device every pass is an inquiry,
+// ended once that device has answered, and no names are asked (src/classic_seek.h).
 //
 // Its owner's key is given by cable, as a C5 node's is (src/pairing.h, tools/pair.py): with one it says and takes
 // nothing unlocked. And it takes a new image of itself by radio (docs/NODE_UPDATES.md); node_update_s31.h is this
@@ -52,6 +53,7 @@
 #include "ble_relay.h"
 #include "card_put.h"
 #include "classic_names.h"
+#include "classic_seek.h"
 #include "drone_relay.h"
 #include "node_update_key.h"
 #include "node_update_s31.h"
@@ -67,7 +69,7 @@ static constexpr uint8_t network = 0;                  // Open: any Lookout hand
 // only an image made for its own board.
 #define S31_NODE_BOARD 3
 #ifndef S31_NODE_BUILD
-#define S31_NODE_BUILD 3113                            // 3113: a frame in the clear is refused by the name in it too, and a fetch has a limit in all. 3112: it hands on what a drone says of itself by Bluetooth (src/drone_relay.h). 3108: Bluetooth only, Classic too, and it can be paired. Not a C5 node's number: no C5 image is ever newer.
+#define S31_NODE_BUILD 3114                            // 3114: while its board has FIND on a Classic device it inquires in every pass, each until that device answers (src/classic_seek.h). 3113: a frame in the clear is refused by the name in it too, and a fetch has a limit in all. 3112: it hands on what a drone says of itself by Bluetooth (src/drone_relay.h). 3108: Bluetooth only, Classic too, and it can be paired. Not a C5 node's number: no C5 image is ever newer.
 #endif
 #define S31_TEXT_OF(x) #x
 #define S31_TEXT(x) S31_TEXT_OF(x)
@@ -93,6 +95,8 @@ static nodelink::Plan asked; static uint8_t askedFrom[6]; static bool askedNew =
 // out within a visit. Whose board it is the loop says at the start of each visit (ownBoard).
 static uint8_t standingSaid[2] = {0, 0}, standingFrom[2][6]; static std::atomic<bool> standingNew[2] = {{false}, {false}}; static std::atomic<uint32_t> standingsHeard{0};
 static uint8_t ownBoard[6]; static std::atomic<bool> ownBoardHeld{false}; static std::atomic<uint32_t> assignsElse{0};
+static lookout::classicseek::Seek seek;             // FIND's device, as its board last said (src/classic_seek.h). Under `guard`.
+static bool seeks(uint32_t now) { portENTER_CRITICAL(&guard); const bool on = seek.on(now); portEXIT_CRITICAL(&guard); return on; }
 static nodelink::Offer offered; static uint8_t offeredFrom[6]; static bool offeredNew = false;   // An image on offer, acted on in the loop.
 
 // The owner's key, given by cable, as on a C5 node. The loop alone has this.
@@ -125,7 +129,7 @@ static void wait(uint32_t milliseconds) {
 static void received(const uint8_t *frame, size_t length, int8_t, const uint8_t from[6]) {
     nodelink::Header header;
     if (!nodelink::read(frame, length, network, header)) return;
-    if (header.kind != nodelink::Assign && header.kind != nodelink::Update && header.kind != nodelink::Standing) return;
+    if (header.kind != nodelink::Assign && header.kind != nodelink::Update && header.kind != nodelink::Standing && header.kind != nodelink::Lend) return;
     const bool mine = !memcmp(header.node, nodeId, 3), everyone = header.node[0] == 0xFF && header.node[1] == 0xFF && header.node[2] == 0xFF;
     if (header.kind == nodelink::Standing) {                  // A board's standing: the loop weighs it against the board this node has.
         nodelink::StandingNow now;
@@ -139,6 +143,12 @@ static void received(const uint8_t *frame, size_t length, int8_t, const uint8_t 
         nodelink::Offer offer;
         if (!mine || !nodelink::readUpdate(frame, length, offer)) return;
         portENTER_CRITICAL(&guard); offered = offer; memcpy(offeredFrom, from, 6); offeredNew = true; portEXIT_CRITICAL(&guard);
+        return;
+    }
+    if (header.kind == nodelink::Lend) {                      // Which Classic device its own board is finding: to this node by name, from no other board.
+        nodelink::LendAsk ask;
+        if (!mine || !ownBoardHeld.load() || memcmp(from, ownBoard, 6) || !nodelink::readLend(frame, length, ask)) return;
+        portENTER_CRITICAL(&guard); seek.asked(ask, ms()); portEXIT_CRITICAL(&guard);
         return;
     }
     nodelink::Plan read;
@@ -266,6 +276,7 @@ static void onClassic(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *p) {
     // neither handed over nor asked for a name.
     static const uint8_t none[6]{};
     if (!memcmp(d.address, none, 6)) { ++noAddress; return; }
+    portENTER_CRITICAL(&guard); seek.answered(d.address); portEXIT_CRITICAL(&guard);
     xSemaphoreTake(lock, portMAX_DELAY);
     ++answers;
     whoSaid.answered(d, ms());
@@ -313,13 +324,19 @@ static bool scan(bool on, bool active, bool half = false) {
 // Five seconds of an inquiry begun for ten, and called off: see the top of this file. An inquiry that will not end
 // holds the node to this pass and no longer.
 static constexpr uint32_t askMs = 2560;
-static void inquire() {
+static void inquire(bool seeking) {
     if (inquiring || esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 8, 0) != ESP_OK) { ++inquiryRefused; wait(3000); return; }
     ++inquiries;
+    portENTER_CRITICAL(&guard); seek.begins(); portEXIT_CRITICAL(&guard);
     xSemaphoreTake(lock, portMAX_DELAY); whoSaid.clear(); xSemaphoreGive(lock);
-    wait(5200);
+    for (const uint32_t from = ms();;) {                      // Five seconds, or until the one being found has answered.
+        portENTER_CRITICAL(&guard); const bool enough = seek.enough(ms() - from); portEXIT_CRITICAL(&guard);
+        if (enough) break;
+        wait(40);
+    }
     esp_bt_gap_cancel_discovery();
     if (!until(inquiring, false, 1500)) { ++inquiryStuck; return; }
+    if (seeking) return;                                      // Names can wait until FIND is closed: each would hold the next reading up.
     // Then the names, one at a time. None is begun after three seconds, and a device that has gone is given up by the
     // radio after askMs, so a node is never silent for the fifteen seconds a board counts it gone at.
     for (const uint32_t from = ms(); role && ms() - from < 3000;) {
@@ -661,9 +678,9 @@ extern "C" void app_main(void) {
            nodelink::reportChannel, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (int)esp_reset_reason(), startedWithHandheld, chip::sensor != nullptr);
     update::begin();
     for (uint32_t round = 1;; ++round) {
-        const bool calls = bluetooth && haveHandheld && asksInquire && round % 3 == 0;
+        const bool seeking = bluetooth && haveHandheld && asksInquire && seeks(ms()), calls = seeking || (bluetooth && haveHandheld && asksInquire && round % 3 == 0);
         if (bluetooth) blue::scan(true, asksActive, calls);
-        if (calls) blue::inquire(); else wait(3000);              // One pass.
+        if (calls) blue::inquire(seeking); else wait(3000);              // One pass.
         if (bluetooth) { blue::endPass(); if (blue::scanning || calls) ++passesDone; }   // A pass in which nothing listened is not told as one.
         blue::scan(false, false);                                 // Held for the visit, as a C5 node from build 10.
         visit();
@@ -675,9 +692,9 @@ extern "C" void app_main(void) {
                (unsigned long)delivered, (unsigned long)retries, (unsigned long)notDelivered, (unsigned long)hellosAcked, (unsigned long)hellosToAll, (unsigned long)Radio::framesReceived(),
                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                (unsigned)uxTaskGetStackHighWaterMark(nullptr));
-        printf("S31NODE,classic,inquiries=%lu,refused=%lu,stuck=%lu,answers=%lu,waiting=%u,sent=%lu,over=%lu,names_asked=%lu,names_said=%lu,names_refused=%lu,names_late=%lu,ask_longest_ms=%lu,no_address=%lu\n", (unsigned long)blue::inquiries, (unsigned long)blue::inquiryRefused,
+        printf("S31NODE,classic,inquiries=%lu,refused=%lu,stuck=%lu,answers=%lu,waiting=%u,sent=%lu,over=%lu,names_asked=%lu,names_said=%lu,names_refused=%lu,names_late=%lu,ask_longest_ms=%lu,no_address=%lu,seeking=%d,seek_answers=%lu\n", (unsigned long)blue::inquiries, (unsigned long)blue::inquiryRefused,
                (unsigned long)blue::inquiryStuck, (unsigned long)blue::answers, (unsigned)blue::classicKept, (unsigned long)blue::classicSent, (unsigned long)blue::classicOver, (unsigned long)blue::namesAsked, (unsigned long)blue::namesSaid,
-               (unsigned long)blue::namesRefused, (unsigned long)blue::namesLate, (unsigned long)blue::askLongest, (unsigned long)blue::noAddress);
+               (unsigned long)blue::namesRefused, (unsigned long)blue::namesLate, (unsigned long)blue::askLongest, (unsigned long)blue::noAddress, seeking, (unsigned long)seek.answers());
         drones::line();
         { char pair[decltype(paired::run)::lineRoom]; paired::run.line(pair, sizeof pair); printf("NODE_PAIR,%s\n", pair); }
         printf("S31NODE,chip,sensor=%d,celsius=%d,said=%lu,unread=%lu,standing=%u,standings=%lu,looks=%lu,moved=%lu,not_mine=%lu\n", chip::sensor != nullptr, int(chip::last), (unsigned long)chip::said,
