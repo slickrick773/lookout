@@ -118,6 +118,18 @@ volunteers make. Lookout did not hear it. The page says how old the marks are, o
 | Square with **!** or a number, yellow | On a saved drive: the same for MED alerts |
 | Plain square, yellow | On the 4.3" handheld's DRIVE: another 3.5" handheld. Grey: not heard lately |
 
+**Drones near you, on DRIVE.** Only those that send Remote ID, where they say they are.
+
+| Mark | What it is |
+| --- | --- |
+| Four rotors, DRONE | A drone. Hollow: not heard for 15 seconds. After a minute it is gone |
+| Person, PILOT | Where its pilot is now |
+| **H**, TOOK OFF or FIXED AT | It gives this place and not where its pilot is now |
+| Yellow dashed line | Joins a drone and its pilot, or its **H** |
+| Yellow arrow with a distance | A drone out of sight: that way, so far from you. Press - to see further |
+
+Saved drives do not keep them. Turning off DRONE ID in SETTINGS, ALERTS hides them.
+
 Under the marks is the map: grey lines are roads, with their names, dark green is parks, dark blue is water. The bar at the bottom is the scale.
 Your own line is drawn over the marks, so one on your road can be half hidden.
 

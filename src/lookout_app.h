@@ -485,6 +485,8 @@ public:
     // The firmware services the drive's recording and mark requests.
     // Settings saved by the product go back in here, and what VERSION shows.
     void loadSettings(const SettingsApp::Values& saved) {settings_.load(saved);rebuild();}
+    // What drones say of themselves, for a board that has it only after the pages are made; the map and an alert's page show it.
+    void droneFacts(const DroneFacts* facts) {feeds_.drones=facts;alerts_.facts(feeds_.drones,feeds_.tagPlaces);}
     void version(const char* text) {settings_.version(text);}
     void battery(const battery::Shown& now) {if(settings_.battery(now) && child_==Settings)headerRedraw_=true;}
     void mapCredit(const char* text) {settings_.mapCredit(text);}
@@ -1009,6 +1011,7 @@ private:
         if(!driveWay_ || trackOn_)return false;
         drive_.overText(theme().textScale);driveWay_->room(drive_.wayRoom(),theme().textScale);
         const auto clear=drive_.wayClear();driveWay_->clear(clear.part.data(),clear.count);
+        driveWay_->drones(settings_.values().droneId?feeds_.drones:nullptr);   // DRONE ID off: none on the map either.
         return driveWay_->moved(nowMs_) && drive_.mapShown();
     }
     // What can be touched on DRIVE's map page (DriveApp::touchable), and whether a notice lies over it, and which.

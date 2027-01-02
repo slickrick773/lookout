@@ -1577,7 +1577,7 @@ int main() {
                 assert(w && !std::strcmp(list.label(w),"SPY CAMERA") && list.tier(w)==recon::watchWarn && lookout::family::ofLabel(list.label(w))==lookout::family::Cameras);}
             for(const char* name:{"GHBB","GHBBTEST","XGHBB-0","HHBB-000000"})assert(!list.matchName(name));
         }
-        assert(lookout::nameWatchShipped==24 && !std::strcmp(lookout::nameWatchShippedEntries[23].label,"DRONE ID"));   // air events are not names.
+        assert(lookout::nameWatchShipped==25 && !std::strcmp(lookout::nameWatchShippedEntries[24].label,"DRONE ID"));   // air events are not names.
         {   // Dash and action cameras by the name of their own network: an alert, in the cameras family; one letter off, or a name that only looks alike, is nothing.
             static NetworkTracker cams;cams.watch(&list);
             const S road[]={{{0x02,0,0,0,9,1},"BlackVue750X-TEST01",6,20,1,-50},{{0x02,0,0,0,9,2},"viofo_a129_test",36,20,1,-50},{{0x02,0,0,0,9,3},"70mai_TEST_0001",1,20,1,-50},

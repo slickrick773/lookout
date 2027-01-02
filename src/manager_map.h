@@ -215,6 +215,23 @@ public:
     void end(End what,unsigned way=0) {end_=what;endWay_=static_cast<uint8_t>(way%ways);}
     End end() const {return end_;}
     unsigned endWay() const {return endWay_;}
+    // Drones that say where they are, over the map and the way: each where it is, its pilot, or where it took off, and a dashed
+    // line between the two. One beyond the room, or under what the page lays over it, is an arrow at the edge of the clear part, with how far off it is from the way's newest place. They move
+    // nothing. Kept as they are given until they are given again. Say so before place().
+    static constexpr std::size_t mostFlyers=8;
+    struct Flyer {
+        enum Stands : uint8_t {TookOff,Pilot,Fixed};
+        squares::Share at{},pilot{};bool placed=false,piloted=false,quiet=false;uint8_t stands=TookOff;   // Quiet: the last place heard, some while ago.
+        bool operator==(const Flyer& o) const {return placed==o.placed && piloted==o.piloted && quiet==o.quiet && stands==o.stands && at.x==o.at.x && at.y==o.at.y && pilot.x==o.pilot.x && pilot.y==o.pilot.y;}
+    };
+    void drones(const Flyer* from,std::size_t count) {flyerCount_=from?std::min(count,mostFlyers):0;for(std::size_t i=0;i<flyerCount_;++i)flyers_[i]=from[i];}
+    // Where each is drawn, once placed: in the room, or beyond it at its edge; nothing at all of one with only its pilot known.
+    struct Flown {
+        enum Shown : uint8_t {No,Here,Beyond};
+        uint8_t drone=No,stands=Flyer::TookOff,way=0;bool quiet=false,pilot=false,line=false;int16_t x=0,y=0,pilotX=0,pilotY=0,lineX[2]{},lineY[2]{};char far[9]{};
+    };
+    std::size_t flownCount() const {return flyerCount_;}
+    const Flown& flown(std::size_t i) const {return flown_[i];}
     // Parts of the room that nothing the page lays over the map covers, on a small screen, where the whole way fitted
     // to the room would have its ends under the buttons. The whole way goes into the one that takes it at the deepest
     // zoom, the one it is in already if that is as deep; and once no zoom puts it into any of them the newest place is
@@ -331,6 +348,7 @@ public:
         scaleBar((least*1e-6+most*1e-6)/2,from);          // The scale at the middle of the way's latitude.
         spot();
         mark();
+        fly(route);
         mapped_=true;
         return true;
     }
@@ -365,6 +383,7 @@ public:
         }
         if(markCount_)paintMarks(p,strip,t);
         paintWay(p,strip,t);
+        if(flyerCount_)paintDrones(p,strip,t);
         // The foot: the scale, and whose map this is. On its own band, or laid over the map's lower left.
         // Over the map it is a size under the page's text, and only as wide as what it says.
         const int fs=over_?std::max(1,scale_-1):scale_;
@@ -688,19 +707,10 @@ private:
                 if(!joined(static_cast<long>(beforeX),static_cast<long>(beforeY)))put(static_cast<long>(beforeX),static_cast<long>(beforeY),false,true);
                 put(static_cast<long>(x),static_cast<long>(y),gap,false);
             } else {
-                // Liang and Barsky: the part of the stretch inside the box, as two shares of its length.
-                double from01=0,to01=1;bool in=true;
-                const double dx=static_cast<double>(x-beforeX),dy=static_cast<double>(y-beforeY),bx=static_cast<double>(beforeX),by=static_cast<double>(beforeY);
-                const double sides[4][2]={{-dx,bx-x0},{dx,x1-bx},{-dy,by-y0},{dy,y1-by}};
-                for(const auto& side:sides) {
-                    if(side[0]==0){in=in && side[1]>=0;continue;}
-                    const double part=side[1]/side[0];
-                    if(side[0]<0)from01=std::max(from01,part);else to01=std::min(to01,part);
-                }
-                if(in && from01<=to01) {
-                    const long ax=std::lround(bx+dx*from01),ay=std::lround(by+dy*from01);
-                    if(!joined(ax,ay))put(ax,ay,false,true);
-                    put(std::lround(bx+dx*to01),std::lround(by+dy*to01),gap,false);
+                long ends[4];
+                if(inBox(beforeX,beforeY,x,y,x0,y0,x1,y1,ends)) {
+                    if(!joined(ends[0],ends[1]))put(ends[0],ends[1],false,true);
+                    put(ends[2],ends[3],gap,false);
                 }
             }
             beforeX=x;beforeY=y;
@@ -711,8 +721,133 @@ private:
         else if(around && !zooms)credit_=creditInRoom(from);
         spot();
         mark();
+        fly(route);
         mapped_=true;
         return true;
+    }
+    // Liang and Barsky: the part of a stretch inside a box, from `ends` 0 and 1 to 2 and 3. False if none is.
+    static bool inBox(int64_t ax,int64_t ay,int64_t bx,int64_t by,int x0,int y0,int x1,int y1,long (&ends)[4]) {
+        double from01=0,to01=1;
+        const double dx=static_cast<double>(bx-ax),dy=static_cast<double>(by-ay),x=static_cast<double>(ax),y=static_cast<double>(ay);
+        const double sides[4][2]={{-dx,x-x0},{dx,x1-x},{-dy,y-y0},{dy,y1-y}};
+        for(const auto& side:sides) {
+            if(side[0]==0){if(side[1]<0)return false;continue;}
+            const double part=side[1]/side[0];
+            if(side[0]<0)from01=std::max(from01,part);else to01=std::min(to01,part);
+        }
+        if(from01>to01)return false;
+        ends[0]=std::lround(x+dx*from01);ends[1]=std::lround(y+dy*from01);ends[2]=std::lround(x+dx*to01);ends[3]=std::lround(y+dy*to01);
+        return true;
+    }
+    // The drones given, where each goes.
+    void fly(const drives::Route& route) {
+        const skateboard::Rect g=ground();const int r=droneReach();
+        skateboard::Rect clear=g;                              // The largest part of the room the page lays nothing over: where one beyond it is told of.
+        if(partCount_){clear=parts_[0];for(std::size_t i=1;i<partCount_;++i)if(parts_[i].w*parts_[i].h>clear.w*clear.h)clear=parts_[i];clear=skateboard::intersect(clear,g);}
+        else if(over_ && g.w>=400)clear={g.x+g.w/4,g.y,g.w/2,g.h-28*std::max(1,scale_-1)/2};   // A large page says none, and has its tiles and its buttons down the sides and the scale at the foot.
+        flyClear_=clear;
+        const auto covered=[&](int64_t x,int64_t y) {
+            for(std::size_t i=0;i<partCount_;++i)if(const auto& c=parts_[i];x>=c.x-r && x<c.x+c.w+r && y>=c.y-r && y<c.y+c.h+r)return false;   // Some of its mark is to be seen.
+            return partCount_>0;
+        };
+        const auto within=[&](int64_t x,int64_t y) {return x>=g.x && x<g.x+g.w && y>=g.y && y<g.y+g.h;};
+        for(std::size_t i=0;i<flyerCount_;++i) {
+            const Flyer& f=flyers_[i];Flown& o=flown_[i];o=Flown{};o.quiet=f.quiet;o.stands=f.stands;
+            const int64_t x=room_.x+(squares::pixel(f.at.x,zoom_)-left_),y=room_.y+(squares::pixel(f.at.y,zoom_)-top_);
+            const int64_t px=room_.x+(squares::pixel(f.pilot.x,zoom_)-left_),py=room_.y+(squares::pixel(f.pilot.y,zoom_)-top_);
+            const bool here=f.placed && within(x,y) && !covered(x,y);
+            if(f.piloted && within(px,py)){o.pilot=true;o.pilotX=static_cast<int16_t>(px);o.pilotY=static_cast<int16_t>(py);}
+            if(f.placed && f.piloted && (here || o.pilot)) {
+                long ends[4];
+                if(inBox(x,y,px,py,g.x,g.y,g.x+g.w,g.y+g.h,ends)){o.line=true;o.lineX[0]=static_cast<int16_t>(ends[0]);o.lineY[0]=static_cast<int16_t>(ends[1]);o.lineX[1]=static_cast<int16_t>(ends[2]);o.lineY[1]=static_cast<int16_t>(ends[3]);}
+            }
+            if(here){o.drone=Flown::Here;o.x=static_cast<int16_t>(x);o.y=static_cast<int16_t>(y);continue;}
+            if(!f.placed || clear.w<=2*r || clear.h<=2*r)continue;
+            // On the line to it from the middle of the clear part, as far as that goes.
+            const double mx=clear.x+clear.w/2.0,my=clear.y+clear.h/2.0,dx=static_cast<double>(x)-mx,dy=static_cast<double>(y)-my;
+            const double part=std::min({1.0,dx==0?1.0:(clear.w/2.0-r)/std::fabs(dx),dy==0?1.0:(clear.h/2.0-r)/std::fabs(dy)});
+            o.drone=Flown::Beyond;o.x=static_cast<int16_t>(std::lround(mx+dx*part));o.y=static_cast<int16_t>(std::lround(my+dy*part));
+            o.way=static_cast<uint8_t>(static_cast<unsigned>(std::lround(std::atan2(dx,-dy)*(ways/2)/squares::pi)+ways)%ways);
+            const auto me=flat(route,route.pointCount);
+            const double metres=std::hypot(static_cast<double>(f.at.x)-me.x,static_cast<double>(f.at.y)-me.y)/16777216.0*squares::metresAPixel(squares::north(me.y),0);
+            if(metres<160)std::snprintf(o.far,sizeof o.far,"%d FT",static_cast<int>(std::lround(metres*3.28084/10)*10));
+            else std::snprintf(o.far,sizeof o.far,metres<1609344?"%.1f MI":"FAR",metres/1609.344);
+        }
+    }
+    int droneReach() const {const int s=std::min(scale_,4);return 3*s+(3*s+1)/2+2;}   // As far as a drone's mark goes from its middle, its dark edge and all.
+    // One mark from its middle: `in(x,y)` says which pixels are it. A dark edge of two round it.
+    template<class In> static void stamp(skateboard::Painter& p,skateboard::Rect strip,int atX,int atY,int reach,uint16_t dark,uint16_t color,In in) {
+        if(atY+reach<strip.y || atY-reach>=strip.y+strip.h || atX+reach<strip.x || atX-reach>=strip.x+strip.w)return;
+        for(int pass=0;pass<2;++pass)for(int y=std::max(-reach,strip.y-atY);y<=std::min(reach,strip.y+strip.h-1-atY);++y) {
+            const auto set=[&](int x) {
+                if(pass)return in(x,y);
+                for(int by=-2;by<=2;++by)for(int bx=-2;bx<=2;++bx)if(std::abs(bx)+std::abs(by)<4 && in(x+bx,y+by))return true;
+                return false;
+            };
+            for(int x=-reach;x<=reach;) {
+                if(!set(x)){++x;continue;}
+                int end=x;while(end<=reach && set(end))++end;
+                p.fill({atX+x,atY+y,end-x,1},pass?color:dark);x=end;
+            }
+        }
+    }
+    void paintDrones(skateboard::Painter& all,skateboard::Rect strip,const skateboard::Theme& t) const {
+        const skateboard::Rect g=ground();skateboard::ClippedPainter p(all,g);
+        const int s=std::min(scale_,4),reach=droneReach(),fs=std::max(1,scale_-1),thick=std::max(2,s-1);
+        // What one is, in a box of its own: a drone's over it and its pilot's under it, so that one over the other covers neither's.
+        const auto say=[&](int x,int y,bool over,const char* words,skateboard::Rect g) {
+            const int w=static_cast<int>(std::strlen(words))*6*fs+2*fs,h=9*fs;
+            int top=over?y-reach-h:y+reach;
+            if(top<g.y)top=y+reach;
+            if(top+h>g.y+g.h)top=y-reach-h;
+            skateboard::Rect r{std::max(g.x,std::min(g.x+g.w-w,x-w/2)),top,w,h};
+            // Not over a drone that is in the room: on the other side then, if there is room there.
+            for(std::size_t i=0;i<flyerCount_;++i)if(const Flown& o=flown_[i];o.drone==Flown::Here && (o.x!=x || o.y!=y)) {
+                const auto both=skateboard::intersect(r,{o.x-reach,o.y-reach-h,2*reach+1,2*reach+1+h});
+                if(both.w<=0 || both.h<=0)continue;
+                const int other=top<y?y+reach:y-reach-h;
+                if(other>=g.y && other+h<=g.y+g.h)r.y=other;
+                break;
+            }
+            if(r.y>=strip.y+strip.h || r.y+r.h<=strip.y)return;
+            p.fill(r,t.background);p.label({r.x+fs,r.y,r.w-fs,r.h},words,t.text,skateboard::Align::Center,fs);
+        };
+        for(std::size_t i=0;i<flyerCount_;++i)if(const Flown& f=flown_[i];f.line) {
+            const Dot a{f.lineX[0],f.lineY[0],false,false},b{f.lineX[1],f.lineY[1],false,false};
+            way(p,strip,a,b,t.background,false,thick+2);way(p,strip,a,b,t.warning,true,thick);
+        }
+        for(std::size_t i=0;i<flyerCount_;++i)if(const Flown& f=flown_[i];f.pilot) {
+            if(f.stands==Flyer::Pilot)stamp(p,strip,f.pilotX,f.pilotY,reach,t.background,t.warning,[s](int x,int y) {   // Head and shoulders.
+                const int head=y+2*s,body=y-3*s;
+                return x*x+head*head<=(3*s*s+s) || (y>=0 && y<=3*s && x*x+body*body<=9*s*s+2*s);
+            });
+            else stamp(p,strip,f.pilotX,f.pilotY,reach,t.background,t.warning,[s](int x,int y) {                        // An H, as on a landing place.
+                const int ax=std::abs(x),ay=std::abs(y);
+                return ay<=3*s && (ax<=s/2 ? ay<=s/2 : ax<=2*s+s/2 && (ax>s+s/2 || ay<=s/2));
+            });
+            say(f.pilotX,f.pilotY,false,f.stands==Flyer::Pilot?"PILOT":f.stands==Flyer::Fixed?"FIXED AT":"TOOK OFF",g);
+        }
+        for(const auto shown:{Flown::Beyond,Flown::Here})for(std::size_t i=0;i<flyerCount_;++i)if(const Flown& f=flown_[i];f.drone==shown) {   // One in the room over what points to another.
+            char words[24];
+            if(f.drone==Flown::Here) {
+                const int out=3*s,rotor=(3*s+1)/2,hole=f.quiet?rotor-std::max(1,s-1):0;
+                stamp(p,strip,f.x,f.y,reach,t.background,t.warning,[=](int x,int y) {                                  // Four rotors on a cross.
+                    const int ax=std::abs(x),ay=std::abs(y),rx=ax-out,ry=ay-out,far=rx*rx+ry*ry;
+                    if(far<=rotor*rotor+rotor/2)return !hole || far>hole*hole;
+                    return ax<=out && ay<=out && std::abs(ax-ay)<=s/2;
+                });
+                std::snprintf(words,sizeof words,"DRONE");
+            } else {
+                const int east=sine(f.way),north=sine(f.way+ways/4),unit=256*s;
+                stamp(p,strip,f.x,f.y,reach,t.background,t.warning,[=](int x,int y) {                                  // The way to it: an arrowhead, as the board's own.
+                    const int along=x*east-y*north,off=std::abs(x*north+y*east),tip=4*unit,tail=-7*unit/2,notch=-3*unit/2,wide=3*unit;
+                    if(along>tip || along<tail || int64_t{off}*(tip-tail)>int64_t{tip-along}*wide)return false;
+                    return along>=notch || int64_t{off}*(notch-tail)>=int64_t{notch-along}*wide;
+                });
+                std::snprintf(words,sizeof words,f.quiet?"DRONE WAS %s":"DRONE %s",f.far);
+            }
+            say(f.x,f.y,true,words,f.drone==Flown::Beyond?flyClear_:g);
+        }
     }
     // The spots given that are in the room above the foot, where each is to the pixel.
     void spot() {
@@ -755,6 +890,7 @@ private:
     int64_t left_=0,top_=0,firstColumn_=0,firstRow_=0;int columns_=0,rows_=0,held_=0;
     const uint16_t* squares_[mostAcross*mostDown]{};const Squares* drawing_=nullptr;   // Squares that draw themselves, in place of those.
     std::array<skateboard::Rect,mostParts> parts_{};std::size_t partCount_=0,partIn_=mostParts;
+    std::array<Flyer,mostFlyers> flyers_{};std::array<Flown,mostFlyers> flown_{};std::size_t flyerCount_=0;skateboard::Rect flyClear_{};
     const Spot* spots_=nullptr;std::size_t spotsGiven_=0,spotCount_=0;std::array<SpotDot,mostSpots> spotDots_{};
     struct Flat {int32_t north=0,east=0;squares::Share at{};bool known=false;};
     std::array<Flat,drives::Route::mostPoints+1> flat_{};uint32_t workedOut_=0;

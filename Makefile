@@ -152,6 +152,12 @@ alert-facts-test:
 	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/alert_facts_test.cpp -o build/alert-facts-test
 	./build/alert-facts-test
 
+.PHONY: drone-map-test
+test: drone-map-test
+drone-map-test:
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(KIT) tests/drone_map_test.cpp -o build/drone-map-test
+	./build/drone-map-test
 .PHONY: drone-relay-test
 test: drone-relay-test
 drone-relay-test:

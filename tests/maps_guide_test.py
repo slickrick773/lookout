@@ -39,7 +39,7 @@ def main():
 
     # It is for somebody who has never used a terminal: short, and no line with options to type before the part for the others.
     easy, _, long_way = guide.partition("\n## For people who know a terminal\n")
-    assert len(guide.split()) < 3350 and long_way, "%d words" % len(guide.split())
+    assert len(guide.split()) < 3500 and long_way, "%d words" % len(guide.split())
     assert re.findall(r"python3 [^\n`]*", easy) == ["python3 tools/map_helper.py", "python3 tools/map_pack.py pack"], re.findall(r"python3 [^\n`]*", easy)
     # What the 4.3" board needs of the handheld is said once, by the switches' own names, before anything is made.
     need = easy.partition("## What you need")[2].partition("\n## ")[0]

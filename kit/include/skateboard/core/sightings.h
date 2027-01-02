@@ -111,7 +111,13 @@ struct BleWatchEntry {
 // And for a Wi-Fi network by how its name begins, capitals or not: what is left when the
 // address is made up and names no maker.
 // With `flag`, the entry is for a network carrying that flag (NetworkRow::flags), whatever its name.
-struct NameWatchEntry {char nameStarts[13];char label[15];uint8_t tier=watchAlert;uint8_t flag=0;};
+// With `shape` nameFourDigits, the name is `nameStarts` and then four digits and nothing else.
+enum : uint8_t {nameFourDigits=3};
+constexpr bool nameFourMore(const char* rest) {
+    for(int i=0;i<4;++i)if(rest[i]<'0' || rest[i]>'9')return false;
+    return !rest[4];
+}
+struct NameWatchEntry {char nameStarts[13];char label[15];uint8_t tier=watchAlert;uint8_t flag=0;uint8_t shape=nameAnyShape;};
 struct Watchlist {
     const WatchEntry* entries=nullptr;std::size_t count=0;
     const BleWatchEntry* ble=nullptr;std::size_t bleCount=0;
@@ -184,7 +190,7 @@ struct Watchlist {
             if(!*want)continue;
             auto lower=[](char c){return c>='A' && c<='Z'?static_cast<char>(c+32):c;};
             while(*want && lower(*want)==lower(*have)){++want;++have;}
-            if(!*want && stronger(candidate,best))best=candidate;
+            if(!*want && (names[i].shape!=nameFourDigits || nameFourMore(have)) && stronger(candidate,best))best=candidate;
         }
         return best;
     }

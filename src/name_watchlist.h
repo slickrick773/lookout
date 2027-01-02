@@ -49,6 +49,10 @@ inline constexpr recon::NameWatchEntry nameWatchShippedEntries[]={
     {"ROVE_","DASH CAM",recon::watchAlert},
     {"CarDV","DASH CAM",recon::watchAlert},
     {"DashCam","DASH CAM",recon::watchAlert},
+    // A fleet's dash camera, by its maker's own help pages: its hotspot is named so, with the last four digits of
+    // the camera's number. The whole shape, since other dash cameras are named Dash-Cam and more. Common on a road
+    // and short enough for anyone to choose, so it marks the row only.
+    {"Dash-","DASH CAM",recon::watchCorroborate,0,recon::nameFourDigits},
     {"GoPro","ACTION CAM",recon::watchAlert},
     // Small cameras made to be hidden, sold under many names and used with the LookCam app: until one is set up, its
     // network's name is its number, which begins so. Published by a researcher who took one apart.

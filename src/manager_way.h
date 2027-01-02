@@ -7,6 +7,7 @@
 // the map round a place of its own until the third button goes back.
 #include "drive_route.h"
 #include "drive_way.h"
+#include "drone_map.h"
 #include "manager_map.h"
 #include "skateboard/slick.h"
 namespace lookout::manager {
@@ -25,6 +26,7 @@ public:
     }
     // A line for under the words when no map holds the place: what the card does hold. Kept by whoever gives it.
     void holding(const char* line) {holding_=line;}
+    void drones(const DroneFacts* facts) override {droneFacts_=facts;}
     void changed() {stale_=true;}                              // The way has a new place.
     void follow(bool on) {if(on!=following_ || free_ || zoom_)home(on);}
     bool following() const {return following_;}
@@ -50,6 +52,7 @@ public:
         else if(credit_==Showing && nowMs-creditAt_>=creditMs){credit_=Said;map_.credited(false);stale_=true;}
         if(cameras_ && cameras_->due(nowMs))stale_=true;       // A card that refused them is asked again.
         if(maps_ && maps_->came(nowMs))stale_=true;            // Squares that draw themselves: more of the map is there.
+        if(drones_.step(droneFacts_,nowMs))stale_=true;        // One has moved, has come or has gone.
         if(!stale_)return false;
         placing();
         // The first mark of a list, or of another kind in it, at a start or long after: what the marks are is said for as long again, from when it is seen.
@@ -121,6 +124,7 @@ private:
     void placing() {
         stale_=resting_=false;map_.end(end_,endWay_);
         if(!route_ || room_.w<=0 || room_.h<=0)return;
+        map_.drones(drones_.flyers(),drones_.count());
         map_.followAt(following_ && zoom_?zoom_:MapTrail::followZoom);
         if(free_)map_.around(middle_,zoom_,true);
         map_.place(room_,scale_,*route_,maps_,free_?MapTrail::View::Around:following_?MapTrail::View::Following:MapTrail::View::Whole);
@@ -158,7 +162,7 @@ private:
     void sayAgain() {credit_=Waiting;painted_=false;map_.credited(true);}
     enum Credit : uint8_t {Waiting,Showing,Said};
     Credit credit_=Waiting;uint32_t creditAt_=0;mutable bool painted_=false;mutable char readersSaid_[11]{};mutable uint8_t kindsSaid_=0;char creditSaid_[40]{};const char* holding_=nullptr;
-    const drives::Route* route_=nullptr;Squares* maps_=nullptr;MappedCameras* cameras_=nullptr;MapTrail map_;
+    const drives::Route* route_=nullptr;Squares* maps_=nullptr;MappedCameras* cameras_=nullptr;MapTrail map_;const DroneFacts* droneFacts_=nullptr;DroneMap drones_;
     std::array<skateboard::Rect,MapTrail::mostParts> parts_{};std::size_t partCount_=0;
     skateboard::Rect room_{};int scale_=1;bool button_,following_=false,stale_=false,resting_=false;
 };

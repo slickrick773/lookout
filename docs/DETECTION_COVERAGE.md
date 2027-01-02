@@ -1,6 +1,6 @@
 # What Lookout looks for, and how sure it is
 
-The list is 379 entries: 264 makers' address blocks, 91 Bluetooth signs, 23 network names and one frame rule. It is in the source:
+The list is 383 entries: 267 makers' address blocks, 91 Bluetooth signs, 24 network names and one frame rule. It is in the source:
 `firmware/ws_c5_35/src/watchlist_data.h`, `src/ble_watchlist.h` and `src/name_watchlist.h`, where each line says where it comes from.
 
 A match says whose radio is near, or what a thing calls itself. It does not prove what the thing is or what it is doing. Names are
@@ -18,18 +18,21 @@ From the IEEE registry. The first bytes of an address name its maker, for Wi-Fi 
 
 | What | Told, HIGH | Marks the row |
 | --- | --- | --- |
-| Plate readers | Flock Safety, Redflex, Elsag, Perceptics, Tattile | Genetec, Jenoptik, Neology, Elsag Datamat, Selex ES, Kapsch, Ekin, Avigilon Alta, Ubicquia |
+| Plate readers | Flock Safety, Redflex, Elsag, Perceptics, Tattile, Adaptive Recognition (Carmen) | Genetec, Jenoptik, Neology, Elsag Datamat, Selex ES, Kapsch, Ekin, Avigilon Alta, Ubicquia |
 | Body and in-car police cameras | Axon, Utility, WatchGuard Video, Digital Ally, Digital Barriers, L-3 Mobile-Vision, Seon, Zepcam, Pro-Vision, VieVu | Safety Vision, Rosco Vision |
 | Dash cameras | BlackVue, Thinkware, Netradyne, 70mai, DDPAI, Motive, Nexar, Samsara | Lytx |
 | Action cameras | GoPro, Insta360, DJI Osmo | |
 | Fixed cameras | | Ring, Blink, Wyze, Arlo, Amcrest, Axis, Uniview, Hanwha, SkyBell, Tiandy, March Networks, Swann, Verkada, Hikvision (one block) and 15 more |
-| Drones | Yuneec | DJI, Parrot, Skydio, Teal, Autel |
+| Drones | Yuneec, Shield AI | DJI, Parrot, Skydio, Teal, Autel |
 | Police and trade radios | EF Johnson | Motorola Solutions, Harris, Hytera, Sepura, Tait, Icom, Kenwood and others |
 | Radar, lightbars, gunshot sensors | Stalker, Kustom Signals, Decatur, Federal Signal, ShotSpotter | |
 | Routers in vehicles | | Cradlepoint, Sierra Wireless, AirLink, Peplink, Inseego, Havis, Gamber-Johnson and others |
 | Trains | | Wabtec, Union Pacific, Icomera |
 | Ambulance and hospital gear | | Physio-Control |
 | Tools | Flipper | |
+
+One of Axon's two blocks is held in the registry by "Private": it is taken for Axon's from what others have heard on it. Adaptive
+Recognition makes passport and ID readers too.
 
 A Tattile block says who made the radio, not that it is a plate reader. Tattile's 48 blocks and Yuneec's one were read in Wireshark
 4.6.9's copy of the registry.
@@ -114,7 +117,7 @@ service and match nothing.
 
 ## Network names
 
-Compared from the start of the name, capitals or not. All HIGH but SPY CAMERA, which is MED.
+Compared from the start of the name, capitals or not. All HIGH but SPY CAMERA, which is MED, and the fleet dash camera, which only marks the row.
 
 | Names beginning | Shown as |
 | --- | --- |
@@ -122,11 +125,15 @@ Compared from the start of the name, capitals or not. All HIGH but SPY CAMERA, w
 | `Flock` | FLOCK NAME |
 | `Pineapple_` | PINEAPPLE |
 | `BlackVue`, `VIOFO`, `70mai`, `Nextbase`, `Thinkware`, `DDPAI`, `Vantrue`, `Rexing`, `ROVE_`, `CarDV`, `DashCam` | DASH CAM |
+| `Dash-` and then four digits, nothing more | DASH CAM, marks the row only |
 | `GoPro` | ACTION CAM |
 | `GHBB-`, `FHBB-`, `BHCC-` | SPY CAMERA |
 
 SPY CAMERA is a small camera made to be hidden, of the kind used with the LookCam app ([who found the names](https://palant.info/2025/09/08/a-look-at-a-p2p-camera-lookcam-app/)). It is
 heard by this while it runs its own network, as it does out of the box, and not once it has joined another.
+
+The fleet dash camera is Surfsight's AI-12, which names its hotspot `Dash-` and the last four digits of its own number
+([its maker's help page](https://kb.surfsight.net/hc/en-us/articles/360019637380-Troubleshooting-WiFi-and-Hotspot-Issues)). There are many on a road, so it is marked and logged, not told.
 
 A renamed camera is not caught, and a home network somebody named so is.
 

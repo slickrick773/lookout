@@ -7,7 +7,7 @@ It says what matched and why. A match is a reason to look, not proof.
 
 **It runs on two handhelds, the 3.5" and the 4.3". You need only one: each works on its own.**
 
-**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.2.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
+**[Flash it from a computer](https://slickrick773.github.io/lookout/)** (desktop Chrome or Edge, not a phone) · [Make a map](https://slickrick773.github.io/lookout/maps/) · [Release notes](docs/releases/v0.11.3.md) · [Watch the film](https://slickrick773.github.io/lookout/film/lookout-0.3.0-portrait.mp4) (51 s, no sound)
 
 <p align="center">
 <img src="docs/releases/v0.11.0/home.png" width="23%" alt="The 3.5&quot; handheld's Home: a plate reader heard nearby, and what else is around">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<img src="docs/releases/v0.10.0/alone-home.png" width="57%" alt="The 4.3&quot; handheld's Home, on its own: the same alerts on a bigger screen">
@@ -16,14 +16,14 @@ It says what matched and why. A match is a reason to look, not proof.
 
 ## What it looks for
 
-Both handhelds look for the same things: 379 entries on [the watch list](docs/DETECTION_COVERAGE.md): 264 makers' address blocks, 91 Bluetooth signs, 23 network names, one frame rule.
+Both handhelds look for the same things: 383 entries on [the watch list](docs/DETECTION_COVERAGE.md): 267 makers' address blocks, 91 Bluetooth signs, 24 network names, one frame rule.
 Not all of them alert. Home and fixed security cameras, vehicle routers and some others are only marked in the lists:
 [which do what](docs/DETECTION_COVERAGE.md).
 
 - Plate readers and their battery packs.
 - Dash, body and action cameras.
 - Trackers that stay near you.
-- Drones, and the place they give up: the pilot, the take-off spot or a fixed point. [What a drone's page has](docs/DETECTION_COVERAGE.md#a-drones-page).
+- Drones, and the place they give up: the pilot, the take-off spot or a fixed point. Both are drawn on [DRIVE's map](docs/MAPS.md). [What a drone's page has](docs/DETECTION_COVERAGE.md#a-drones-page).
 - Gear from makers of police radar, lightbars and gunshot sensors, and police and trade radios. It knows them by their Wi-Fi or Bluetooth: it is
   not a radar detector.
 - Camera glasses, hidden cameras by the Wi-Fi name they come with, hacker tools, vehicle routers, adult toys.

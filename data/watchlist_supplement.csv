@@ -209,3 +209,8 @@ E0:B6:F5:80/28,Yuneec,drone,high,IEEE MA-M E0B6F58 registered to Yuneec Internat
 40:40:6B,Icomera,train,medium,IEEE MA-L 40406B registered to Icomera
 40:40:6C,Icomera,train,medium,IEEE MA-L 40406C registered to Icomera
 40:BD:9E,Physio-Control,medical,medium,IEEE MA-L 40BD9E registered to Physio-Control Inc
+# Read in Wireshark's copy of the IEEE registry, 2027-01-01. The first is held by "Private" there: it is Axon's by
+# what others have heard on it, body cameras seen by eye among them. The owner's choice that all three alert.
+D8:1F:65,Axon,bodycam,high,IEEE MA-L D81F65 registered to Private; attributed to Axon by field captures of others
+00:1D:4D,Adaptive Recog,alpr,high,IEEE MA-L 001D4D registered to Adaptive Recognition Hungary Inc (Carmen plate readers)
+14:DD:48,Shield AI,drone,high,IEEE MA-L 14DD48 registered to Shield AI

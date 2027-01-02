@@ -55,6 +55,15 @@ public:
         busy_.clear(std::memory_order_release);
         return found;
     }
+    // Each drone there is, for a map: `to(said,placeAge,pilotAge)`, how many milliseconds ago its place and its pilot's were heard, as
+    // near as is known, or UINT32_MAX for one that never came. False, and nothing given, while a radio's task is writing.
+    template<class To> bool each(uint32_t now,To to) const {
+        if(busy_.test_and_set(std::memory_order_acquire))return false;
+        const auto age=[now](const Last& l) {if(!l.any)return UINT32_MAX;const uint32_t since=now-l.at;return (since+1000<1000?0:since)+DroneAge::of(l.who.from);};
+        for(const auto& one:drones_)if(one.turn)to(one.said,age(one.last[1]),age(one.last[2]));
+        busy_.clear(std::memory_order_release);
+        return true;
+    }
     uint32_t count() const {return turn_;}                              // Broadcasts read since the start.
     uint32_t missed() const {return missed_.load(std::memory_order_relaxed);}
 private:

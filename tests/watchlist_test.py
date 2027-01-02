@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     out=io.StringIO()
     with contextlib.redirect_stdout(out):
         gen.main(base,supplements=[root/'data/watchlist_supplement.csv'])
-    assert 'entries[180]' in out.getvalue() and '0xC0,0xD3,0x91,0xE0' in out.getvalue()
+    assert 'entries[183]' in out.getvalue() and '0xC0,0xD3,0x91,0xE0' in out.getvalue()
     # A drop row takes a prefix out wherever it came from, and only that prefix.
     less=temp/'less.csv'
     less.write_text('oui,vendor,category,confidence,notes\n02:00:00,TEST MAKER,dashcam,drop,synthetic\n02:00:01,TEST MAKER,dashcam,high,synthetic\n')
@@ -39,13 +39,13 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
     shipped=(root/'firmware/ws_c5_35/src/watchlist_data.h').read_text()
     lines=re.findall(r'\{\{[^}]*\},"([^"]*)",(\d+),skateboard::core::(\w+)\},\s*// ([a-z-]+)',shipped)
     families=[int(x) for x in re.search(r'families\[\d+\]=\{([^}]*)\}',shipped).group(1).split(',')]
-    assert len(lines)==len(families)==264
+    assert len(lines)==len(families)==267
     # What each maker makes, for the alert's row: one for every entry, by the category beside it.
     said=[int(x) for x in re.search(r'kinds\[\d+\]=\{([^}]*)\}',shipped).group(1).split(',')]
     words=re.search(r'words\[kindCount\]=\{([^}]*)\}',(root/'src/alert_family.h').read_text()).group(1).replace('"','').split(',')
     wanted={'alpr':'PLATE READER','bodycam':'BODY CAM','ip-camera':'CAMERA','dashcam':'DASH CAM','action-cam':'ACTION CAM','drone':'DRONE',
             'vehicle':'VEHICLE','radio':'RADIO','radar':'RADAR','lightbar':'LIGHTBAR','sensor':'SENSOR','train':'TRAIN GEAR','medical':'MEDICAL GEAR'}
-    assert len(said)==264 and all(words[kind]==wanted[category] for (_,_,_,category),kind in zip(lines,said))
+    assert len(said)==267 and all(words[kind]==wanted[category] for (_,_,_,category),kind in zip(lines,said))
     assert all(family==6 for (_,_,_,category),family in zip(lines,families) if category in('radio','radar','lightbar','sensor'))
     kinds={}
     for (label,bits,tier,category),family in zip(lines,families):
@@ -76,6 +76,7 @@ with tempfile.TemporaryDirectory(prefix='lookout-watchlist-test-') as temp:
 #include "src/name_watchlist.h"
 #include "src/alert_timing_fixture.h"
 #include <cassert>
+#include <tuple>
 #include <cstring>
 int main(){
     using namespace skateboard::core;
@@ -163,12 +164,22 @@ int main(){
         assert(!std::strcmp(label({0x70,0xB3,0xD5,0x0D,0x6F,1}),"TATTILE") && !*label({0x70,0xB3,0xD5,0x0D,0x70,1}));
         assert(!std::strcmp(label({0xDC,0x4A,0x9E,0x6F,0,1}),"TATTILE") && !*label({0xDC,0x4A,0x9E,0x70,0,1}));
         assert(!std::strcmp(label({0xE0,0xB6,0xF5,0x80,0,1}),"YUNEEC") && !*label({0xE0,0xB6,0xF5,0x90,0,1}));
+        // Axon's second block, a plate reader's maker and a maker of police drones: each an alert, and the block beside it nothing.
+        for(const auto& [first,second,third,word]:{std::tuple<int,int,int,const char*>{0xD8,0x1F,0x65,"AXON"},{0x00,0x1D,0x4D,"ADAPTIVE RECOG"},{0x14,0xDD,0x48,"SHIELD AI"}}) {
+            const uint8_t in[6]={uint8_t(first),uint8_t(second),uint8_t(third),0,0,1},beside[6]={uint8_t(first),uint8_t(second),uint8_t(third+1),0,0,1};
+            const auto w=list.match(in);assert(w && !std::strcmp(list.label(w),word) && list.tier(w)==watchAlert && !list.match(beside));
+        }
     }
     int ring=0,gopro=0;
     for(unsigned i=0;i<list.count;++i){ring+=!std::strcmp(entries[i].label,"RING");gopro+=!std::strcmp(entries[i].label,"GOPRO");}
     assert(ring==13 && gopro==8);
     assert(maker({0x20,0x1F,0x55},"DJI OSMO",watchAlert) && maker({0xAC,0x61,0x1E},"DJI OSMO",watchAlert));   // Both of its blocks.
     // By network name and by Bluetooth: the lists are in src, tried here beside the makers.
+    // A fleet's dash camera: the start and four digits, whole. It marks the row; a name like it but longer, shorter or with a letter is nothing.
+    const auto fleet=names.matchName("Dash-0427");
+    assert(fleet && fleet==names.matchName("DASH-9001") && !std::strcmp(names.label(fleet),"DASH CAM") && names.tier(fleet)==watchCorroborate);
+    for(const char* no:{"Dash-Cam-0427","Dash-04271","Dash-042","Dash-04A7","Dash-","Dash 0427"})assert(!names.matchName(no));
+    assert(names.tier(names.matchName("DashCam-0427"))==watchAlert);
     const auto dash=names.matchName("blackvue750x-TEST");
     assert(dash && !std::strcmp(names.label(dash),"DASH CAM") && names.tier(dash)==watchAlert && !names.matchName("BlackVu-TEST") && !names.matchName("Rover TEST"));
     const auto action=ble.matchBle(0x02F2,"");
@@ -222,4 +233,4 @@ int main(){
     subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-I'+str(root),
                     '-I'+str(root/'kit/include'),'-I'+str(root/'src'),str(cpp),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
-print('watchlist: Samsara, Flipper and Pineapple HIGH; routers mark the row; tracker policy unchanged; cameras: dash and action alert, fixed mark the row; 264 prefixes')
+print('watchlist: Samsara, Flipper and Pineapple HIGH; routers mark the row; tracker policy unchanged; cameras: dash and action alert, fixed mark the row; 267 prefixes')

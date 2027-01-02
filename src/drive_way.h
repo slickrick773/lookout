@@ -7,6 +7,7 @@
 #include <array>
 #include <cstring>
 namespace lookout {
+class DroneFacts;
 // A button or a chip laid over the way: tall enough for a caption over a figure in the page's text, and wide
 // enough for its word.
 inline int overHigh(int scale) {return std::max(skateboard::buttonHeight,7*(scale>=3?2:1)+7*scale+13);}
@@ -127,6 +128,7 @@ struct DriveWay {
     virtual void room(skateboard::Rect room,int textScale)=0;  // Where to draw, in the page's own measure. Asked often: nothing is done for the same room again.
     virtual void clear(const skateboard::Rect*,std::size_t) {}  // The parts of it the page leaves clear, on a small screen. None: all of it is to be used.
     virtual void rest() {}                                      // Another page has what it draws from: it draws nothing until moved() is asked again.
+    virtual void drones(const DroneFacts*) {}                   // What drones say of themselves, to be drawn over it. Null: none are wanted.
     virtual bool moved(uint32_t nowMs)=0;                       // True once when what it draws has changed.
     virtual void paint(skateboard::Painter& p,const skateboard::Theme& t) const=0;
     virtual void addHits(skateboard::HitList& hits) const=0;    // Its own buttons, if it has any.
