@@ -167,16 +167,18 @@ a release is.
 
 ## How it was checked
 
-- **At the desk.** About 170 test programs run on macOS and Ubuntu at every change published here.
+- **At the desk.** About 175 test programs run on macOS and Ubuntu at every change published here.
 - **On the road, the 3.5" handheld.** Twelve nodes and a phone, twenty minutes: 14,934 networks and 8,259 Bluetooth addresses. The phone's own log held
   all but two of those networks.
 - **On the road, the 4.3" handheld.** Twenty-five nodes, six hours in one recording: 58,747 networks and 37,922 Bluetooth addresses, with no card
   error, no restart and no lost row.
 - **With the phone.** WarDriveGo and Biscuit, each on both handhelds.
-- **Updates without a cable.** The 4.3" handheld updated twelve nodes over the air in one run. The 3.5" handheld downloaded a new release over Wi-Fi,
-  installed it and restarted on it.
-- **The watch list, on the air.** [Skinwalker](https://github.com/slickrick773/skinwalker) sent 307 of the 314 rules in v0.1.0's list, and Lookout matched them.
-  The list has grown since. That proves the rule, not that every real device sends the sign.
+- **Updates without a cable.** The 3.5" handheld updated twenty-four nodes over the air with signed files, none failed; the 4.3" handheld updated
+  twelve in one run. The 3.5" handheld downloaded a new release over Wi-Fi, installed it and restarted on it.
+- **A restart under the nodes.** Each handheld was restarted with its twelve or more nodes running: every one was back within seconds, with nothing pressed.
+- **The watch list, on the air.** [Skinwalker](https://github.com/slickrick773/skinwalker) has a signal for every one of the 383 entries. It sent 307 of the
+  314 in v0.1.0's list and Lookout matched them; the 69 added since were each sent and matched on the 3.5" handheld. That proves the rule, not
+  that every real device sends the sign.
 
 ## Its other half
 
