@@ -7,7 +7,7 @@ import { Transport } from './vendor/esptool-js-0.7.0.js';
 import { Rom, reach, restart, writeAndVerify, ESPRESSIF, BRIDGE } from './rom.mjs';
 import * as F from './flasher.mjs';
 import { md5 } from './md5.mjs';
-import { CardStep, cardOf, describe } from './card_step.mjs';
+import { CARD_BOARDS, CardStep, FAST, cardOf, describe } from './card_step.mjs';
 import { PairStep } from './pair_step.mjs';
 
 const $ = id => document.getElementById(id);
@@ -18,9 +18,9 @@ let moved = '';        // Said when the folder serves another pack than the one 
 let asked = 0;         // Counts the packs asked for: an answer to an earlier choice is dropped.
 let bench = false;     // A folder still being worked on says so in its index; a release does not.
 // The card step. Without card files in the folder none of this is used, and the page is as it was before.
-let cardInFolder = null;       // What the folder's index says of the card pack its 3.5" handheld pack carries, or null.
+let cardInFolder = null;       // What the folder's index says of the card pack its handheld packs carry, or null.
 let cardRun = null;            // The step, while it runs.
-let cardPort = null;           // The port a 3.5" handheld was last read, written or answered on: asked first, without the list.
+let cardPort = null;           // The port a handheld was last read, written or answered on: asked first, without the list.
 let cardDoneOn = null;         // Which port and pack the files below went to.
 let pairRun = null;            // Pairing, while it runs.
 let pairAsk = false;           // A board with a screen was just written: the page asks whether others are paired.
@@ -147,7 +147,7 @@ $('connect').onclick = async () => {
     const flashId = await loader.readFlashId();
     const tableNow = await loader.readFlashSlow(F.TABLE_AT, F.TABLE_SIZE);
     board = { tail, sameTable: p => F.sameTable(tableNow, p.parts[1].data), family: F.layoutFamily(tableNow) };
-    cardPort = board.family === F.familyOf('handheld') ? port : null;
+    cardPort = Object.keys(CARD_BOARDS).some(kind => board.family === F.familyOf(kind)) ? port : null;
     show('tail', tail || 'address not read'); $('thisboard').textContent = tail || 'not read';
     show('who', F.nameOf(tail));
     say('Reading what is on the board…');
@@ -244,10 +244,10 @@ $('write').onclick = async () => {
     show('report', [`chip:        ${facts.chip}`, `flash:       ${facts.flash}`, `address:     ends ${board.tail}`, ...await readBoard()].join('\n'));
     const started = await restart(loader);
     await letGo();
-    cardPort = plan.kind === 'handheld' ? port : null;
+    cardPort = Object.hasOwn(CARD_BOARDS, plan.kind) ? port : null;
     pairAsk = F.hasScreen(plan.kind);      // The question is under what is said here, once the write is over.
     say(`Done: ${F.KIND_NAMES[plan.kind]} ${plan.commit.slice(0, 7)}${plan.nodeBuild ? ', node build ' + plan.nodeBuild : ''} written to ${board.tail}, every piece read back by MD5. ${started ? 'The board is starting.' : 'Press RST on the board once to start it.'}`
-      + (cardInFolder && plan.kind === 'handheld' ? ' Then step 3 puts the card\'s files on.' : ''));
+      + (cardInFolder && plan.card ? ' Then step 3 puts the card\'s files on.' : ''));
   } catch (problem) {
     say(`Stopped: ${problem.message}`);
     log(String(problem?.stack || problem));
@@ -319,8 +319,8 @@ $('cardput').onclick = async () => {
     // The board: the handheld this page last dealt with, while the browser still shows it; otherwise chosen from the list.
     let chosen = cardPort && (await granted()).includes(cardPort) ? cardPort : null;
     if (!chosen) {
-      tell('Choose the 3.5" handheld in the list. It is called "USB JTAG/serial debug unit".');
-      try { chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }] }); }
+      tell('Choose your handheld in the list. The 3.5" one is called "USB JTAG/serial debug unit", the 4.3" one "USB Single Serial".');
+      try { chosen = await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF }, { usbVendorId: BRIDGE }] }); }
       catch (problem) { if (problem?.name === 'NotFoundError') { tell('No board was chosen.'); return; } throw problem; }
     }
     // The chip's loader, if Connect left it on this port, lets go: what was read of the board no longer holds.
@@ -330,21 +330,24 @@ $('cardput').onclick = async () => {
       say('The port went to step 3. Connect again before writing.');
     }
     // What the folder serves now, asked afresh and checked: each file is fetched and compared before one is sent.
-    const base = new URL('packs/handheld/', location.href);
+    // The 4.3" handheld's cable is a bridge chip's; the 3.5" one's is the ESP32's own.
+    const kind = chosen.getInfo().usbVendorId === BRIDGE ? 'manager43' : 'handheld';
+    const base = new URL(`packs/${kind}/`, location.href);
     const answer = await fetch(new URL('plan.json', base), { cache: 'no-store' });
-    if (!answer.ok) throw Error('This folder has no 3.5" handheld pack.');
+    if (!answer.ok) throw Error(`This folder has no ${CARD_BOARDS[kind]} pack.`);
     const card = cardOf(F.validatePlan(await answer.json()));
-    if (!card) throw Error('This folder carries no card files.');
-    const where = `${card.pack} ${card.files.map(f => f.sha256.slice(0, 8)).join('')}`;
+    if (!card) throw Error(`This folder carries no card files for the ${CARD_BOARDS[kind]}. Use a card reader.`);
+    const where = `${kind} ${card.pack} ${card.files.map(f => f.sha256.slice(0, 8)).join('')}`;
     if (cardDoneOn?.port !== chosen || cardDoneOn?.where !== where) cardDone.clear();
     cardDoneOn = { port: chosen, where };
     let goneSince = 0;
     const link = {
-      async open() {
+      fast: kind === 'manager43' ? FAST : 0,
+      async open(baudRate = 115200) {
         // Only the port that was chosen: a port cannot say which board it is.
         if (!(await granted()).includes(chosen)) { goneSince ||= Date.now(); throw Object.assign(Error('not shown'), { final: Date.now() - goneSince > 5000 }); }
         goneSince = 0;
-        await chosen.open({ baudRate: 115200 });
+        await chosen.open({ baudRate });
         // Without these two lines raised the board's program keeps its text to itself (the board package's doctor measured it).
         try { await chosen.setSignals({ dataTerminalReady: true, requestToSend: true }); }
         catch (problem) { try { await chosen.close(); } catch { /* already closed */ } throw problem; }
@@ -353,7 +356,7 @@ $('cardput').onclick = async () => {
       async close() { try { await chosen.close(); } catch { /* already closed */ } },
     };
     const marks = {};
-    cardRun = new CardStep({ link, card, say: tell,
+    cardRun = new CardStep({ link, card, kind, say: tell,
       get: async name => {
         const piece = await fetch(new URL(`${card.folder}/${name}`, base), { cache: 'no-store' });
         if (!piece.ok) throw Error(`${name} could not be fetched.`);
@@ -431,9 +434,9 @@ window.addEventListener('focus', lookAgain);
     for (const kind of index.packs.filter(k => F.KINDS.includes(k)))
       $('kind').add(new Option(F.KIND_NAMES[kind], kind));
     bench = index.bench === true;
-    // The card pack the handheld's pack carries, if it carries one: then step 3 has something to put on a card.
+    // The card pack the handhelds' packs carry, if they carry one: then step 3 has something to put on a card.
     const carried = index.card;
-    if (index.packs.includes('handheld') && carried && typeof carried.pack === 'string' && Number.isInteger(carried.files) && Number.isInteger(carried.bytes)) {
+    if (Object.keys(CARD_BOARDS).some(kind => index.packs.includes(kind)) && carried && typeof carried.pack === 'string' && Number.isInteger(carried.files) && Number.isInteger(carried.bytes)) {
       cardInFolder = carried;
       $('cardnote').textContent = `In this folder: ${carried.pack.slice(0, 60)}, ${carried.files} files, ${megabytes(carried.bytes)}.`;
     }
